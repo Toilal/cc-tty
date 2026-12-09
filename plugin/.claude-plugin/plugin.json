@@ -100,14 +100,14 @@
     "classify_answers": {
       "type": "boolean",
       "title": "Tell when a finished turn leaves something to you",
-      "description": "On: once a session has stayed idle classify_answers_delay seconds after a turn, a small model (haiku, through the session's own account, a few tokens billed) reads the end of its answer. One that asks you something in prose, waits on your decision or hands you a step to take waits for you as a question does: orange in the band, offered by its question key, its tab rung as notify says for questions unless you are on it. Off: a finished turn stays a finished turn.",
+      "description": "On: as a turn ends (or once the session has stayed idle classify_answers_delay seconds after it), a small model (haiku, through the session's own account, a few tokens billed) reads the end of its answer. One that asks you something in prose, waits on your decision or hands you a step to take waits for you as a question does: orange in the band, offered by its question key, its tab rung as notify says for questions unless you are on it. Off: a finished turn stays a finished turn.",
       "default": true
     },
     "classify_answers_delay": {
       "type": "number",
       "title": "Seconds idle before a finished turn's answer is read",
-      "description": "How long a session must stay idle after a turn before classify_answers reads its answer: a turn you answer sooner, or one its background work picks up again, is never read (0 reads it at once).",
-      "default": 30
+      "description": "How long a session must stay idle after a turn before classify_answers reads its answer: 0 reads it as the turn ends; with more, a turn you answer sooner, or one its background work picks up again, is never read.",
+      "default": 0
     },
     "hand_over": {
       "type": "string",

@@ -24,7 +24,7 @@ export type Keyboard = (typeof KEYBOARDS)[number]
 export const ORDERS = ['tabs', 'waiting', 'oldest', 'newest'] as const
 export const BANDS = ['hint', 'above', 'switches'] as const
 export const DEFAULT_AUTO_SWITCH_DELAY = 3
-export const DEFAULT_CLASSIFY_ANSWERS_DELAY = 30
+export const DEFAULT_CLASSIFY_ANSWERS_DELAY = 0
 
 export type Options = Readonly<{
   runTarget: RunTarget

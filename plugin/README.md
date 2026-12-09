@@ -49,7 +49,7 @@ panes need. Options are set with `/plugin configure`:
 
 ## What it runs, reads and stores
 
-Everything stays on your machine: cc-tty makes no network request of its own. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) when a session stays idle 30 seconds after a turn: the end of that answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else.
+Everything stays on your machine: cc-tty makes no network request of its own. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else.
 
 - **Hooks.** `SessionStart`, `Stop` and `SessionEnd` run
   `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty hook …`, which records the session
@@ -82,8 +82,8 @@ Everything stays on your machine: cc-tty makes no network request of its own. Wi
   - records whether the session works, waits for an answer or finished its turn, as
     Claude Code tells it, ringing the tab's bell (the BEL character written to its
     terminal) when it starts waiting;
-  - with `classify_answers` on (the default), once a session has stayed idle 30
-    seconds after a turn (`classify_answers_delay`), sends the end of that turn's
+  - with `classify_answers` on (the default), as a turn ends (or once the session
+    has stayed idle `classify_answers_delay` seconds after it), sends the end of that turn's
     answer (its last 6,000 characters) through `$.model.complete` to haiku, on the
     session's own account, and records the session as waiting for you when the
     answer leaves something to you;

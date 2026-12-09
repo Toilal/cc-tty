@@ -6,7 +6,7 @@ your machine, and nobody, its author included, receives anything from it. It has
 account, no analytics and no telemetry.
 
 One exception, which you can turn off: with the `classify_answers` option on (the
-default), when a session stays idle 30 seconds after a turn, cc-tty asks Claude Code
+default), as each turn ends, cc-tty asks Claude Code
 for one small model call (haiku) on the end of that turn's answer, to tell whether it
 leaves something to you. That text goes through the session's own Claude Code client
 and account to the model provider that wrote it, nowhere else, and is billed there as

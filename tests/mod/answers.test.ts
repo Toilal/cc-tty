@@ -8,6 +8,7 @@ const USAGE = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 
 const BUSY = { status: 'busy' } as const
 const IDLE = { status: 'idle' } as const
 const WAITING = { status: 'waiting', waitingFor: 'permission prompt' } as const
+const DELAY = { options: { classify_answers_delay: 30 } }
 const DELAY_MS = 30_000
 
 /** A session whose `signal` processes are recorded, and whose model answers `reply`
@@ -50,17 +51,12 @@ const answer = (text: string, agentId?: string) => ({
   ...(agentId === undefined ? {} : { agentId }),
 })
 
-test('an answer left idle that asks the user waits for them as a question does', async ($, on) => {
+test('an answer that asks the user waits for them as a question does, read as the turn ends', async ($, on) => {
   const m = machine(on, 'you')
 
   await $.session.state(BUSY)
   await $.turn.complete(answer('À toi : lance la pipeline avec TF_TARGETS, puis dis-moi.'))
   await $.session.state(IDLE)
-  await m.clock.settle()
-  expect(m.signals).toEqual(['working', 'done'])
-  expect(m.read).toEqual([])
-
-  await m.clock.advance(DELAY_MS)
   await m.clock.settle()
 
   expect(m.read).toHaveLength(1)
@@ -74,7 +70,6 @@ test('its bell rings only where the user is not before the session', async ($, o
   await $.session.state(BUSY)
   await $.turn.complete(answer('Shall I go on?'))
   await $.session.state(IDLE)
-  await m.clock.advance(DELAY_MS)
   await m.clock.settle()
 
   expect(m.signals).toEqual(['working', 'done', 'waiting'])
@@ -87,14 +82,13 @@ test('an answer that finished the work stays a finished turn', async ($, on) => 
   await $.session.state(BUSY)
   await $.turn.complete(answer('Merged, released, nothing left.'))
   await $.session.state(IDLE)
-  await m.clock.advance(DELAY_MS)
   await m.clock.settle()
 
   expect(m.read).toHaveLength(1)
   expect(m.signals).toEqual(['working', 'done'])
 })
 
-test('a turn the user answers before the delay is never read', async ($, on) => {
+test('a turn the user answers before the delay is never read', DELAY, async ($, on) => {
   const m = machine(on, 'you')
 
   await $.session.state(BUSY)
@@ -109,7 +103,7 @@ test('a turn the user answers before the delay is never read', async ($, on) => 
   expect(m.signals).toEqual(['working', 'done', 'working'])
 })
 
-test('a session that moved on while its answer was read keeps its new state', async ($, on) => {
+test('a session that moved on while its answer was read keeps its new state', DELAY, async ($, on) => {
   const m = machine(on, 'hold')
 
   await $.session.state(BUSY)
@@ -129,7 +123,6 @@ test('a failed or refused call leaves the turn finished', async ($, on) => {
   await $.session.state(BUSY)
   await $.turn.complete(answer('Shall I go on?'))
   await $.session.state(IDLE)
-  await m.clock.advance(DELAY_MS)
   await m.clock.settle()
 
   expect(m.signals).toEqual(['working', 'done'])
@@ -141,7 +134,6 @@ test('a subagent\'s answer is not the session\'s', async ($, on) => {
   await $.session.state(BUSY)
   await $.turn.complete(answer('Shall I go on?', 'a1'))
   await $.session.state(IDLE)
-  await m.clock.advance(DELAY_MS)
   await m.clock.settle()
 
   expect(m.read).toEqual([])
@@ -153,7 +145,6 @@ test('classify_answers off reads nothing', { options: { classify_answers: false 
   await $.session.state(BUSY)
   await $.turn.complete(answer('Shall I go on?'))
   await $.session.state(IDLE)
-  await m.clock.advance(DELAY_MS * 10)
   await m.clock.settle()
 
   expect(m.read).toEqual([])

@@ -1,5 +1,6 @@
 /* Whether a finished turn leaves something to the user: its answer read by a small
- * model once the session has stayed idle a while (`classify_answers`). Such a
+ * model as the turn ends, or once the session has stayed idle the delay the options
+ * give (`classify_answers`). Such a
  * session waits for its user as a question does: the band offers it, the bell rings
  * as for a question. */
 
@@ -74,6 +75,6 @@ async function readAnswer($: EngineInterface, s: Session, o: Options, turn: numb
   const verdict = await classifyAnswer($, answer.text)
   if (verdict !== 'waiting' || !stillIdleAfter(s, turn)) return
   s.lastAttention = 'waiting'
-  // Its turn ended a while ago: the user before it needs no bell.
+  // The user before the session reads the answer: no bell.
   signal($, s, o, 'waiting', true)
 }

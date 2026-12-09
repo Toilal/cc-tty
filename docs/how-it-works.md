@@ -177,20 +177,21 @@ directory: `working`, `waiting` or `done`, since when, the session's `auto_switc
 
 The mod follows Claude Code's own `session.state`: `busy` is `working`, `waiting` (a
 permission prompt, a question, a dialog) is `waiting`, and `idle` after either is
-`done`, the turn over. It records each change with `cc-tty signal`.
+`done`, the turn over. It records each change with `cc-tty signal`. `SessionEnd`
+deletes the file. Sessions without one (started before the plugin was loaded) show
+`-` in `ps`.
 
 Claude Code tells no finished turn from one that leaves something to the user: both
-are `idle`, a question asked in prose included. With `classify_answers` on, once a
-session has stayed `done` for `classify_answers_delay` seconds (30), the mod has a
-small model (`$.model.complete`, haiku, on the session's account) read the end of
+are `idle`, a question asked in prose included. With `classify_answers` on, as a
+turn ends (once the session has stayed `done` for `classify_answers_delay` seconds,
+0 by default), the mod has a small model (`$.model.complete`, haiku, on the session's account) read the end of
 the turn's answer (`turn.complete`): `you` (a question, a decision, a step for the
 user to take), `continues` (it waits for work already running, which will wake it)
 or `done`. On `you`, still idle, the session is recorded `waiting`: the band shows it
 orange and its question key reaches it, and its tab rings as `notify` says for
-questions, unless its terminal has the keyboard: the user is before it. A turn the user answers before the delay, or that background work picks
-up again, is never read; a refused or failed call leaves it `done`. `SessionEnd`
-deletes the file. Sessions without one (started before the plugin was loaded) show
-`-` in `ps`.
+questions, unless its terminal has the keyboard: the user is before it. With a
+delay, a turn the user answers before it, or that background work picks up again,
+is never read; a refused or failed call leaves it `done`.
 
 On `waiting` and `done` (as the `notify` option says), cc-tty rings the session's
 bell: it writes BEL (`\a`) to the terminal Claude draws in, found from Claude's pid
