@@ -404,6 +404,17 @@ test("a report's pid held by a session started after it links nothing", async ($
   expect(tabsOffered(w)).toEqual([['api (api)', 'api2 (api)']])
 })
 
+test("a report's pid held by a session whose start is unknown links nothing", async ($, on) => {
+  const unknown = { ...tab('api2'), pid: 42, started_at: 0 }
+  const w = world(on, { sessions: [{ ...tab('api'), pid: 41 }, unknown], answers: ['Send to an open tab'] })
+  on('session.receive', (_, e) => ({ text: e.text }))
+
+  await $.session.receive({ origin: FROM_PLUGIN, text: fromPid(42, REPORT) })
+  await $.tool.call(handOver())
+
+  expect(tabsOffered(w)).toEqual([['api (api)', 'api2 (api)']])
+})
+
 test('a message that is no report, or from another plugin, links nothing', async ($, on) => {
   const w = world(on, {
     sessions: [{ ...tab('api'), pid: 41 }, { ...tab('api2'), pid: 42 }],

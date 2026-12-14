@@ -96,10 +96,11 @@ async function linkedSessions($: EngineInterface, sessions: readonly TabSession[
   const handed = lasting((await $.state.get(HANDED_OVER_BY)).value ?? {}, now)
   const linked = lasting((await $.state.get(LINKED)).value ?? {}, now)
   const has = (value: Record<string, number>, key: string) => Object.prototype.hasOwnProperty.call(value, key)
-  // A pid outlives its session: a report counts only for a session started before it.
+  // A pid outlives its session: a report counts only for a session known to have
+  // started before it.
   const reported = (t: TabSession) => {
     const at = has(linked, reportSender(t.pid)) ? linked[reportSender(t.pid)] : undefined
-    return at !== undefined && t.started_at * 1000 <= at
+    return at !== undefined && t.started_at > 0 && t.started_at * 1000 <= at
   }
   return new Set(
     sessions
