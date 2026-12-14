@@ -323,6 +323,10 @@ to the front once the keys rest for 0.6 seconds (`cc-tty waiting to`): longer
 than a held key takes to repeat, since a tab switch would stop the repeat. A button
 of the band moves at once.
 
+The session brought to the front counts as visited (`served`), whether the user
+answers there or not: it leaves the queue, and the band's questions waiting no longer
+name it, until its state changes. Leaving it does not put it back.
+
 The mod decides on each key without awaiting anything: a key's hooks have 50 ms,
 past which the key lands in the prompt box. A keypad digit that still reaches the
 empty box is not typed. With a draft in the box, the keypad's digits alone type as

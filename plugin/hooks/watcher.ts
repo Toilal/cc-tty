@@ -184,6 +184,7 @@ export async function followWatcher(
       names: listed.map(r => r.name),
       states: listed.map(r => r.state),
       since: listed.map(r => r.since ?? 0),
+      queued: listed.map(r => r.queued),
       index: Math.max(mine, 0),
       movedAt: file?.moved_at ?? 0,
       byHand,

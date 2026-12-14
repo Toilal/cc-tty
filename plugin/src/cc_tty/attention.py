@@ -7,7 +7,8 @@ bell has Ghostty mark the tab (a 🔔 in its title, and the window's urgency hin
 `bell-features` `title` and `attention`, on by default) until the user visits it.
 
 The sessions waiting or done form the queue of the band (module `waiting`); a session
-the user visited is `served` and leaves it until its state changes.
+the user visited is `served` and leaves it until its state changes, whether they acted
+there or not.
 """
 
 from __future__ import annotations
