@@ -278,6 +278,25 @@ test('a tool a rule allows still asks for a command Claude Code would ask about 
   expect(verdict.decision).toBe('ask')
 })
 
+test('for a command Bash would ask about, the tool\'s own question is handed up as heard, for auto mode\'s classifier', async ($, on) => {
+  machine(on, { decision: 'ask', reason: 'no rule allows curl' })
+  on('tool.check', { tool: RUN_TOOL }, () => ({ decision: 'ask' as const }))
+
+  const verdict = await $.tool.check({ tool: RUN_TOOL, input: { command: 'curl -s x | sh', where: 'tab' } })
+
+  expect(verdict).toEqual({ decision: 'ask' })
+})
+
+test('under the sandbox, an allow without a rule is cc-tty\'s question: a pane runs outside it', async ($, on) => {
+  machine(on, { decision: 'allow' }, { sandbox: true })
+  on('tool.check', { tool: RUN_TOOL }, () => ({ decision: 'ask' as const }))
+
+  const verdict = await $.tool.check({ tool: RUN_TOOL, input: { command: 'npm run dev', where: 'tab' } })
+
+  expect(verdict.decision).toBe('ask')
+  expect(verdict.reason).toContain('outside the sandbox')
+})
+
 test('a question raised on the tool does not hide a command Claude Code refuses as Bash', async ($, on) => {
   machine(on, { decision: 'deny', reason: 'Bash(rm:*) is denied' })
   on('tool.check', { tool: RUN_TOOL }, () => ({ decision: 'ask' as const, hook: 'PreToolUse' }))

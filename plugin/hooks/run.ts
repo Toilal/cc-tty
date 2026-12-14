@@ -97,40 +97,42 @@ async function bashLine(
 }
 
 /** What Claude Code decides for a command line a pane or a tab would run: the same
- * as for that line run with Bash. `where` and `run_commands` pick the place, never
- * whether it runs. A Bash allow that may rest on the sandbox is no allow here: a pane
- * runs outside it. */
-async function commandVerdict($: EngineInterface, line: string): Promise<Verdict> {
+ * as for that line run with Bash, and whether Bash's own verdict was a question.
+ * `where` and `run_commands` pick the place, never whether it runs. A Bash allow that
+ * may rest on the sandbox is no allow here: a pane runs outside it. */
+async function commandVerdict($: EngineInterface, line: string): Promise<{ verdict: Verdict; bashAsks: boolean }> {
   const bash = await $.tool.check({ tool: 'Bash', input: { command: line } })
   if (bash.decision === 'deny') {
-    return {
-      decision: 'deny',
-      reason: `cc-tty: Claude Code refuses \`${line}\` as a Bash call${bash.reason ? `: ${bash.reason}` : '.'}`,
-    }
+    const reason = `cc-tty: Claude Code refuses \`${line}\` as a Bash call${bash.reason ? `: ${bash.reason}` : '.'}`
+    return { verdict: { decision: 'deny', reason }, bashAsks: false }
   }
-  if (bash.decision === 'allow' && (bash.rule || !(await sandboxed($)))) return { decision: 'allow' }
-  return {
-    decision: 'ask',
-    reason: `Run \`${line}\` in a terminal pane or tab? Claude Code would ask before running it with Bash.`,
+  if (bash.decision === 'allow' && (bash.rule || !(await sandboxed($)))) {
+    return { verdict: { decision: 'allow' }, bashAsks: false }
   }
+  const bashAsks = bash.decision === 'ask'
+  const why = bashAsks ? 'Claude Code would ask before running it with Bash.' : 'It runs outside the sandbox.'
+  return { verdict: { decision: 'ask', reason: `Run \`${line}\` in a terminal pane or tab? ${why}` }, bashAsks }
 }
 
 /** run_in_terminal's permission check, `own` being Claude Code's decision for the
  * tool itself. A refusal stands. A question someone raised on the tool (a rule, a
  * hook, a setting, a plugin) stands too, unless Bash's verdict on the command is a
  * refusal; the default question of a tool nobody decided on gives way to that
- * verdict. An allow both give is `own`, handed up as heard: an organization's
- * plugin may hold Claude Code's verdict over one a person's plugin rewrote, and
- * put its question to the user on every call. */
+ * verdict, but for a question, its own. An allow both give, or that question, is
+ * `own`, handed up as heard: a question of the plugin's making is the person's,
+ * put to the user on every call, which auto mode's classifier never settles, and an
+ * organization's plugin may hold Claude Code's verdict over one a person's plugin
+ * rewrote. */
 export async function runVerdict($: EngineInterface, own: Verdict, input: unknown): Promise<Verdict> {
   if (own.decision === 'deny') return own
   const { command, directory } = (input ?? {}) as { command?: unknown; directory?: unknown }
   if (typeof command !== 'string') return { decision: 'deny', reason: 'cc-tty: no command given.' }
   const { line } = await bashLine($, command, typeof directory === 'string' ? directory : undefined)
-  const bash = await commandVerdict($, line)
+  const { verdict: bash, bashAsks } = await commandVerdict($, line)
   if (own.decision === 'allow' && bash.decision === 'allow') return own
   const raised = own.decision === 'ask' && Boolean(own.rule || own.hook || own.setting || own.plugin)
-  return raised && bash.decision !== 'deny' ? own : bash
+  if (raised && bash.decision !== 'deny') return own
+  return own.decision === 'ask' && bashAsks ? own : bash
 }
 
 export const CHECK_DESCRIPTION = 'cc-tty: checked for a terminal pane or tab, not run here'

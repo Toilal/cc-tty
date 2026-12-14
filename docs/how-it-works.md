@@ -561,7 +561,11 @@ a deny rule covers never starts. Under the sandbox, an allow that no rule of you
 gives is asked about too: a pane runs outside the sandbox. What is decided for the tool
 itself counts first: a refusal stands, and so does a question a rule, a `PreToolUse`
 hook, a setting or another plugin raises on `mcp__cc-tty__run_in_terminal`, unless
-Bash's verdict on the command is a refusal.
+Bash's verdict on the command is a refusal. For a command Bash would ask about, the
+mod hands up Claude Code's own question on the tool, as it heard it: in auto mode, the
+classifier settles it as it does a `Bash` call. A question the mod wrote itself is
+yours, which the classifier never settles: it asks one only under the sandbox, and
+when a rule allows the tool but not the command.
 
 That verdict is a query, which runs no `PreToolUse` hook. So before a pane or a tab
 starts the command, the mod hands the same line to a `Bash` call of its own
