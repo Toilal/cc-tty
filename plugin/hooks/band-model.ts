@@ -10,9 +10,19 @@ import type { Keyboard } from './options'
 export type Announced = { toName: string; kind: string; seconds: number; frame: number }
 
 /** The band's list, as this session shows it: every session in Ghostty, its state
- * (`waiting`, `done`, `working`, or empty when unknown), this session's place, when
- * the user last walked it, and whether walking it paused the switches. */
-export type Walked = { sessions: string[]; names: string[]; states: string[]; since?: number[]; index: number; movedAt: number; byHand: boolean }
+ * (`waiting`, `done`, `working`, or empty when unknown), whether it is still in the
+ * queue (not visited since), this session's place, when the user last walked it, and
+ * whether walking it paused the switches. */
+export type Walked = {
+  sessions: string[]
+  names: string[]
+  states: string[]
+  since?: number[]
+  queued?: boolean[]
+  index: number
+  movedAt: number
+  byHand: boolean
+}
 
 /** Where Back (-1) or Next (1) goes: the session before or after in the list. */
 export function neighbour(t: Walked, step: -1 | 1): number | undefined {
@@ -57,9 +67,10 @@ export function position(t: Walked): Dot[] {
   })
 }
 
-/** The sessions asking a question, the oldest question first. */
+/** The sessions asking a question the user has not been to see, the oldest question
+ * first. */
 function askingOrder(t: Walked): number[] {
-  const found = (t.states ?? []).flatMap((s, j) => (s === 'waiting' ? [j] : []))
+  const found = (t.states ?? []).flatMap((s, j) => (s === 'waiting' && t.queued?.[j] !== false ? [j] : []))
   return found.sort((a, b) => (t.since?.[a] ?? 0) - (t.since?.[b] ?? 0) || a - b)
 }
 

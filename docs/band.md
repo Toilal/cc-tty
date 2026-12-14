@@ -11,13 +11,16 @@ going from session to session with its keys.
 ## What it shows
 
 - **A dot per session**, the full `●` the session shown: a heavy orange `⭘` asks
-  you something (a question, a permission), a dotted green `◌` finished its turn and
+  you something (a question, a permission, or an answer that waits on you, with
+  `classify_answers`), a dotted green `◌` finished its turn and
   waits for a prompt, a heavy red `⭘` is at work, a grey `○` has not told its state
   yet. Past 20 sessions, the band counts them instead: `3/25`.
 - **The session picked and its neighbours**: the name of the session shown, between
   the ones before and after it, with the keys that reach them.
 - **The questions waiting** in the other sessions, in orange: `? api, web (Ctrl ↑)`,
-  the oldest first, three named at most, then `+N`.
+  the oldest first, three named at most, then `+N`. A session you have been to leaves
+  the list, answered or not, until it asks again; its dot stays orange while it
+  waits.
 - **How many sessions are at work**: `3 sessions working (Ctrl ↓)`, the session shown
   included, a session asking a question counting as at work. A single one shows only
   when it is another session: `1 session working (Ctrl ↓)`.

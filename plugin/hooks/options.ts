@@ -24,6 +24,7 @@ export type Keyboard = (typeof KEYBOARDS)[number]
 export const ORDERS = ['tabs', 'waiting', 'oldest', 'newest'] as const
 export const BANDS = ['hint', 'above', 'switches'] as const
 export const DEFAULT_AUTO_SWITCH_DELAY = 3
+export const DEFAULT_CLASSIFY_ANSWERS_DELAY = 0
 
 export type Options = Readonly<{
   runTarget: RunTarget
@@ -43,4 +44,9 @@ export type Options = Readonly<{
    * prompt. */
   bandInHint: boolean
   keyboard: Keyboard
+  /** The `classify_answers` option: a finished turn whose answer leaves something
+   * to the user waits for them as a question does, read once the session has stayed
+   * idle `classifyAnswersDelay` seconds. */
+  classifyAnswers: boolean
+  classifyAnswersDelay: number
 }>

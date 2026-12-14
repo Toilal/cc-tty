@@ -26,6 +26,15 @@ test('the questions waiting elsewhere, the oldest first', () => {
   expect(bandModel(trail(['', 'done']), null, 'ctrl-arrow', null)?.questions).toBeNull()
 })
 
+test('a question the user has been to see leaves the questions waiting, its dot kept', () => {
+  const t = trail(['done', 'waiting', 'waiting'], 0, { since: [0, 10, 20], queued: [false, false, true] })
+  expect(askingIndexes(t)).toEqual([2])
+  expect(bandModel(t, null, 'ctrl-arrow', null)?.questions).toEqual(['? n2', '(Ctrl ↑)'])
+  expect(nextQuestion(t, null)).toBe(2)
+  expect(nextQuestion({ ...t, queued: [false, false, false] }, null)).toBe(-1)
+  expect(position(t).map(d => d.color)).toEqual(['success', '#FF8C00', '#FF8C00'])
+})
+
 test('the question key visits the questions one after the other, the oldest first, then round again', () => {
   const asked = (index: number) => trail(['done', 'waiting', 'waiting', 'waiting'], index, { since: [0, 30, 10, 20] })
   const visited: number[] = []

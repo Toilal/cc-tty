@@ -23,11 +23,12 @@ def run(args: argparse.Namespace) -> int:
 
 def _signal(args: argparse.Namespace) -> None:
     session_id = sessions.canonical_id(args.session)
-    tab = next((s for s in sessions.live() if s.session_id == session_id), None)
+    live = sessions.live()
+    tab = next((s for s in live if s.session_id == session_id), None)
     attention.signal(
         session_id,
         args.state,
-        bell=args.bell,
+        bell=args.bell and not (args.unless_focused and _focused(session_id, live)),
         auto_switch=attention.auto_switch_setting(args.auto_switch or ""),
         delay=args.delay,
         claude_pid=tab.pid if tab and tab.in_supported_terminal else None,
@@ -41,3 +42,11 @@ def _signal(args: argparse.Namespace) -> None:
             roster.set_order(args.order)
         roster.note_state(session_id, args.state)
         watcher.ensure_watching()
+
+
+def _focused(session_id: str, live: list[sessions.Session]) -> bool:
+    """Whether the session's terminal has the keyboard, the user before it."""
+    from cc_tty import terminals
+
+    title = terminals.backend().focused_title()
+    return roster.focused_session(title, live) == session_id

@@ -26,7 +26,11 @@ def _make_worktree(main: Path, path: Path, name: str) -> Path:
 
 
 def _write_live_session(
-    config_dir: Path, session_id: str, cwd: Path, name: str | None = None
+    config_dir: Path,
+    session_id: str,
+    cwd: Path,
+    name: str | None = None,
+    remote_control: bool = False,
 ) -> None:
     sessions = config_dir / "sessions"
     sessions.mkdir(parents=True, exist_ok=True)
@@ -38,6 +42,7 @@ def _write_live_session(
         "procStart": procs.proc_start(pid),
         "kind": "interactive",
         "name": name,
+        "bridgeSessionId": f"session_{session_id}" if remote_control else None,
     }
     (sessions / f"{session_id}.json").write_text(json.dumps(entry))
 
@@ -181,6 +186,24 @@ def test_route_lists_sessions_of_the_repo(isolated_home: Path) -> None:
     assert found.root == found.directory == str(repo.resolve())
     assert {s.session_id for s in found.sessions} == {"in-repo", "in-worktree"}
     assert delegate.session_name_for(repo) == "repo3"
+
+
+def test_route_tells_the_session_each_was_handed_a_task_by(
+    monkeypatch: pytest.MonkeyPatch, isolated_home: Path
+) -> None:
+    repo = _make_repo(isolated_home / "repo")
+    other = _make_repo(isolated_home / "other")
+    config = isolated_home / ".claude"
+    _write_live_session(config, "opened-for-a-task", repo)
+    environment = {"CC_TTY_HANDED_OVER_BY": "web-id"}
+    monkeypatch.setattr(procs, "environ_var", lambda pid, name: environment.get(name))
+
+    assert [s.handed_over_by for s in delegate.route(str(repo)).sessions] == ["web-id"]
+
+    _write_live_session(config, "opened-by-hand", other)
+    environment.clear()
+
+    assert [s.handed_over_by for s in delegate.route(str(other)).sessions] == [None]
 
 
 def test_route_excludes_own_session(
@@ -342,6 +365,21 @@ def test_a_new_session_starts_without_this_account(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/cfg/work")
 
     assert delegate.claude_command(Path("/repo/api"), "api") == "claude --name api"
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("api", "claude --name api --remote-control=api"),
+        ("web > api", "claude --name 'web > api' '--remote-control=web > api'"),
+        ("-scratch", "claude --name -scratch --remote-control=-scratch"),
+        (None, "claude --remote-control"),
+    ],
+)
+def test_a_session_with_remote_control_takes_its_name_as_one_argument(
+    name: str | None, expected: str
+) -> None:
+    assert delegate.claude_command(Path("/repo/api"), name, True) == expected
 
 
 @pytest.mark.parametrize("prompt", ["- fix the build", "--name=x do it", "hi"])

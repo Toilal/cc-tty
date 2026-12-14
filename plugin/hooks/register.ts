@@ -1,5 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, RenderElement } from 'claude-code'
+import { cancelReading, noteAnswer, scheduleReading } from './answers'
 import { withDescriptions } from './ask'
 import { drawAbove, drawHint } from './band'
 import { bandModel } from './band-model'
@@ -8,6 +9,7 @@ import { inSupportedTerminal } from './cli'
 import {
   asksHandOver,
   handedOverDenial,
+  noteReportSender,
   noteTaskSender,
   registerHandOverTool,
   registerReportTool,
@@ -20,7 +22,7 @@ import {
 import type { GuardedCall, HandOverInput, ReportInput } from './hand-over'
 import { WALK_DIGITS, walkStep } from './keys'
 import { noteStart } from './naming'
-import { BANDS, DEFAULT_AUTO_SWITCH_DELAY, HAND_OVER_MODES, KEYBOARDS, ORDERS, RUN_TARGETS, SETTINGS } from './options'
+import { BANDS, DEFAULT_AUTO_SWITCH_DELAY, DEFAULT_CLASSIFY_ANSWERS_DELAY, HAND_OVER_MODES, KEYBOARDS, ORDERS, RUN_TARGETS, SETTINGS } from './options'
 import type { Options } from './options'
 import {
   bashInTerminal,
@@ -57,6 +59,7 @@ const entries = (value: unknown): string[] =>
 function optionsOf(options: unknown): Options {
   const settings = (options ?? {}) as Record<string, unknown>
   const delay = Number(settings.auto_switch_delay)
+  const readDelay = Number(settings.classify_answers_delay)
   const band = BANDS.find(b => b === settings.band) ?? 'hint'
   return {
     runTarget: RUN_TARGETS.find(t => t === settings.run_commands) ?? 'ask',
@@ -70,6 +73,8 @@ function optionsOf(options: unknown): Options {
     bandAlways: band !== 'switches',
     bandInHint: band === 'hint',
     keyboard: KEYBOARDS.find(k => k === settings.keyboard) ?? 'ctrl-arrow',
+    classifyAnswers: settings.classify_answers !== false,
+    classifyAnswersDelay: Number.isFinite(readDelay) && readDelay >= 0 ? readDelay : DEFAULT_CLASSIFY_ANSWERS_DELAY,
   }
 }
 
@@ -78,11 +83,19 @@ export const register: Register = (on, options) => {
   const s = newSession()
 
   on('session.state', ($, e, next) => {
+    if (e.status === 'busy') s.turns++
     const now = attentionOf(e, s.lastAttention)
     if (now !== undefined && now !== s.lastAttention) {
       s.lastAttention = now
       signal($, s, o, now)
+      if (now === 'done') scheduleReading($, s, o)
+      else cancelReading(s)
     }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('turn.complete', ($, e, next) => {
+    if (e.agentId === undefined && e.reason === 'answer') noteAnswer(s, e.answer)
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -169,9 +182,11 @@ export const register: Register = (on, options) => {
    }).catch(($, e, next) => next(e))
 
   // A task handed over by an open tab arrives as a message: the session it names is
-  // remembered, for report_back to deliver to.
+  // remembered, for report_back to deliver to; a report's sender, for the hand-over
+  // to offer first.
   on('session.receive', async ($, e, next) => {
     await noteTaskSender($, e)
+    await noteReportSender($, e)
     return next(e)
   }).catch(($, e, next) => next(e))
 

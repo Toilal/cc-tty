@@ -8,6 +8,10 @@ import type { Session } from './session'
 
 export type Attention = 'working' | 'waiting' | 'done'
 
+/** A state to record; `unlessFocused`: its bell rings only when the user is not
+ * before the session's terminal. */
+export type Signal = { state: Attention; unlessFocused: boolean }
+
 /** Whether a `notify` or `auto_switch` setting covers a session in `state`. */
 const covers = (setting: Setting, state: Attention) =>
   state === 'waiting' ? setting !== 'off' : state === 'done' && setting === 'all'
@@ -18,8 +22,8 @@ const covers = (setting: Setting, state: Attention) =>
  * `signal` process at a time, each writing the session's record: run together, the
  * last to write would win, not the latest state. A state replaced before its turn
  * is never sent. */
-export function signal($: EngineInterface, s: Session, o: Options, state: Attention): void {
-  s.unsignalled = state
+export function signal($: EngineInterface, s: Session, o: Options, state: Attention, unlessFocused = false): void {
+  s.unsignalled = { state, unlessFocused }
   if (s.signalling) return
   s.signalling = true
   void drainSignals($, s, o)
@@ -28,18 +32,18 @@ export function signal($: EngineInterface, s: Session, o: Options, state: Attent
 async function drainSignals($: EngineInterface, s: Session, o: Options): Promise<void> {
   try {
     while (s.unsignalled !== undefined) {
-      const state = s.unsignalled
+      const next = s.unsignalled
       s.unsignalled = undefined
-      await sendSignal($, o, state).catch(() => undefined)
+      await sendSignal($, o, next).catch(() => undefined)
     }
   } finally {
     s.signalling = false
   }
 }
 
-async function sendSignal($: EngineInterface, o: Options, state: Attention): Promise<void> {
+async function sendSignal($: EngineInterface, o: Options, { state, unlessFocused }: Signal): Promise<void> {
   const id = await $.session.id()
-  const bell = covers(o.notify, state) ? ['--bell'] : []
+  const bell = covers(o.notify, state) ? ['--bell', ...(unlessFocused ? ['--unless-focused'] : [])] : []
   const focus = ['--auto-switch', o.autoSwitch, '--delay', String(o.autoSwitchDelay), '--order', o.order]
   await cli($, ['signal', state, '--session', id, ...bell, ...focus])
 }

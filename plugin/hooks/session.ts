@@ -5,7 +5,7 @@ import type { Choice } from './ask'
 import type { Announced, Walked } from './band-model'
 import type { Routed } from './cli'
 import type { HandedOver } from './hand-over'
-import type { Attention } from './signal'
+import type { Attention, Signal } from './signal'
 
 /** What one session's mod keeps between its hooks: created by `register`, passed
  * along next to `$`, never at module level. */
@@ -20,8 +20,14 @@ export type Session = {
   asking: Map<string, Promise<HandedOver>>
   routed: Map<string, Routed>
   lastAttention: Attention | undefined
+  /** The turns the session has started (each `busy`), and the main loop's last
+   * answer, with the turn it ended. */
+  turns: number
+  lastAnswer: { turn: number; text: string } | undefined
+  /** The reading of the last answer, once the session has stayed idle long enough. */
+  reading: Timer | undefined
   /** The state to record next, once the `signal` process running ends. */
-  unsignalled: Attention | undefined
+  unsignalled: Signal | undefined
   signalling: boolean
   /** Turns the spinner while a switch is announced. */
   spinning: Timer | undefined
@@ -80,6 +86,9 @@ export function newSession(): Session {
     asking: new Map(),
     routed: new Map(),
     lastAttention: undefined,
+    turns: 0,
+    lastAnswer: undefined,
+    reading: undefined,
     unsignalled: undefined,
     signalling: false,
     spinning: undefined,

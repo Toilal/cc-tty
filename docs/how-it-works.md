@@ -152,7 +152,11 @@ cc-tty opens are named when it opens them (`claude --name`), or resumed: the
 launcher sets `CC_TTY_RUN_ID` for their command, and the mod leaves them alone too.
 A `claude` started in a command tab cc-tty opened (`run_in_terminal`, `--run`) takes
 the tab's name when the tab was given one (`autopilot #2435`), numbered when taken,
-else its repository's. An organization's plugin can keep `SessionStart` from the mod:
+else its repository's. Claude Code applies a `/rename` once the session is idle, so a
+session started with a prompt keeps its default name until its first turn ends: when
+`run_in_terminal` names the tab or pane and its command is one plain `claude` that
+names, resumes, continues or attaches to none, the mod adds `--name` to the command
+instead, and the session starts named. An organization's plugin can keep `SessionStart` from the mod:
 it then names the session as it starts, and the `SessionStart` command hook's record
 tells a resumed one.
 The `auto_name` plugin option turns it off (no `auto-name` process, no `/rename`), and
@@ -176,6 +180,18 @@ permission prompt, a question, a dialog) is `waiting`, and `idle` after either i
 `done`, the turn over. It records each change with `cc-tty signal`. `SessionEnd`
 deletes the file. Sessions without one (started before the plugin was loaded) show
 `-` in `ps`.
+
+Claude Code tells no finished turn from one that leaves something to the user: both
+are `idle`, a question asked in prose included. With `classify_answers` on, as a
+turn ends (once the session has stayed `done` for `classify_answers_delay` seconds,
+0 by default), the mod has a small model (`$.model.complete`, haiku, on the session's account) read the end of
+the turn's answer (`turn.complete`): `you` (a question, a decision, a step for the
+user to take), `continues` (it waits for work already running, which will wake it)
+or `done`. On `you`, still idle, the session is recorded `waiting`: the band shows it
+orange and its question key reaches it, and its tab rings as `notify` says for
+questions, unless its terminal has the keyboard: the user is before it. With a
+delay, a turn the user answers before it, or that background work picks up again,
+is never read; a refused or failed call leaves it `done`.
 
 On `waiting` and `done` (as the `notify` option says), cc-tty rings the session's
 bell: it writes BEL (`\a`) to the terminal Claude draws in, found from Claude's pid
@@ -306,6 +322,10 @@ Each key moves the session the band shows (the pick), and that session's tab com
 to the front once the keys rest for 0.6 seconds (`cc-tty waiting to`): longer
 than a held key takes to repeat, since a tab switch would stop the repeat. A button
 of the band moves at once.
+
+The session brought to the front counts as visited (`served`), whether the user
+answers there or not: it leaves the queue, and the band's questions waiting no longer
+name it, until its state changes. Leaving it does not put it back.
 
 The mod decides on each key without awaiting anything: a key's hooks have 50 ms,
 past which the key lands in the prompt box. A keypad digit that still reaches the
@@ -445,8 +465,22 @@ depending on what runs:
   its id only among those of its own account: one of another account gets the task,
   and later its reports go back, at the socket that session listens on
   (`cc-tty address`), tried once the id fails.
-- **Open a new tab**: a session named after the repository (`claude --name api`, or
-  `api2`, `api3`… when the name is taken) starts with the prompt.
+  The sessions that already worked on a task with this one come first, the first of
+  them recommended, before the list is cut to four: the session this one sent a task
+  to, that sent it one in a task message, or that sent it a report, all within the
+  last day; and, with no limit, the session whose hand-over opened this tab (this
+  tab's `CC_TTY_HANDED_OVER_BY`) and a session opened in a new tab for a task of this
+  one (its own `CC_TTY_HANDED_OVER_BY`, which `cc-tty route` reports as
+  `handed_over_by`). A report's sender is told by the pid in the envelope's address
+  (`uds:…/cc-socks/<pid>.sock`), and counts only for a session known to have started
+  before the report. The others keep `route`'s order, and the question is asked all the same.
+- **Open a new tab**: a session named after the one handing the task over and the
+  repository (`claude --name 'web > api'`, the first being the handing session's name,
+  else its repository's; `web > api2`… when the name is taken) starts with the prompt.
+  Only a tab opened for a hand-over, which reports back, is named so: any other new
+  tab takes the repository's name alone. When the session handing the task over has
+  Remote Control on, the new one starts with it too, under its name
+  (`'--remote-control=web > api'`).
 
 An answer typed in your own words instead of a choice, to this question as to the
 others the mod asks, refuses the tool call that raised it and gives Claude your words:
@@ -538,7 +572,11 @@ a deny rule covers never starts. Under the sandbox, an allow that no rule of you
 gives is asked about too: a pane runs outside the sandbox. What is decided for the tool
 itself counts first: a refusal stands, and so does a question a rule, a `PreToolUse`
 hook, a setting or another plugin raises on `mcp__cc-tty__run_in_terminal`, unless
-Bash's verdict on the command is a refusal.
+Bash's verdict on the command is a refusal. For a command Bash would ask about, the
+mod hands up Claude Code's own question on the tool, as it heard it: in auto mode, the
+classifier settles it as it does a `Bash` call. A question the mod wrote itself is
+yours, which the classifier never settles: it asks one only under the sandbox, and
+when a rule allows the tool but not the command.
 
 That verdict is a query, which runs no `PreToolUse` hook. So before a pane or a tab
 starts the command, the mod hands the same line to a `Bash` call of its own

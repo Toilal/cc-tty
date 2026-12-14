@@ -5,6 +5,7 @@ import json
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -134,6 +135,28 @@ def test_signal_records_the_state_and_rings_the_tab(tty: Path) -> None:
     assert found is not None
     assert (found.state, found.auto_switch, found.delay) == ("done", "questions", 5.0)
     assert not found.served
+
+
+@pytest.mark.parametrize(
+    ("title", "rings"), [("api", False), ("web", True), (None, True)]
+)
+def test_unless_focused_rings_only_a_session_the_user_is_not_before(
+    monkeypatch: pytest.MonkeyPatch, tty: Path, title: str | None, rings: bool
+) -> None:
+    from cc_tty import sessions, terminals
+
+    api = sessions.Session("s1", 4242, "/repo", "api", None, None, "/repo", "0x1")
+    web = sessions.Session("s2", 4343, "/web", "web", None, None, "/web", "0x2")
+    monkeypatch.setattr(sessions, "live", lambda: [api, web])
+    monkeypatch.setattr(
+        terminals, "backend", lambda: SimpleNamespace(focused_title=lambda: title)
+    )
+    argv = ["signal", "waiting", "--session", "s1", "--bell", "--unless-focused"]
+
+    assert main(argv) == 0
+
+    assert tty.read_bytes() == (b"\a" if rings else b"")
+    assert attention.recorded("s1").state == "waiting"  # type: ignore[union-attr]
 
 
 def test_without_bell_nothing_rings(tty: Path) -> None:

@@ -13,7 +13,9 @@ export default {
       "repo": "/work/api",
       "terminal_id": "0x1",
       "in_supported_terminal": true,
-      "started_at": 990.5
+      "started_at": 990.5,
+      "remote_control": false,
+      "handed_over_by": null
     }
   ],
   "temporary": false,

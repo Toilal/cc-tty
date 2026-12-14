@@ -18,8 +18,8 @@ Features:
 - the automatic switches (`auto_switch`): once the user is idle, the watcher brings
   the sessions waiting for them to the front in turn;
 - hand work on another repository over to a Claude tab (an open one on that repository,
-  or a new one, named after it), after asking the user; each new session named after
-  its repository;
+  or a new one, named `<sender> > <repository>`), after asking the user; each new
+  session named after its repository;
 - tabs, windows and panes from one request (`open-tab`, `open-tabs`, `split`), and
   `run_in_terminal`: a command that keeps running or needs the user offered a pane or
   a tab;
@@ -71,7 +71,8 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   Claude Code's verdict on it (`$.tool.check`, at the tool's `tool.check`), then the
   hooks set on Bash, through a `Bash` call of the mod's own that runs nothing
   (`$.tool.call`, at `tool.run`); it records (`signal`) the session's `session.state`
-  (working, waiting, done), which rings the tab and feeds the queue of sessions waiting, and
+  (working, waiting, done; a finished turn whose answer, read once idle
+  `classify_answers_delay` seconds, leaves something to the user is waiting), which rings the tab and feeds the queue of sessions waiting, and
   draws the band of the sessions (`AbovePrompt`, or `SessionMode` with `band` `hint`) from `waiting/sessions.json`, `trail.json` and `pending.json`. What Claude must know to use the tools lives in their
   descriptions: an organization's plugin may keep a person's plugins out of the system
   prompt (`prompt.compose`). It delegates all machine work to `scripts/cc-tty`
@@ -83,10 +84,12 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   `bash-targets.ts` (the places a `Bash` command line writes,
   the `cd`s followed, for the cross-repository guard), `watched.ts` (whether a
   command line starts something that keeps running, is watched or needs a human,
-  with `run_commands_also`/`run_commands_never`), `options.ts`, `keys.ts` (the
+  with `run_commands_also`/`run_commands_never`, and the `--name` a `claude` it
+  starts takes), `options.ts`, `keys.ts` (the
   walking keys and their names), `band-model.ts` (what the band shows, one model
   for both bands). The others take `$`: `cli.ts` (`cc-tty` runs, routes,
-  paths), `session.ts`, `signal.ts`, `ask.ts`, `kept-here.ts`, `hand-over.ts`
+  paths), `session.ts`, `signal.ts`, `answers.ts` (a finished turn's answer
+  read by a small model, `classify_answers`), `ask.ts`, `kept-here.ts`, `hand-over.ts`
   (`hand_over`, `report_back`, the cross-repository guard), `run.ts`
   (`run_in_terminal` and the `Bash` guard), `naming.ts`, `watcher.ts` (the
   watcher's files followed, the walks), `band.ts` (the band drawn above the prompt
@@ -214,6 +217,16 @@ the watcher restarts itself on new code.
 
 Commit messages follow Conventional Commits (checked by commitizen in `commit-msg` and
 in CI): python-semantic-release derives versions and the changelog from them.
+
+## Issues and pull requests
+
+The work is driven by pacenotes (the `pacenotes` plugin, skills `/pacenotes:…`): an
+issue's description is the spec of its work, its labels say what it is and where it
+stands, and it goes through the skills `new`, `refine`, `implement`, `review`,
+`verify` and `merge` (`deliver` and `autopilot` chain them). Its pull requests go to
+`develop`, the default branch; `main` takes only the release pull request (below).
+
+Decisions taken on this repository's issues are in `.pacenotes/decisions/`, one file each: read those about what you change, and ask before going against one. <!-- pacenotes:decisions -->
 
 ## Branches and releases
 
@@ -448,6 +461,12 @@ Claude Code:
   there (`$SHELL -i`) takes the terminal (`TIOCSPGRP`), and one finding another holds
   it sends `SIGTTIN` to its whole group: the session stops as if suspended. Hence
   `start_new_session` for the account probe.
+- An organization's security mod (`cc-plugin-sec-default`, unless its policy sets
+  `allowModsToOverrideDenyRules`) holds Claude Code's `ask` over a person's plugin
+  that loosened it at `tool.check`: run_in_terminal's allow, from Bash's, became a
+  dialog on every call, in auto mode too, its "always allow" not kept (Claude Code
+  2.1.340). A hook's own `ask` is a person's too (`ToolCheckResult.plugin`): no
+  classifier settles it. Only an `ask` handed up as heard goes to the mode's decider.
 - `$.ui.ask` resolves to the label picked or to the text typed under "Other", and
   rejects when dismissed.
 

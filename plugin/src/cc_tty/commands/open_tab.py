@@ -9,7 +9,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from cc_tty import delegate, locks, registry, runs, terminals
+from cc_tty import delegate, locks, registry, runs, sessions, terminals
 
 TAB_START_TIMEOUT = 15.0
 # Under the mod's 60 s limit on a cc-tty command, above a split's own lock.
@@ -33,14 +33,18 @@ def new_tab_record(args: argparse.Namespace) -> runs.RunRecord | None:
             save=save,
             account=delegate.pinned_account(directory),
         )
-    name = args.name or delegate.session_name_for(directory)
+    handed_over_by = getattr(args, "handed_over_by", None)
+    live = sessions.live()
+    name = args.name or delegate.session_name_for(directory, handed_over_by, live)
+    parent = delegate.opener(live, handed_over_by)
+    remote_control = parent is not None and parent.remote_control
     return runs.create(
         "claude",
         directory,
-        delegate.claude_command(directory, name),
+        delegate.claude_command(directory, name, remote_control),
         name,
         save=save,
-        handed_over_by=getattr(args, "handed_over_by", None),
+        handed_over_by=handed_over_by,
         prompt=args.prompt,
     )
 

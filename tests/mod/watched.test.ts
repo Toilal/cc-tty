@@ -1,6 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
-import { watched } from '../../hooks/watched'
+import { watched, withClaudeName } from '../../hooks/watched'
 
 /** A command line, and whether it is offered a pane or a tab. */
 const ROWS: [string, boolean][] = [
@@ -170,6 +170,39 @@ test('run_commands_also adds commands by their first words, whole', () => {
 
 test('run_commands_never wins over run_commands_also', () => {
   expect(watched('just serve', { also: ['just serve'], never: ['just'] })).toBe(false)
+})
+
+const NAMED = [
+  ['claude', 'api#3592', "claude --name 'api#3592'"],
+  ['claude -w fix-3592 "Reprends le ticket, puis l\'MR"', 'api#3592', "claude --name 'api#3592' -w fix-3592 'Reprends le ticket, puis l'\\''MR'"],
+  ['/usr/local/bin/claude --model opus', 'web', '/usr/local/bin/claude --name web --model opus'],
+  ["env FOO='a b' claude 'fix it?'", 'web', "env FOO='a b' claude --name web 'fix it?'"],
+  ["FOO='a b' claude", 'web', "FOO='a b' claude --name web"],
+] as const
+
+for (const [command, name, named] of NAMED) {
+  test(`withClaudeName(${JSON.stringify(command)}) names the session as it starts`, () => {
+    expect(withClaudeName(command, name)).toBe(named)
+  })
+}
+
+const LEFT = [
+  'claude --name mine', 'claude -n mine', 'claude --name=mine', 'claude -r', 'claude --resume abc', 'claude -c',
+  'claude --continue', 'claude --from-pr 12', 'claude --teleport', 'claude -p "say hi"', 'claude --bg "work"',
+  'claude mcp list', 'claude attach api', 'claude "$PROMPT"', 'claude $(cat prompt)', 'claude ~/notes', 'claude > log', 'claude | tee log',
+  'cd api && claude', 'claude; ls', 'timeout 60 claude', 'npm run dev', 'claude-other', '',
+]
+
+for (const command of LEFT) {
+  test(`withClaudeName(${JSON.stringify(command)}) leaves the command as it is`, () => {
+    expect(withClaudeName(command, 'web')).toBe(command)
+  })
+}
+
+test('withClaudeName never throws', () => {
+  for (const command of BROKEN) {
+    expect(() => withClaudeName(command, 'web')).not.toThrow()
+  }
 })
 
 const ran = { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }

@@ -49,8 +49,7 @@ panes need. Options are set with `/plugin configure`:
 
 ## What it runs, reads and stores
 
-Everything stays on your machine: cc-tty makes no network request and sends
-nothing anywhere.
+Everything stays on your machine: cc-tty makes no network request of its own. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else.
 
 - **Hooks.** `SessionStart`, `Stop` and `SessionEnd` run
   `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty hook …`, which records the session
@@ -83,6 +82,11 @@ nothing anywhere.
   - records whether the session works, waits for an answer or finished its turn, as
     Claude Code tells it, ringing the tab's bell (the BEL character written to its
     terminal) when it starts waiting;
+  - with `classify_answers` on (the default), as a turn ends (or once the session
+    has stayed idle `classify_answers_delay` seconds after it), sends the end of that turn's
+    answer (its last 6,000 characters) through `$.model.complete` to haiku, on the
+    session's own account, and records the session as waiting for you when the
+    answer leaves something to you;
   - shows the band of the sessions under the prompt (or above it, `band` at `above`);
   - keeps your last prompt in memory, to hand it over to the Claude session you pick
     (`$.session.send`, local; to a session of another Claude account, through that
@@ -114,7 +118,7 @@ nothing anywhere.
   process table (`/proc` on Linux, `ps` on macOS, command lines included), from which
   it reads, of Claude processes and of an earlier watcher, only a few variables of
   their environment: `GHOSTTY_SURFACE_ID` (their Ghostty tab), `TERM_PROGRAM`,
-  `CC_TTY_RUN_ID`, `HOME` and `XDG_STATE_HOME`.
+  `CC_TTY_RUN_ID`, `CC_TTY_HANDED_OVER_BY`, `HOME` and `XDG_STATE_HOME`.
   When Claude lists interrupted sessions for you, it is shown a short excerpt of each
   one's last prompt and reply, for the sessions of its own Claude account only: of
   your other accounts' sessions, it sees when they were last active, not what they

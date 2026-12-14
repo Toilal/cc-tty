@@ -1,6 +1,6 @@
 """The moves the user makes from a session's band (`cc-tty waiting back`,
-`forward`, `to`): round the band's list, or straight to one session, the one left
-going back in the queue.
+`forward`, `to`): round the band's list, or straight to one session, which leaves
+the queue once reached, whether the user acts there or not.
 """
 
 from __future__ import annotations
@@ -16,7 +16,8 @@ if TYPE_CHECKING:
 
 
 def put_back(session_id: str) -> None:
-    """A session left before the user dealt with it goes back in the queue."""
+    """A session a switch took the user to, left before they came back to the
+    keyboard, goes back in the queue."""
     found = attention.recorded(session_id)
     if found is None or found.state == attention.WORKING:
         return
@@ -55,14 +56,15 @@ def go(
     answer: bool = False,
 ) -> str | None:
     """Bring a session of the band's list to the front, from the one whose band
-    picked it, which goes back in the queue; with `answer`, to answer its question,
-    coming back once answered. The name gone to, or None."""
+    picked it, and take it out of the queue: the user chose to see it; with
+    `answer`, to answer its question, coming back once answered. The name gone to,
+    or None."""
     live = sessions.live()
     target = next((s for s in live if s.session_id == to_session), None)
     if target is None or not backend.focus(target):
         return None
+    attention.mark_served(to_session, attention.recorded(to_session))
     left = next((s for s in live if s.session_id == from_session), None)
-    put_back(from_session)
     name = target.name or to_session[:8]
     left_name = (left.name if left else None) or from_session[:8]
     files.write_trail(

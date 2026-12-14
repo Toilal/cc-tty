@@ -350,6 +350,145 @@ def test_the_session_handing_a_task_over_reaches_the_run_record(
     assert runs.command_env(record, {})[runs.HANDED_OVER_BY_ENV] == "web-id"
 
 
+def test_a_tab_opened_for_a_hand_over_is_named_after_both_sessions(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    web = _make_repo(isolated_home / "web")
+    repo = _make_repo(isolated_home / "api")
+    _write_live_session(isolated_home / ".claude", "web-id", web, name="web")
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "web-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.name == "web > api"
+    assert "--name 'web > api'" in record.command_line
+
+
+def test_a_tab_a_session_with_remote_control_hands_work_to_starts_with_it(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    web = _make_repo(isolated_home / "web")
+    repo = _make_repo(isolated_home / "api")
+    _write_live_session(
+        isolated_home / ".claude", "web-id", web, name="web", remote_control=True
+    )
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "web-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.command.endswith("--name 'web > api' '--remote-control=web > api'")
+
+
+@pytest.mark.parametrize("command", [["open-tab"], ["split", "right"]])
+def test_a_session_opened_from_one_with_remote_control_starts_with_it(
+    isolated_home: Path,
+    fake_backend: FakeBackend,
+    monkeypatch: pytest.MonkeyPatch,
+    command: list[str],
+) -> None:
+    web = _make_repo(isolated_home / "web")
+    repo = _make_repo(isolated_home / "api")
+    _write_live_session(
+        isolated_home / ".claude", "web-id", web, name="web", remote_control=True
+    )
+    monkeypatch.setattr(procs, "find_claude_pid", os.getpid)
+
+    assert main([*command, str(repo)]) == 0
+
+    (record,) = runs.all_records()
+    assert record.command == "claude --name api --remote-control=api"
+
+
+def test_open_tab_outside_any_session_starts_without_remote_control(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    web = _make_repo(isolated_home / "web")
+    repo = _make_repo(isolated_home / "api")
+    _write_live_session(
+        isolated_home / ".claude", "web-id", web, name="web", remote_control=True
+    )
+
+    assert main(["open-tab", str(repo)]) == 0
+
+    (record,) = runs.all_records()
+    assert record.command == "claude --name api"
+
+
+def test_open_tabs_from_a_session_with_remote_control_starts_each_claude_with_it(
+    isolated_home: Path, starting_backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api, web = _make_repo(isolated_home / "api"), _make_repo(isolated_home / "web")
+    _write_live_session(
+        isolated_home / ".claude", "web-id", web, name="web", remote_control=True
+    )
+    monkeypatch.setattr(procs, "find_claude_pid", os.getpid)
+    plan = isolated_home / "plan.json"
+    plan.write_text(
+        json.dumps(
+            [
+                {"dir": str(api), "panes": [{"run": "serve"}]},
+                {"dir": str(web), "name": "front"},
+                {"dir": str(web), "run": "npm run dev"},
+            ]
+        )
+    )
+
+    assert main(["open-tabs", str(plan)]) == 0
+
+    commands = {r.name: r.command for r in runs.all_records()}
+    assert commands == {
+        "api": "claude --name api --remote-control=api",
+        "front": "claude --name front --remote-control=front",
+        "serve": "serve",
+        "npm run dev": "npm run dev",
+    }
+
+
+def test_a_session_opened_from_one_without_remote_control_starts_without_it(
+    isolated_home: Path, fake_backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    web = _make_repo(isolated_home / "web")
+    repo = _make_repo(isolated_home / "api")
+    _write_live_session(isolated_home / ".claude", "web-id", web, name="web")
+    monkeypatch.setattr(procs, "find_claude_pid", os.getpid)
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "web-id"]
+    assert main(argv) == 0
+    assert main(["open-tab", str(repo)]) == 0
+
+    assert all("--remote-control" not in r.command for r in runs.all_records())
+
+
+def test_a_hand_over_from_an_unnamed_session_takes_its_repository_name(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    web = _make_repo(isolated_home / "web")
+    repo = _make_repo(isolated_home / "api")
+    _write_live_session(isolated_home / ".claude", "web-id", web / "src")
+    _write_live_session(isolated_home / ".claude", "other", repo, name="web > api")
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "web-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.name == "web > api2"
+
+
+def test_a_hand_over_from_a_session_no_longer_running_names_the_tab_after_its_repo(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    repo = _make_repo(isolated_home / "api")
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "gone-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.name == "api"
+    assert "--remote-control" not in record.command
+
+
 def test_a_command_tab_runs_on_the_account_a_new_terminal_there_picks(
     isolated_home: Path, fake_backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
 ) -> None:

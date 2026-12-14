@@ -360,6 +360,11 @@ def build_parser() -> argparse.ArgumentParser:
     signal.add_argument("--session", required=True, help="this session's id")
     signal.add_argument("--bell", action="store_true", help="ring the session's tab")
     signal.add_argument(
+        "--unless-focused",
+        action="store_true",
+        help="with --bell, ring only when the session's terminal lacks the keyboard",
+    )
+    signal.add_argument(
         "--auto-switch",
         choices=["all", "questions", "off"],
         help="the session's auto_switch option",

@@ -30,9 +30,11 @@ the advisory is then published with the release.
 
 ## Scope
 
-cc-tty runs on your machine, as you. It makes no network request: it talks to
+cc-tty runs on your machine, as you. It makes no network request of its own: it talks to
 the terminal (Ghostty through its CLI, D-Bus or AppleScript), to the desktop over the session bus's
-local socket, and to Claude Code through its files and the plugin API.
+local socket, and to Claude Code through its files and the plugin API. Through that API, with
+`classify_answers` on, it has Claude Code send the end of an answer left idle to the session's own
+model provider (`$.model.complete`, haiku), on the session's account.
 
 ### Trust boundaries
 

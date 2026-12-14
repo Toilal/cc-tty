@@ -639,16 +639,19 @@ def test_each_switch_extends_the_trail(desktop: Desktop) -> None:
     assert (trail.index, trail.auto) == (2, True)
 
 
-def test_walking_puts_the_session_left_back_in_the_queue(desktop: Desktop) -> None:
+def test_a_session_walked_to_leaves_the_queue_even_left_untouched(
+    desktop: Desktop,
+) -> None:
     _record("api", attention.WAITING, at=0)
-    _record("web", attention.DONE, at=1)
+    _record("web", attention.WAITING, at=1)
     _record("docs", attention.DONE, at=2)
     attention.mark_served("id-api")
 
     assert moves.walk(desktop, 1) == "web"  # type: ignore[arg-type]
 
     assert desktop.focused_sessions == ["web"]
-    assert not attention.recorded("id-api").served  # type: ignore[union-attr]
+    assert attention.recorded("id-api").served  # type: ignore[union-attr]
+    assert attention.recorded("id-web").served  # type: ignore[union-attr]
     trail = files.read_trail()
     assert trail is not None
     assert (trail.names, trail.auto) == (["api", "web"], False)
@@ -1104,12 +1107,14 @@ def test_to_brings_the_session_picked_to_the_front(
 
     monkeypatch.setattr(terminals, "backend", lambda: desktop)
     _record("api", attention.DONE, at=0)
+    _record("docs", attention.WAITING, at=1)
     attention.mark_served("id-api")
 
     assert main(["waiting", "to", "id-docs", "--from", "id-api"]) == 0
 
     assert desktop.focused_sessions == ["docs"]
-    assert not attention.recorded("id-api").served  # type: ignore[union-attr]
+    assert attention.recorded("id-api").served  # type: ignore[union-attr]
+    assert attention.recorded("id-docs").served  # type: ignore[union-attr]
     assert main(["waiting", "to", "id-docs"]) == 2
 
 

@@ -1,9 +1,16 @@
 # Privacy
 
 cc-tty (the `cc-tty` plugin for Claude Code, and the `cc-tty` command) collects
-no data. It makes no network request: nothing it reads or stores leaves your machine,
-and nobody, its author included, receives anything from it. It has no account, no
-analytics and no telemetry.
+no data. It makes no network request of its own: nothing it reads or stores leaves
+your machine, and nobody, its author included, receives anything from it. It has no
+account, no analytics and no telemetry.
+
+One exception, which you can turn off: with the `classify_answers` option on (the
+default), as each turn ends, cc-tty asks Claude Code
+for one small model call (haiku) on the end of that turn's answer, to tell whether it
+leaves something to you. That text goes through the session's own Claude Code client
+and account to the model provider that wrote it, nowhere else, and is billed there as
+a few tokens.
 
 The [plugin's README](https://github.com/Toilal/cc-tty/blob/main/plugin/README.md#what-it-runs-reads-and-stores)
 lists, in technical detail, everything it runs, reads and stores.

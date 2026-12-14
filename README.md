@@ -150,14 +150,15 @@ touched, offering a hand-over: the task sent to that repository's Claude session
 > **Keep working here** · **Send to an open tab** · **Open a new tab**
 
 Send the task to the Claude tab already open on that repository and it comes to the
-front, or start a fresh session in a new tab: it keeps the session that sent it posted,
-at each important step and once done. Keep working here and it stops asking about
+front (the one already working on a task with this session offered first), or start a fresh session in a new tab, named after both (`web > api`): it keeps
+the session that sent it posted, at each important step and once done. Keep working here and it stops asking about
 that repository until an hour goes by without this session touching it. Your sessions stay focused, and so do their contexts.
 The `hand_over` plugin option asks only in a supported terminal (`terminal`) or never
 (`here`).
 
-Every new session is named after its repository as it starts (`api`, then `api2`…),
-so the band, tabs, `/resume` and `cc-tty ps` tell them apart at a glance. Resumed
+Every new session is named after its repository as it starts (`api`, then `api2`…;
+`web > api` for the one a hand-over from `web` started), so the band, tabs, `/resume`
+and `cc-tty ps` tell them apart at a glance. Resumed
 and restored sessions keep their own name; the `auto_name` option turns it off.
 
 ### ⏭️ Walk your sessions
@@ -254,8 +255,7 @@ opening it.
 
 ## What it runs, reads and stores
 
-Everything stays on your machine: cc-tty makes no network request and sends
-nothing anywhere. Every hook, tool, process, file and signal it uses is listed in
+Everything stays on your machine: cc-tty makes no network request of its own. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else. Every hook, tool, process, file and signal it uses is listed in
 [the plugin's README](https://github.com/Toilal/cc-tty/blob/main/plugin/README.md#what-it-runs-reads-and-stores):
 what the hooks and the mod do, what the watcher reads, what it stores and for how
 long, the programs it runs and what it changes.

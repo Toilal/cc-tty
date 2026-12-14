@@ -188,6 +188,47 @@ const claude: Rule = args =>
   !CLAUDE_COMMANDS.has(first(args, CLAUDE_VALUED))
 const firstTwo = (args: readonly string[]) => operands(args).slice(0, 2).join(' ')
 
+const SAFE_WORD = /^[\w@%+=:,./-]+$/
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s
+const shellWord = (text: string) => (SAFE_WORD.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`)
+
+/** `command` with `--name <name>` after its program, when it is one simple command
+ * whose words the text gives whole and which starts an interactive `claude` session
+ * that names, resumes, continues or attaches to none; else `command` as it is.
+ * Claude Code holds a `/rename` until the session's first turn ends: `--name` names
+ * it as it starts. */
+export function withClaudeName(command: string, name: string): string {
+  let tokens: Token[]
+  try {
+    tokens = lex(command, 0, false).tokens
+  } catch {
+    return command
+  }
+  const words: Word[] = []
+  for (const token of tokens) {
+    if (token.kind !== 'word' || token.dynamic || token.text.startsWith('~')) return command
+    words.push(token)
+  }
+  const found = unwrap(words)
+  const head = found?.head ?? -1
+  const program = words[head]
+  if (found === undefined || found.bounded || program === undefined || basename(program.text) !== 'claude') {
+    return command
+  }
+  const args = words.slice(head + 1).map(w => w.text)
+  const options = args.slice(0, args.includes('--') ? args.indexOf('--') : undefined)
+  const resumes = hasOption(options, ['--name', '--resume', '--continue', '--from-pr', '--teleport'], 'nrc')
+  if (!claude(args) || first(args, CLAUDE_VALUED) === 'attach' || resumes) {
+    return command
+  }
+  const quoted = words.map((w, k) => {
+    const assignment = k < head ? ASSIGNMENT.exec(w.text) : null
+    return assignment ? `${assignment[1]}=${shellWord(assignment[2] ?? '')}` : shellWord(w.text)
+  })
+  quoted.splice(head + 1, 0, '--name', shellWord(name))
+  return quoted.join(' ')
+}
+
 const RULES = new Map<string, Rule>([
   ['npm', npm],
   ['pnpm', packageScript],

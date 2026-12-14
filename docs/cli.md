@@ -112,6 +112,13 @@ after a crash; a command that ended by itself (or with Ctrl-C) is not restarted.
 `--run` runs a shell command instead of Claude; `--name` names the session, or the
 tab (`▶ logs`), which `ps`, `focus` and `close` then know it by.
 
+A new Claude session opened from one with Remote Control on starts with Remote Control
+on too (`claude --remote-control=<name>`), under its own name: the session handing it a
+task (`--handed-over-by`), else the Claude session the command runs in. Remote Control
+is on while that session's entry in Claude Code's live sessions names its bridge
+(`bridgeSessionId`), which turns null once it is turned off. A tab or pane running a
+command, or one opened outside any Claude session, is left as it is.
+
 Where the terminal cannot be driven (Ghostty on Linux: no `ghostty` or `gdbus`; on macOS:
 no `osascript` or Ghostty.app), `open-tab`, `open-tabs` and `split` open nothing and record nothing:
 they exit 1 with one line on stderr naming what is missing. `--dry-run` prints the
@@ -149,7 +156,9 @@ cc-tty open-tab /work/api --prompt "…" --handed-over-by <session id>
 ```
 
 `--handed-over-by` names the session that hands the task over: the one the new
-session's `report_back` delivers to. The mod passes it for a hand-over.
+session's `report_back` delivers to. The mod passes it for a hand-over. Without
+`--name`, the new session is named after that session and the repository
+(`web > api`) when that session is running.
 
 ### `open-tabs`
 
@@ -347,6 +356,7 @@ in any release: do not build on them.
   when Claude Code cannot reach that session by its id (one of another account);
 - `signal`: the mod recording whether a session works or waits
   (`signal working`, `signal waiting`, `signal done`, with `--session`, `--bell`,
+  `--unless-focused` (no bell when the session's terminal has the keyboard),
   `--auto-switch`, `--delay`, `--order`);
 - `watch`: the watcher behind the band, started by the mod (`watch --wait SECONDS`
   to wait for a running one to step down);

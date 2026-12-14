@@ -25,7 +25,7 @@ export default {
         "signal", "<state>", "--session", "<session>",
         "--auto-switch", "<setting>", "--delay", "<seconds>", "--order", "<order>"
       ],
-      "optional": [["--bell"]]
+      "optional": [["--bell"], ["--unless-focused"]]
     },
     { "argv": ["auto-name"] },
     { "argv": ["open-tab", "<path>", "--prompt=<text>", "--handed-over-by=<session>"] },

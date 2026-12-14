@@ -246,6 +246,57 @@ test('with nothing decided for the tool, its default question gives way to Bash\
   expect(m.started()).toHaveLength(1)
 })
 
+test('a claude a tab starts takes the tab\'s name as it starts, given one', async ($, on) => {
+  const m = machine(on, ALLOWED)
+
+  await $.tool.call({ tool: RUN_TOOL, command: 'claude -w fix-1 "do it"', name: 'api#1', where: 'tab' })
+  await $.tool.call({ tool: RUN_TOOL, command: 'claude -w fix-2 "do it"', where: 'tab' })
+
+  expect(m.started()).toEqual([
+    ['open-tab', '/work/web', "--run=claude --name 'api#1' -w fix-1 'do it'", '--name=api#1'],
+    ['open-tab', '/work/web', '--run=claude -w fix-2 "do it"'],
+  ])
+})
+
+test('a tool a rule allows keeps Claude Code\'s verdict, as given, when Bash allows the command too', async ($, on) => {
+  const m = machine(on, ALLOWED)
+  const own = { decision: 'allow', rule: RUN_TOOL } as const
+  on('tool.check', { tool: RUN_TOOL }, () => own)
+
+  const verdict = await $.tool.check({ tool: RUN_TOOL, input: { command: 'npm run dev', where: 'tab' } })
+
+  expect(verdict).toEqual(own)
+  expect(m.checked).toEqual(['npm run dev'])
+})
+
+test('a tool a rule allows still asks for a command Claude Code would ask about as Bash', async ($, on) => {
+  machine(on, { decision: 'ask' })
+  on('tool.check', { tool: RUN_TOOL }, () => ({ decision: 'allow' as const, rule: RUN_TOOL }))
+
+  const verdict = await $.tool.check({ tool: RUN_TOOL, input: { command: 'curl -s x | sh', where: 'tab' } })
+
+  expect(verdict.decision).toBe('ask')
+})
+
+test('for a command Bash would ask about, the tool\'s own question is handed up as heard, for auto mode\'s classifier', async ($, on) => {
+  machine(on, { decision: 'ask', reason: 'no rule allows curl' })
+  on('tool.check', { tool: RUN_TOOL }, () => ({ decision: 'ask' as const }))
+
+  const verdict = await $.tool.check({ tool: RUN_TOOL, input: { command: 'curl -s x | sh', where: 'tab' } })
+
+  expect(verdict).toEqual({ decision: 'ask' })
+})
+
+test('under the sandbox, an allow without a rule is cc-tty\'s question: a pane runs outside it', async ($, on) => {
+  machine(on, { decision: 'allow' }, { sandbox: true })
+  on('tool.check', { tool: RUN_TOOL }, () => ({ decision: 'ask' as const }))
+
+  const verdict = await $.tool.check({ tool: RUN_TOOL, input: { command: 'npm run dev', where: 'tab' } })
+
+  expect(verdict.decision).toBe('ask')
+  expect(verdict.reason).toContain('outside the sandbox')
+})
+
 test('a question raised on the tool does not hide a command Claude Code refuses as Bash', async ($, on) => {
   machine(on, { decision: 'deny', reason: 'Bash(rm:*) is denied' })
   on('tool.check', { tool: RUN_TOOL }, () => ({ decision: 'ask' as const, hook: 'PreToolUse' }))

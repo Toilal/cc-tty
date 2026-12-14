@@ -70,7 +70,10 @@ def read_plan(text: str) -> tuple[bool, list[dict[str, Any]]]:
 def build_plans(tabs: list[Any], save: bool) -> list[TabPlan]:
     """Checks the whole plan before recording anything."""
     specs = []
-    taken: list[str | None] = [s.name for s in sessions.live()]
+    live = sessions.live()
+    taken: list[str | None] = [s.name for s in live]
+    parent = delegate.opener(live)
+    remote_control = parent is not None and parent.remote_control
     for i, raw in enumerate(tabs, 1):
         where = f"tab {i}"
         tab = _object(raw, TAB_KEYS, where)
@@ -123,7 +126,7 @@ def build_plans(tabs: list[Any], save: bool) -> list[TabPlan]:
                 account=delegate.pinned_account(directory),
             )
         else:
-            claude = delegate.claude_command(directory, name)
+            claude = delegate.claude_command(directory, name, remote_control)
             record = runs.create(
                 "claude", directory, claude, name, save=save, prompt=prompt
             )
