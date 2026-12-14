@@ -113,7 +113,7 @@ after a crash; a command that ended by itself (or with Ctrl-C) is not restarted.
 tab (`▶ logs`), which `ps`, `focus` and `close` then know it by.
 
 A new Claude session opened from one with Remote Control on starts with Remote Control
-on too (`claude --remote-control <name>`), under its own name: the session handing it a
+on too (`claude --remote-control=<name>`), under its own name: the session handing it a
 task (`--handed-over-by`), else the Claude session the command runs in. Remote Control
 is on while that session's entry in Claude Code's live sessions names its bridge
 (`bridgeSessionId`), which turns null once it is turned off. A tab or pane running a

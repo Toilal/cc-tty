@@ -349,10 +349,19 @@ def test_a_new_session_starts_without_this_account(
     assert delegate.claude_command(Path("/repo/api"), "api") == "claude --name api"
 
 
-def test_a_session_with_remote_control_starts_with_it_under_its_name() -> None:
-    command = delegate.claude_command(Path("/repo/api"), "web > api", True)
-
-    assert command == "claude --name 'web > api' --remote-control 'web > api'"
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("api", "claude --name api --remote-control=api"),
+        ("web > api", "claude --name 'web > api' '--remote-control=web > api'"),
+        ("-scratch", "claude --name -scratch --remote-control=-scratch"),
+        (None, "claude --remote-control"),
+    ],
+)
+def test_a_session_with_remote_control_takes_its_name_as_one_argument(
+    name: str | None, expected: str
+) -> None:
+    assert delegate.claude_command(Path("/repo/api"), name, True) == expected
 
 
 @pytest.mark.parametrize("prompt", ["- fix the build", "--name=x do it", "hi"])

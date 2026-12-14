@@ -86,7 +86,9 @@ def claude_command(
     if name:
         args += ["--name", name]
     if remote_control:
-        args += ["--remote-control", *([name] if name else [])]
+        # Its value is optional: as a word of its own, a name starting with a dash
+        # would be read as another option.
+        args.append(f"--remote-control={name}" if name else "--remote-control")
     command = shlex.join(args)
     account = pinned_account(directory)
     if account is None:
