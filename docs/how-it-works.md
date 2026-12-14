@@ -467,13 +467,13 @@ depending on what runs:
   (`cc-tty address`), tried once the id fails.
   The sessions that already worked on a task with this one come first, the first of
   them recommended, before the list is cut to four: the session this one sent a task
-  to, or that sent it one (the session named in its task message, or the one whose
-  hand-over opened this tab, `CC_TTY_HANDED_OVER_BY`), or that sent it a report, all
-  within the last day, and a session opened in a new tab for a task of this one (its
-  own `CC_TTY_HANDED_OVER_BY`, which `cc-tty route` reports as `handed_over_by`) while
-  it runs. A report's sender is told by the pid in the envelope's address
-  (`uds:…/cc-socks/<pid>.sock`), and counts only for a session started before the
-  report. The others keep `route`'s order, and the question is asked all the same.
+  to, that sent it one in a task message, or that sent it a report, all within the
+  last day; and, with no limit, the session whose hand-over opened this tab (this
+  tab's `CC_TTY_HANDED_OVER_BY`) and a session opened in a new tab for a task of this
+  one (its own `CC_TTY_HANDED_OVER_BY`, which `cc-tty route` reports as
+  `handed_over_by`). A report's sender is told by the pid in the envelope's address
+  (`uds:…/cc-socks/<pid>.sock`), and counts only for a session known to have started
+  before the report. The others keep `route`'s order, and the question is asked all the same.
 - **Open a new tab**: a session named after the one handing the task over and the
   repository (`claude --name 'web > api'`, the first being the handing session's name,
   else its repository's; `web > api2`… when the name is taken) starts with the prompt.
