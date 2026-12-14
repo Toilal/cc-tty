@@ -188,6 +188,24 @@ def test_route_lists_sessions_of_the_repo(isolated_home: Path) -> None:
     assert delegate.session_name_for(repo) == "repo3"
 
 
+def test_route_tells_the_session_each_was_handed_a_task_by(
+    monkeypatch: pytest.MonkeyPatch, isolated_home: Path
+) -> None:
+    repo = _make_repo(isolated_home / "repo")
+    other = _make_repo(isolated_home / "other")
+    config = isolated_home / ".claude"
+    _write_live_session(config, "opened-for-a-task", repo)
+    environment = {"CC_TTY_HANDED_OVER_BY": "web-id"}
+    monkeypatch.setattr(procs, "environ_var", lambda pid, name: environment.get(name))
+
+    assert [s.handed_over_by for s in delegate.route(str(repo)).sessions] == ["web-id"]
+
+    _write_live_session(config, "opened-by-hand", other)
+    environment.clear()
+
+    assert [s.handed_over_by for s in delegate.route(str(other)).sessions] == [None]
+
+
 def test_route_excludes_own_session(
     monkeypatch: pytest.MonkeyPatch, isolated_home: Path
 ) -> None:

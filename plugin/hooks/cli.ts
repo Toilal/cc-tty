@@ -7,10 +7,15 @@ import type { Session } from './session'
 
 export type TabSession = {
   session_id: string
+  pid: number
   cwd: string
   name: string | null
   account: string | null
   terminal_id: string | null
+  /** Seconds since the epoch. */
+  started_at: number
+  /** The session a tab cc-tty opened for a task was handed it by. */
+  handed_over_by: string | null
 }
 
 /** `temporary`: the repository lies in a temporary directory (a scratchpad).

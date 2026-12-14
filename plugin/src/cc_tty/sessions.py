@@ -25,6 +25,7 @@ class Session:
     in_supported_terminal: bool = False
     started_at: float = 0.0
     remote_control: bool = False
+    handed_over_by: str | None = None
 
 
 def known_config_dirs() -> list[str | None]:
@@ -59,6 +60,7 @@ def live() -> list[Session]:
                 in_supported_terminal=in_supported_terminal,
                 started_at=entry.started_at or 0.0,
                 remote_control=entry.remote_control,
+                handed_over_by=procs.environ_var(entry.pid, "CC_TTY_HANDED_OVER_BY"),
             )
     return sorted(found.values(), key=lambda s: (s.repo or s.cwd, s.name or ""))
 
