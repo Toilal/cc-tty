@@ -469,7 +469,9 @@ depending on what runs:
   repository (`claude --name 'web > api'`, the first being the handing session's name,
   else its repository's; `web > api2`… when the name is taken) starts with the prompt.
   Only a tab opened for a hand-over, which reports back, is named so: any other new
-  tab takes the repository's name alone.
+  tab takes the repository's name alone. When the session handing the task over has
+  Remote Control on, the new one starts with it too, under its name
+  (`--remote-control 'web > api'`).
 
 An answer typed in your own words instead of a choice, to this question as to the
 others the mod asks, refuses the tool call that raised it and gives Claude your words:
