@@ -49,6 +49,7 @@ function tabLabels(sessions: readonly TabSession[]): string[] {
 }
 
 const HANDED_OVER_BY = { plugin: 'cc-tty', key: 'handedOverBy' } as const
+const LINKED = { plugin: 'cc-tty', key: 'linkedSessions' } as const
 
 /** How long a session that handed a task over may be reported to, counted from the
  * hand-over or from the last report delivered to it. */
@@ -68,11 +69,50 @@ const reportBackTo = (id: string) => `with the ${REPORT_TOOL} tool, session_id "
 
 const REPORT_BACK_TO = new RegExp(reportBackTo('([^"]+)'), 'g')
 
+function lasting(value: Record<string, number>, now: number): Record<string, number> {
+  return Object.fromEntries(Object.entries(value).filter(([, at]) => now - at <= REPORTS_FOR_MS))
+}
+
 export async function rememberHandedOverBy($: EngineInterface, id: string): Promise<void> {
   const { value = {} } = await $.state.get(HANDED_OVER_BY)
   const now = await $.clock.now()
-  const lasting = Object.entries(value).filter(([, at]) => now - at <= REPORTS_FOR_MS)
-  await $.state.set(HANDED_OVER_BY, { ...Object.fromEntries(lasting), [id]: now }, { lasts: 'transcript' })
+  await $.state.set(HANDED_OVER_BY, { ...lasting(value, now), [id]: now }, { lasts: 'transcript' })
+}
+
+async function rememberLinked($: EngineInterface, key: string): Promise<void> {
+  const { value = {} } = await $.state.get(LINKED)
+  const now = await $.clock.now()
+  await $.state.set(LINKED, { ...lasting(value, now), [key]: now }, { lasts: 'transcript' })
+}
+
+const reportSender = (pid: number) => `pid:${pid}`
+
+/** The sessions among `sessions` this one worked with on a task: that handed it one,
+ * that it handed one, that reported to it, or that a tab opened for its task runs. */
+async function linkedSessions($: EngineInterface, sessions: readonly TabSession[]): Promise<Set<string>> {
+  const me = await $.session.id()
+  const opener = await $.env.get('CC_TTY_HANDED_OVER_BY')
+  const now = await $.clock.now()
+  const handed = lasting((await $.state.get(HANDED_OVER_BY)).value ?? {}, now)
+  const linked = lasting((await $.state.get(LINKED)).value ?? {}, now)
+  const has = (value: Record<string, number>, key: string) => Object.prototype.hasOwnProperty.call(value, key)
+  // A pid outlives its session: a report counts only for a session started before it.
+  const reported = (t: TabSession) => {
+    const at = has(linked, reportSender(t.pid)) ? linked[reportSender(t.pid)] : undefined
+    return at !== undefined && t.started_at * 1000 <= at
+  }
+  return new Set(
+    sessions
+      .filter(
+        t =>
+          t.handed_over_by === me ||
+          t.session_id === opener ||
+          has(handed, t.session_id) ||
+          has(linked, t.session_id) ||
+          reported(t),
+      )
+      .map(t => t.session_id),
+  )
 }
 
 /** Whether `id` handed this session a task: through the tab cc-tty opened for it
@@ -119,7 +159,7 @@ export const HAND_OVER_WHERE: readonly HandOverWhere[] = ['new-tab', 'open-tab']
  * in their own words or the tab they chose failed to open. */
 export type HandedOver = { went?: string; unreachable: string[]; refused?: string }
 
-type OpenTab = { session: TabSession; label: string }
+type OpenTab = { session: TabSession; label: string; linked: boolean }
 
 function handOverChoices(repo: string, open: readonly OpenTab[]): Choice[] {
   const options: Choice[] = [
@@ -129,12 +169,14 @@ function handOverChoices(repo: string, open: readonly OpenTab[]): Choice[] {
     },
   ]
   if (open.length) {
+    const linked = open.find(o => o.linked)
+    const worked = linked ? `, ${linked.label} first: it already worked on a task with this session` : ''
     options.push({
       label: EXISTING_TAB,
       description:
         open.length === 1
-          ? `The Claude session open on ${repo} (${open[0]?.label}) gets the task, and its tab comes to the front.`
-          : `Pick one of the ${open.length} Claude sessions open on ${repo}: it gets the task, and its tab comes to the front.`,
+          ? `The Claude session open on ${repo} (${open[0]?.label}${linked ? ', which already worked on a task with this session' : ''}) gets the task, and its tab comes to the front.`
+          : `Pick one of the ${open.length} Claude sessions open on ${repo}${worked}. It gets the task, and its tab comes to the front.`,
     })
   }
   options.push({
@@ -151,14 +193,16 @@ async function pickTab(
   open: readonly OpenTab[],
 ): Promise<{ tab?: OpenTab; words?: string }> {
   if (open.length === 1) return { tab: open[0] }
-  const { label, words } = await choose(
-    $,
-    s,
-    `Which Claude session on ${repo} should get the task?`,
-    'Tab',
-    open.map(o => ({ label: o.label, description: `${o.session.account ?? 'default account'}, in ${o.session.cwd}` })),
-  )
-  return { tab: open.find(o => o.label === label), words }
+  // Linked tabs come first: the first of them is the one recommended.
+  const offered = open.map((o, i) => ({
+    tab: o,
+    label: i === 0 && o.linked ? `${o.label} (Recommended)` : o.label,
+    description:
+      (o.linked ? 'Already worked on a task with this session. ' : '') +
+      `${o.session.account ?? 'default account'}, in ${o.session.cwd}`,
+  }))
+  const { label, words } = await choose($, s, `Which Claude session on ${repo} should get the task?`, 'Tab', offered)
+  return { tab: offered.find(o => o.label === label)?.tab, words }
 }
 
 /** The task as the question shows it: whole, since a new tab starts a session on
@@ -178,9 +222,18 @@ export async function handOver(
 ): Promise<HandedOver> {
   const here = await currentRoot($, s)
   const repo = basename(target.root)
-  const listed = target.sessions.slice(0, 4)
+  const linked = await linkedSessions($, target.sessions).catch(() => new Set<string>())
+  // Linked sessions go first, before the cut: one is never left out.
+  const listed = [
+    ...target.sessions.filter(t => linked.has(t.session_id)),
+    ...target.sessions.filter(t => !linked.has(t.session_id)),
+  ].slice(0, 4)
   const labels = tabLabels(listed)
-  let open: OpenTab[] = listed.map((session, i) => ({ session, label: labels[i] ?? session.session_id }))
+  let open: OpenTab[] = listed.map((session, i) => ({
+    session,
+    label: labels[i] ?? session.session_id,
+    linked: linked.has(session.session_id),
+  }))
   const unreachable: string[] = []
   const task = `${taskHeading(here)}\n\n${prompt}${await reportBackNote($, s)}`
   const inWords = (words: string): HandedOver => ({
@@ -212,6 +265,7 @@ export async function handOver(
     if (!tab) return { unreachable }
     const sent = await sendTo($, tab.session.session_id, task)
     if (sent.isDelivered) {
+      await rememberLinked($, tab.session.session_id).catch(() => undefined)
       if (tab.session.terminal_id) {
         await cli($, ['focus', tab.session.session_id]).catch(() => undefined)
       }
@@ -344,6 +398,24 @@ export async function noteTaskSender(
   if (!body.trimStart().startsWith(TASK_HEADING)) return
   const id = [...body.matchAll(REPORT_BACK_TO)].pop()?.[1]
   if (id) await rememberHandedOverBy($, id)
+}
+
+/** Who sent a message, as Claude Code's envelope tells it: the pid in its socket's
+ * address, `uds:…/cc-socks/<pid>.sock`. */
+const SENDER_PID = /^[^<]*<cross-session-message\b[^>]*\bfrom="uds:[^"]*\/cc-socks\/(\d+)\.sock"/
+
+/** A report from a session this one handed a task to: its sender is remembered, by
+ * its pid, for the hand-over to offer it first. Only a report this plugin composed
+ * counts. */
+export async function noteReportSender(
+  $: EngineInterface,
+  e: { text: string; agentId?: string; origin: { kind: string; plugin?: string } },
+): Promise<void> {
+  if (e.agentId !== undefined || e.origin.kind !== 'peer' || e.origin.plugin !== $.plugin.name) return
+  const body = messageBody(e.text).trimStart()
+  if (!Object.values(REPORT_HEADINGS).some(heading => body.startsWith(heading))) return
+  const pid = SENDER_PID.exec(e.text)?.[1]
+  if (pid) await rememberLinked($, reportSender(Number(pid)))
 }
 
 export type HandOverInput = { repo_path: string; prompt: string; where?: unknown }

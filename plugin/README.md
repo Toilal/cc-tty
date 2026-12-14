@@ -118,7 +118,7 @@ Everything stays on your machine: cc-tty makes no network request of its own. Wi
   process table (`/proc` on Linux, `ps` on macOS, command lines included), from which
   it reads, of Claude processes and of an earlier watcher, only a few variables of
   their environment: `GHOSTTY_SURFACE_ID` (their Ghostty tab), `TERM_PROGRAM`,
-  `CC_TTY_RUN_ID`, `HOME` and `XDG_STATE_HOME`.
+  `CC_TTY_RUN_ID`, `CC_TTY_HANDED_OVER_BY`, `HOME` and `XDG_STATE_HOME`.
   When Claude lists interrupted sessions for you, it is shown a short excerpt of each
   one's last prompt and reply, for the sessions of its own Claude account only: of
   your other accounts' sessions, it sees when they were last active, not what they

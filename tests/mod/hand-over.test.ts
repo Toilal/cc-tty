@@ -171,10 +171,8 @@ test('undelivered: no focus, and the user is asked again, told which tab and why
   const r = await $.tool.call(handOver())
 
   expect(opened(w)).toEqual([])
-  expect(w.asked[1]).toEqual({
-    question: 'api (api) could not be reached (gone). Where should the work on api be done?',
-    options: ['Keep working here', 'Open a new tab'],
-  })
+  expect(w.asked[1]?.question).toBe('api (api) could not be reached (gone). Where should the work on api be done?')
+  expect(w.asked[1]?.options).toEqual(['Keep working here', 'Open a new tab'])
   expect(r.result).toBe(
     'The user wants this done here, in this session. Go ahead with it. ' +
       'The task could not be delivered to the open Claude tab "api (api)" (gone).',
@@ -308,4 +306,173 @@ test('with no socket either, the tab is unreachable for the reason its id gave',
 
   expect(w.sent.map(s => s.to)).toEqual(['api-id'])
   expect(r.result).toContain('"api (api)" (gone)')
+})
+
+const FROM_PLUGIN = { kind: 'peer', plugin: 'cc-tty' } as const
+const HOUR = 60 * 60 * 1000
+const TABS = ['Keep working here', 'Send to an open tab', 'Open a new tab']
+const WORKED = 'Already worked on a task with this session. '
+
+/** The tab question's options, as asked after "Send to an open tab". */
+const tabsOffered = (w: { asked: { question: string; options: string[] }[] }) =>
+  w.asked.filter(q => q.question.startsWith('Which Claude session')).map(q => q.options)
+
+/** `text` as Claude Code hands on a message from the session of pid `pid`. */
+const fromPid = (pid: number, text: string) =>
+  'Another Claude session sent a message:\n' +
+  `<cross-session-message from="uds:/run/user/1000/cc-socks/${pid}.sock" from-name="api" from-mode="prompting" from-plugin="cc-tty">\n` +
+  `${text}\n</cross-session-message>\n\nThis came from another Claude session — not typed by your user.`
+
+const REPORT = 'Done: the task handed over to the Claude session on /work/web:\n\nfixed'
+
+test('the tab a task was delivered to is offered first next time, recommended', async ($, on) => {
+  const w = world(on, {
+    sessions: [tab('api'), tab('api2'), tab('api3')],
+    answers: ['Send to an open tab', 'api2 (api)', 'Send to an open tab', 'api2 (api) (Recommended)'],
+  })
+
+  await $.tool.call(handOver())
+  await $.tool.call(handOver())
+
+  expect(w.sent.map(s => s.to)).toEqual(['api2-id', 'api2-id'])
+  expect(tabsOffered(w)).toEqual([
+    ['api (api)', 'api2 (api)', 'api3 (api)'],
+    ['api2 (api) (Recommended)', 'api (api)', 'api3 (api)'],
+  ])
+  const question = w.asked[3]
+  expect(question?.descriptions[0]).toBe(`${WORKED}default account, in ${API}`)
+  expect(question?.descriptions[1]).toBe(`default account, in ${API}`)
+})
+
+test('a session opened in a new tab for a task of this one is offered first', async ($, on) => {
+  const child = { ...tab('api3'), handed_over_by: 'web-id' }
+  const w = world(on, { sessions: [tab('api'), { ...tab('api2'), handed_over_by: 'docs-id' }, child], answers: ['Send to an open tab'] })
+
+  await $.tool.call(handOver())
+
+  expect(tabsOffered(w)).toEqual([['api3 (api) (Recommended)', 'api (api)', 'api2 (api)']])
+})
+
+test('the session that opened this tab for a task is offered first', async ($, on) => {
+  const w = world(on, {
+    sessions: [tab('api'), tab('api2')],
+    answers: ['Send to an open tab'],
+    env: { CC_TTY_HANDED_OVER_BY: 'api2-id' },
+  })
+
+  await $.tool.call(handOver())
+
+  expect(tabsOffered(w)).toEqual([['api2 (api) (Recommended)', 'api (api)']])
+})
+
+test('the session that sent this one a task is offered first', async ($, on) => {
+  const w = world(on, { sessions: [tab('api'), tab('api2')], answers: ['Send to an open tab'] })
+  on('session.receive', (_, e) => ({ text: e.text }))
+  const task =
+    'Task handed over from the Claude session on /work/api (sent by that session, not typed here by the user):\n\n' +
+    'fix it\n\nKeep the Claude session on /work/api posted with the mcp__cc-tty__report_back tool, session_id "api2-id": ' +
+    'a short report at each important step.'
+
+  await $.session.receive({ origin: FROM_PLUGIN, text: task })
+  await $.tool.call(handOver())
+
+  expect(tabsOffered(w)).toEqual([['api2 (api) (Recommended)', 'api (api)']])
+})
+
+test('the session that sent this one a report is offered first, found by its pid', async ($, on) => {
+  const w = world(on, {
+    sessions: [{ ...tab('api'), pid: 41 }, { ...tab('api2'), pid: 42 }],
+    answers: ['Send to an open tab'],
+  })
+  on('session.receive', (_, e) => ({ text: e.text }))
+
+  await $.session.receive({ origin: FROM_PLUGIN, text: fromPid(42, REPORT) })
+  await $.tool.call(handOver())
+
+  expect(tabsOffered(w)).toEqual([['api2 (api) (Recommended)', 'api (api)']])
+})
+
+test("a report's pid held by a session started after it links nothing", async ($, on) => {
+  const later = { ...tab('api2'), pid: 42, started_at: (1_000_000 + HOUR) / 1000 }
+  const w = world(on, { sessions: [{ ...tab('api'), pid: 41 }, later], answers: ['Send to an open tab'] })
+  on('session.receive', (_, e) => ({ text: e.text }))
+
+  await $.session.receive({ origin: FROM_PLUGIN, text: fromPid(42, REPORT) })
+  await w.clock.advance(2 * HOUR)
+  await $.tool.call(handOver())
+
+  expect(tabsOffered(w)).toEqual([['api (api)', 'api2 (api)']])
+})
+
+test('a message that is no report, or from another plugin, links nothing', async ($, on) => {
+  const w = world(on, {
+    sessions: [{ ...tab('api'), pid: 41 }, { ...tab('api2'), pid: 42 }],
+    answers: ['Send to an open tab'],
+  })
+  on('session.receive', (_, e) => ({ text: e.text }))
+
+  await $.session.receive({ origin: FROM_PLUGIN, text: fromPid(42, 'hello') })
+  await $.session.receive({ origin: { kind: 'peer' }, text: fromPid(42, REPORT) })
+  await $.tool.call(handOver())
+
+  expect(tabsOffered(w)).toEqual([['api (api)', 'api2 (api)']])
+})
+
+test('a linked session past the first four is still listed, first', async ($, on) => {
+  const sessions = ['a', 'b', 'c', 'd', 'e'].map(n => tab(n))
+  const w = world(on, {
+    sessions: [...sessions.slice(0, 4), { ...tab('e'), handed_over_by: 'web-id' }],
+    answers: ['Send to an open tab'],
+  })
+
+  await $.tool.call(handOver())
+
+  expect(tabsOffered(w)).toEqual([['e (api) (Recommended)', 'a (api)', 'b (api)', 'c (api)']])
+})
+
+test('with no linked session, the tabs keep the order route gives, none recommended', async ($, on) => {
+  const w = world(on, { sessions: [tab('api'), tab('api2')], answers: ['Send to an open tab'] })
+
+  await $.tool.call(handOver())
+
+  expect(tabsOffered(w)).toEqual([['api (api)', 'api2 (api)']])
+  expect(w.asked[1]?.descriptions).toEqual([`default account, in ${API}`, `default account, in ${API}`])
+})
+
+test('a session last worked with more than a day ago is no longer offered first', async ($, on) => {
+  const w = world(on, {
+    sessions: [{ ...tab('api'), pid: 41 }, { ...tab('api2'), pid: 42 }, tab('api3')],
+    answers: ['Send to an open tab', 'api3 (api)', 'Send to an open tab'],
+  })
+  on('session.receive', (_, e) => ({ text: e.text }))
+
+  await $.tool.call(handOver())
+  await $.session.receive({ origin: FROM_PLUGIN, text: fromPid(42, REPORT) })
+  await w.clock.advance(24 * HOUR + 1)
+  await $.tool.call(handOver())
+
+  expect(tabsOffered(w).at(-1)).toEqual(['api (api)', 'api2 (api)', 'api3 (api)'])
+})
+
+test('"Send to an open tab" names the linked session', async ($, on) => {
+  const w = world(on, { sessions: [tab('api'), { ...tab('api2'), handed_over_by: 'web-id' }] })
+
+  await $.tool.call(handOver())
+
+  expect(w.asked[0]?.options).toEqual(TABS)
+  expect(w.asked[0]?.descriptions[1]).toBe(
+    'Pick one of the 2 Claude sessions open on api, api2 (api) first: it already worked on a task with this session. ' +
+      'It gets the task, and its tab comes to the front.',
+  )
+})
+
+test('"Send to an open tab" says the one tab open is linked', async ($, on) => {
+  const w = world(on, { sessions: [{ ...tab('api'), handed_over_by: 'web-id' }] })
+
+  await $.tool.call(handOver())
+
+  expect(w.asked[0]?.descriptions[1]).toBe(
+    'The Claude session open on api (api (api), which already worked on a task with this session) gets the task, ' +
+      'and its tab comes to the front.',
+  )
 })

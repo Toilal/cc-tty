@@ -7,6 +7,10 @@ declare module 'claude-code' {
       /** The sessions that handed this one a task, with when (ms since the epoch):
        * the only ones its reports go to. */
       handedOverBy: Record<string, number>
+      /** The sessions this one exchanged tasks or reports with, with when it last did
+       * (ms since the epoch): a session id, or `pid:N` for a report's sender. The
+       * hand-over offers them first; reports never go by it. */
+      linkedSessions: Record<string, number>
       /** The switch the watcher announced away from this session, for its band:
        * where to, why (`waiting`, `done`, `home`, `return`), the seconds left and
        * the spinner's frame. */

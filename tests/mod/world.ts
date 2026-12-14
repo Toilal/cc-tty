@@ -5,13 +5,8 @@ import FORMS from '../fixtures/cli-forms'
 import ROUTE from '../fixtures/route'
 import WAITING from '../fixtures/waiting'
 
-export type TabSession = {
-  session_id: string
-  cwd: string
-  name: string | null
-  account: string | null
-  terminal_id: string | null
-}
+export type { TabSession } from '../../hooks/cli'
+import type { TabSession } from '../../hooks/cli'
 
 export const API = '/work/api'
 export const WEB = '/work/web'
@@ -20,10 +15,11 @@ export const WEB = '/work/web'
 export const WAITING_DIR = '/state/waiting'
 
 /** The sessions `route` lists (tests/fixtures/route.ts): what the mod reads of each. */
-const LISTED: TabSession[] = ROUTE.sessions
+const [LISTED] = ROUTE.sessions satisfies TabSession[]
+if (!LISTED) throw new Error('tests/fixtures/route.ts lists no session')
 
 export const tab = (name: string, surface: string | null = '0x1'): TabSession => ({
-  ...LISTED[0],
+  ...LISTED,
   session_id: `${name}-id`,
   cwd: API,
   name,
@@ -114,7 +110,7 @@ export type World = {
   /** The timeout each of them got, in turn. */
   timeouts: (number | undefined)[]
   /** The questions asked, with their options. */
-  asked: { question: string; options: string[] }[]
+  asked: { question: string; options: string[]; descriptions: string[] }[]
   sent: { to: string; text: string }[]
   /** The tool calls the mod let through. */
   passed: string[]
@@ -223,9 +219,10 @@ export function world(on: On, setup: Setup = {}): World {
     }
   })
   on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
-    const { question, options = [] } = (e as unknown as { questions: { question: string; options?: { label: string }[] }[] })
-      .questions[0] ?? { question: '' }
-    asked.push({ question, options: options.map(o => o.label) })
+    const { question, options = [] } = (
+      e as unknown as { questions: { question: string; options?: { label: string; description?: string }[] }[] }
+    ).questions[0] ?? { question: '' }
+    asked.push({ question, options: options.map(o => o.label), descriptions: options.map(o => o.description ?? '') })
     const answer = answers.shift()
     return answer === undefined ? { deny: 'dismissed' } : { result: { answers: { [question]: answer } } }
   })

@@ -9,6 +9,7 @@ import { inSupportedTerminal } from './cli'
 import {
   asksHandOver,
   handedOverDenial,
+  noteReportSender,
   noteTaskSender,
   registerHandOverTool,
   registerReportTool,
@@ -181,9 +182,11 @@ export const register: Register = (on, options) => {
    }).catch(($, e, next) => next(e))
 
   // A task handed over by an open tab arrives as a message: the session it names is
-  // remembered, for report_back to deliver to.
+  // remembered, for report_back to deliver to; a report's sender, for the hand-over
+  // to offer first.
   on('session.receive', async ($, e, next) => {
     await noteTaskSender($, e)
+    await noteReportSender($, e)
     return next(e)
   }).catch(($, e, next) => next(e))
 
