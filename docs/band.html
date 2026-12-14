@@ -96,13 +96,16 @@ going from session to session with its keys.</p>
 <h2 id="what-it-shows">What it shows <a class="anchor" href="#what-it-shows" aria-label="Link to this section: What it shows">#</a></h2>
 <ul>
 <li><strong>A dot per session</strong>, the full <code>●</code> the session shown: a heavy orange <code>⭘</code> asks
-you something (a question, a permission), a dotted green <code>◌</code> finished its turn and
+you something (a question, a permission, or an answer that waits on you, with
+<code>classify_answers</code>), a dotted green <code>◌</code> finished its turn and
 waits for a prompt, a heavy red <code>⭘</code> is at work, a grey <code>○</code> has not told its state
 yet. Past 20 sessions, the band counts them instead: <code>3/25</code>.</li>
 <li><strong>The session picked and its neighbours</strong>: the name of the session shown, between
 the ones before and after it, with the keys that reach them.</li>
 <li><strong>The questions waiting</strong> in the other sessions, in orange: <code>? api, web (Ctrl ↑)</code>,
-the oldest first, three named at most, then <code>+N</code>.</li>
+the oldest first, three named at most, then <code>+N</code>. A session you have been to leaves
+the list, answered or not, until it asks again; its dot stays orange while it
+waits.</li>
 <li><strong>How many sessions are at work</strong>: <code>3 sessions working (Ctrl ↓)</code>, the session shown
 included, a session asking a question counting as at work. A single one shows only
 when it is another session: <code>1 session working (Ctrl ↓)</code>.</li>
@@ -220,7 +223,7 @@ again sooner, press the band's <strong>↻ Auto</strong> (above the prompt), the
 <p>How the band and the switches work underneath (the watcher, the queue, the files the
 mod reads): <a href="how-it-works.html#sessions-waiting-for-you">How it works</a>.</p>
 
-        <p class="doc-source">Rendered from <a href="https://github.com/Toilal/cc-tty/blob/main/docs/band.md"><code>docs/band.md</code></a>, as of v0.15.1.</p>
+        <p class="doc-source">Rendered from <a href="https://github.com/Toilal/cc-tty/blob/main/docs/band.md"><code>docs/band.md</code></a>, as of v0.16.0.</p>
       </article>
     </main>
 

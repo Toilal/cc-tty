@@ -120,6 +120,16 @@
 <td>how long you must be idle before <code>auto_switch</code> starts its 5-second countdown</td>
 </tr>
 <tr>
+<td><code>classify_answers</code></td>
+<td><code>true</code>, <code>false</code></td>
+<td>as a turn ends (after <code>classify_answers_delay</code>), a small model (haiku, on the session's account) reads the end of its answer: one that asks you something in prose, waits on your decision or hands you a step to take waits for you as a question does (<a href="how-it-works.html#sessions-waiting-for-you">details</a>)</td>
+</tr>
+<tr>
+<td><code>classify_answers_delay</code></td>
+<td><code>0</code> (seconds)</td>
+<td>how long a session stays idle after a turn before <code>classify_answers</code> reads its answer: at once by default; with more, a turn you answer sooner is never read</td>
+</tr>
+<tr>
 <td><code>notify</code></td>
 <td><code>all</code>, <code>questions</code>, <code>off</code></td>
 <td>what rings a session's tab: a question, a permission or a finished turn; questions and permissions only; nothing</td>
@@ -251,7 +261,7 @@ whole, through a temporary file beside it, under its directory's lock (<code>.lo
 record that cannot be read counts as absent, and a line in <code>rejected.log</code> names it,
 once per version of the file.</p>
 
-        <p class="doc-source">Rendered from <a href="https://github.com/Toilal/cc-tty/blob/main/docs/configuration.md"><code>docs/configuration.md</code></a>, as of v0.15.1.</p>
+        <p class="doc-source">Rendered from <a href="https://github.com/Toilal/cc-tty/blob/main/docs/configuration.md"><code>docs/configuration.md</code></a>, as of v0.16.0.</p>
       </article>
     </main>
 

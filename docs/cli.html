@@ -193,6 +193,12 @@ cc-tty close api2 --keep-shell    <span class="c"># stop Claude only, keep the t
 after a crash; a command that ended by itself (or with Ctrl-C) is not restarted.
 <code>--run</code> runs a shell command instead of Claude; <code>--name</code> names the session, or the
 tab (<code>▶ logs</code>), which <code>ps</code>, <code>focus</code> and <code>close</code> then know it by.</p>
+<p>A new Claude session opened from one with Remote Control on starts with Remote Control
+on too (<code>claude --remote-control=&lt;name&gt;</code>), under its own name: the session handing it a
+task (<code>--handed-over-by</code>), else the Claude session the command runs in. Remote Control
+is on while that session's entry in Claude Code's live sessions names its bridge
+(<code>bridgeSessionId</code>), which turns null once it is turned off. A tab or pane running a
+command, or one opened outside any Claude session, is left as it is.</p>
 <p>Where the terminal cannot be driven (Ghostty on Linux: no <code>ghostty</code> or <code>gdbus</code>; on macOS:
 no <code>osascript</code> or Ghostty.app), <code>open-tab</code>, <code>open-tabs</code> and <code>split</code> open nothing and record nothing:
 they exit 1 with one line on stderr naming what is missing. <code>--dry-run</code> prints the
@@ -220,7 +226,9 @@ name.</p>
 <pre tabindex="0"><code class="language-sh">cc-tty open-tab /work/api --prompt "…" --handed-over-by &lt;session id&gt;
 </code></pre>
 <p><code>--handed-over-by</code> names the session that hands the task over: the one the new
-session's <code>report_back</code> delivers to. The mod passes it for a hand-over.</p>
+session's <code>report_back</code> delivers to. The mod passes it for a hand-over. Without
+<code>--name</code>, the new session is named after that session and the repository
+(<code>web &gt; api</code>) when that session is running.</p>
 <h3 id="open-tabs"><code>open-tabs</code> <a class="anchor" href="#open-tabs" aria-label="Link to this section: open-tabs">#</a></h3>
 <pre tabindex="0"><code class="language-sh">cc-tty open-tabs plan.json             <span class="c"># several tabs from a JSON plan (- for stdin)</span>
 cc-tty open-tabs plan.json --dry-run   <span class="c"># print the commands only</span>
@@ -407,6 +415,7 @@ in any release: do not build on them.</p>
 when Claude Code cannot reach that session by its id (one of another account);</li>
 <li><code>signal</code>: the mod recording whether a session works or waits
 (<code>signal working</code>, <code>signal waiting</code>, <code>signal done</code>, with <code>--session</code>, <code>--bell</code>,
+<code>--unless-focused</code> (no bell when the session's terminal has the keyboard),
 <code>--auto-switch</code>, <code>--delay</code>, <code>--order</code>);</li>
 <li><code>watch</code>: the watcher behind the band, started by the mod (<code>watch --wait SECONDS</code>
 to wait for a running one to step down);</li>
@@ -420,7 +429,7 @@ prints the last one);</li>
 <code>waiting start --order ORDER --session SESSION --auto-switch SETTING --delay SECONDS</code>, <code>waiting where</code>.</li>
 </ul>
 
-        <p class="doc-source">Rendered from <a href="https://github.com/Toilal/cc-tty/blob/main/docs/cli.md"><code>docs/cli.md</code></a>, as of v0.15.1.</p>
+        <p class="doc-source">Rendered from <a href="https://github.com/Toilal/cc-tty/blob/main/docs/cli.md"><code>docs/cli.md</code></a>, as of v0.16.0.</p>
       </article>
     </main>
 

@@ -128,6 +128,21 @@ paused?&quot;, &quot;what did the watcher decide?&quot;): the plugin's skills ru
 <td>turn on <code>same_account</code> to use the account of the session opening it</td>
 </tr>
 <tr>
+<td><code>run_in_terminal</code> asks before every command, in auto mode too, though <code>Bash</code> is allowed</td>
+<td>an organization's security plugin (<code>cc-plugin-sec-default</code> among them) keeps a person's plugin from loosening Claude Code's question on the tool: its question then goes to you, not to auto mode's classifier, and &quot;always allow&quot; is not kept</td>
+<td>allow the tool itself: <code>&quot;mcp__cc-tty__*&quot;</code> (or <code>&quot;mcp__cc-tty__run_in_terminal&quot;</code>) in <code>permissions.allow</code>. The command still meets what Claude Code decides for it as a <code>Bash</code> call</td>
+</tr>
+<tr>
+<td><code>run_in_terminal</code> asks before a command in auto mode, while a rule allows the tool</td>
+<td>the command is one Claude Code would ask about as a <code>Bash</code> call: with the tool allowed, the question is cc-tty's, which auto mode's classifier does not settle</td>
+<td>allow the command for <code>Bash</code> (<code>&quot;Bash(npm run dev:*)&quot;</code>), or drop the rule on the tool: its own question then goes to the classifier</td>
+</tr>
+<tr>
+<td>A <code>claude</code> started in a named tab keeps its default name until its first answer</td>
+<td>its command is one cc-tty cannot add <code>--name</code> to (a variable, a redirection, several commands), and Claude Code applies a <code>/rename</code> only once the session is idle</td>
+<td>give <code>claude</code> a <code>--name</code> in the command</td>
+</tr>
+<tr>
 <td>No automatic switch</td>
 <td><code>auto_switch</code> is <code>off</code> (the default); the desktop cannot tell that you are idle (GNOME or macOS needed); switches paused (<code>waiting pause</code>, or for 10 minutes after walking the band yourself); another application has the focus; a draft in the prompt</td>
 <td><code>cc-tty waiting</code> tells whether they are paused, <code>cc-tty waiting log</code> what the watcher decided and why (or ask Claude)</td>
@@ -503,7 +518,7 @@ paused?&quot;, &quot;what did the watcher decide?&quot;): the plugin's skills ru
 <code>cc-tty waiting log</code>. For a security problem, follow the
 <a href="https://github.com/Toilal/cc-tty/blob/main/SECURITY.md">security policy</a> instead.</p>
 
-        <p class="doc-source">Rendered from <a href="https://github.com/Toilal/cc-tty/blob/main/docs/troubleshooting.md"><code>docs/troubleshooting.md</code></a>, as of v0.15.1.</p>
+        <p class="doc-source">Rendered from <a href="https://github.com/Toilal/cc-tty/blob/main/docs/troubleshooting.md"><code>docs/troubleshooting.md</code></a>, as of v0.16.0.</p>
       </article>
     </main>
 
