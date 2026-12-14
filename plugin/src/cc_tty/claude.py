@@ -90,12 +90,20 @@ class LiveSession:
     job_id: str | None = None
     parked_job_id: str | None = None
     started_at: float | None = None
+    remote_control: bool = False
 
     @property
     def interactive(self) -> bool:
         """Whether it is a session in a terminal: no background job (`bg`), nor
         any other kind."""
         return self.kind in (None, "interactive")
+
+
+def _remote_control(entry: dict[str, Any]) -> bool:
+    """Whether the session has Remote Control on: its entry names the bridge, which
+    Claude Code sets back to null once Remote Control is turned off."""
+    bridge = entry.get("bridgeSessionId")
+    return isinstance(bridge, str) and bool(bridge)
 
 
 def _seconds(milliseconds: object) -> float | None:
@@ -128,6 +136,7 @@ def live_sessions(config_dirs: Iterable[str | None]) -> list[LiveSession]:
                         job_id=data.get("jobId"),
                         parked_job_id=data.get("parkedJobId"),
                         started_at=_seconds(data.get("startedAt")),
+                        remote_control=_remote_control(data),
                     )
                 )
     return live

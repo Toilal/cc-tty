@@ -26,7 +26,11 @@ def _make_worktree(main: Path, path: Path, name: str) -> Path:
 
 
 def _write_live_session(
-    config_dir: Path, session_id: str, cwd: Path, name: str | None = None
+    config_dir: Path,
+    session_id: str,
+    cwd: Path,
+    name: str | None = None,
+    remote_control: bool = False,
 ) -> None:
     sessions = config_dir / "sessions"
     sessions.mkdir(parents=True, exist_ok=True)
@@ -38,6 +42,7 @@ def _write_live_session(
         "procStart": procs.proc_start(pid),
         "kind": "interactive",
         "name": name,
+        "bridgeSessionId": f"session_{session_id}" if remote_control else None,
     }
     (sessions / f"{session_id}.json").write_text(json.dumps(entry))
 
@@ -342,6 +347,12 @@ def test_a_new_session_starts_without_this_account(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/cfg/work")
 
     assert delegate.claude_command(Path("/repo/api"), "api") == "claude --name api"
+
+
+def test_a_session_with_remote_control_starts_with_it_under_its_name() -> None:
+    command = delegate.claude_command(Path("/repo/api"), "web > api", True)
+
+    assert command == "claude --name 'web > api' --remote-control 'web > api'"
 
 
 @pytest.mark.parametrize("prompt", ["- fix the build", "--name=x do it", "hi"])

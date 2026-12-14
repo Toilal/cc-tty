@@ -87,6 +87,31 @@ def test_a_live_entry_that_is_no_object_is_skipped(isolated_home: Path) -> None:
     assert [s.session_id for s in claude.live_sessions([None])] == ["s1"]
 
 
+@pytest.mark.parametrize(
+    ("bridge", "on"),
+    [
+        ("session_01abc", True),
+        (None, False),
+        ("", False),
+        (12, False),
+        ("absent", False),
+    ],
+)
+def test_remote_control_is_on_while_the_entry_names_its_bridge(
+    isolated_home: Path, bridge: object, on: bool
+) -> None:
+    sessions = isolated_home / ".claude" / "sessions"
+    sessions.mkdir(parents=True)
+    entry: dict[str, object] = {"pid": os.getpid(), "sessionId": "s1", "cwd": "/w"}
+    if bridge != "absent":
+        entry["bridgeSessionId"] = bridge
+    (sessions / "1.json").write_text(json.dumps(entry))
+
+    (found,) = claude.live_sessions([None])
+
+    assert found.remote_control is on
+
+
 def test_a_transcript_line_that_is_no_object_is_skipped(tmp_path: Path) -> None:
     path = tmp_path / "s1.jsonl"
     lines = [

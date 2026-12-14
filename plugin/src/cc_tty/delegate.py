@@ -45,28 +45,48 @@ def unique_session_name(base: str, taken: Iterable[str | None]) -> str:
     return next(f"{base}{n}" for n in count(2) if f"{base}{n}" not in names)
 
 
-def session_name_for(directory: Path, handed_over_by: str | None = None) -> str:
+def opener(
+    live: list[sessions.Session], handed_over_by: str | None = None
+) -> sessions.Session | None:
+    """The live session a new one is opened from: the one handing it a task, else
+    the Claude session this process runs in; None when neither runs."""
+    if handed_over_by:
+        return next((s for s in live if s.session_id == handed_over_by), None)
+    own_pid = procs.find_claude_pid()
+    return next((s for s in live if s.pid == own_pid), None) if own_pid else None
+
+
+def session_name_for(
+    directory: Path,
+    handed_over_by: str | None = None,
+    live: list[sessions.Session] | None = None,
+) -> str:
     """The name of a new session in `directory`: its repository's, after the name of
     the live session `handed_over_by` when it hands the new one a task (`web > api`),
     numbered when taken."""
-    live = sessions.live()
+    live = sessions.live() if live is None else live
     name = repos.name_for(directory)
-    if handed_over_by:
-        parent = next((s for s in live if s.session_id == handed_over_by), None)
-        if parent is not None:
-            name = f"{parent.name or repos.name_for(parent.cwd)} > {name}"
+    parent = opener(live, handed_over_by) if handed_over_by else None
+    if parent is not None:
+        name = f"{parent.name or repos.name_for(parent.cwd)} > {name}"
     return unique_session_name(name, (s.name for s in live))
 
 
-def claude_command(directory: Path, name: str | None = None) -> str:
+def claude_command(
+    directory: Path, name: str | None = None, remote_control: bool = False
+) -> str:
     """The shell command starting a new Claude session in `directory`, to which
-    the tab's record adds the session's first prompt (`RunRecord.command_line`).
+    the tab's record adds the session's first prompt (`RunRecord.command_line`);
+    with `remote_control`, the session starts with Remote Control on, under its
+    name.
 
     It starts on the account `pinned_account` gives.
     """
     args = [claude.executable()]
     if name:
         args += ["--name", name]
+    if remote_control:
+        args += ["--remote-control", *([name] if name else [])]
     command = shlex.join(args)
     account = pinned_account(directory)
     if account is None:

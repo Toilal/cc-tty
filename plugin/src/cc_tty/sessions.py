@@ -24,6 +24,7 @@ class Session:
     terminal_id: str | None
     in_supported_terminal: bool = False
     started_at: float = 0.0
+    remote_control: bool = False
 
 
 def known_config_dirs() -> list[str | None]:
@@ -57,6 +58,7 @@ def live() -> list[Session]:
                 terminal_id=surface if in_supported_terminal else None,
                 in_supported_terminal=in_supported_terminal,
                 started_at=entry.started_at or 0.0,
+                remote_control=entry.remote_control,
             )
     return sorted(found.values(), key=lambda s: (s.repo or s.cwd, s.name or ""))
 
