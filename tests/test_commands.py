@@ -378,7 +378,7 @@ def test_a_tab_a_session_with_remote_control_hands_work_to_starts_with_it(
     assert main(argv) == 0
 
     (record,) = runs.all_records()
-    assert record.command.endswith("--name 'web > api' --remote-control 'web > api'")
+    assert record.command.endswith("--name 'web > api' '--remote-control=web > api'")
 
 
 @pytest.mark.parametrize("command", [["open-tab"], ["split", "right"]])
@@ -398,7 +398,7 @@ def test_a_session_opened_from_one_with_remote_control_starts_with_it(
     assert main([*command, str(repo)]) == 0
 
     (record,) = runs.all_records()
-    assert record.command == "claude --name api --remote-control api"
+    assert record.command == "claude --name api --remote-control=api"
 
 
 def test_open_tab_outside_any_session_starts_without_remote_control(
@@ -439,8 +439,8 @@ def test_open_tabs_from_a_session_with_remote_control_starts_each_claude_with_it
 
     commands = {r.name: r.command for r in runs.all_records()}
     assert commands == {
-        "api": "claude --name api --remote-control api",
-        "front": "claude --name front --remote-control front",
+        "api": "claude --name api --remote-control=api",
+        "front": "claude --name front --remote-control=front",
         "serve": "serve",
         "npm run dev": "npm run dev",
     }
