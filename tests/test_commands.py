@@ -350,6 +350,48 @@ def test_the_session_handing_a_task_over_reaches_the_run_record(
     assert runs.command_env(record, {})[runs.HANDED_OVER_BY_ENV] == "web-id"
 
 
+def test_a_tab_opened_for_a_hand_over_is_named_after_both_sessions(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    web = _make_repo(isolated_home / "web")
+    repo = _make_repo(isolated_home / "api")
+    _write_live_session(isolated_home / ".claude", "web-id", web, name="web")
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "web-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.name == "web > api"
+    assert "--name 'web > api'" in record.command_line
+
+
+def test_a_hand_over_from_an_unnamed_session_takes_its_repository_name(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    web = _make_repo(isolated_home / "web")
+    repo = _make_repo(isolated_home / "api")
+    _write_live_session(isolated_home / ".claude", "web-id", web / "src")
+    _write_live_session(isolated_home / ".claude", "other", repo, name="web > api")
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "web-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.name == "web > api2"
+
+
+def test_a_hand_over_from_a_session_no_longer_running_names_the_tab_after_its_repo(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    repo = _make_repo(isolated_home / "api")
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "gone-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.name == "api"
+
+
 def test_a_command_tab_runs_on_the_account_a_new_terminal_there_picks(
     isolated_home: Path, fake_backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -461,8 +461,11 @@ depending on what runs:
   its id only among those of its own account: one of another account gets the task,
   and later its reports go back, at the socket that session listens on
   (`cc-tty address`), tried once the id fails.
-- **Open a new tab**: a session named after the repository (`claude --name api`, or
-  `api2`, `api3`… when the name is taken) starts with the prompt.
+- **Open a new tab**: a session named after the one handing the task over and the
+  repository (`claude --name 'web > api'`, the first being the handing session's name,
+  else its repository's; `web > api2`… when the name is taken) starts with the prompt.
+  Only a tab opened for a hand-over, which reports back, is named so: any other new
+  tab takes the repository's name alone.
 
 An answer typed in your own words instead of a choice, to this question as to the
 others the mod asks, refuses the tool call that raised it and gives Claude your words:

@@ -149,7 +149,9 @@ cc-tty open-tab /work/api --prompt "…" --handed-over-by <session id>
 ```
 
 `--handed-over-by` names the session that hands the task over: the one the new
-session's `report_back` delivers to. The mod passes it for a hand-over.
+session's `report_back` delivers to. The mod passes it for a hand-over. Without
+`--name`, the new session is named after that session and the repository
+(`web > api`) when that session is running.
 
 ### `open-tabs`
 

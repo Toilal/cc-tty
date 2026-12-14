@@ -150,14 +150,15 @@ touched, offering a hand-over: the task sent to that repository's Claude session
 > **Keep working here** · **Send to an open tab** · **Open a new tab**
 
 Send the task to the Claude tab already open on that repository and it comes to the
-front, or start a fresh session in a new tab: it keeps the session that sent it posted,
-at each important step and once done. Keep working here and it stops asking about
+front, or start a fresh session in a new tab, named after both (`web > api`): it keeps
+the session that sent it posted, at each important step and once done. Keep working here and it stops asking about
 that repository until an hour goes by without this session touching it. Your sessions stay focused, and so do their contexts.
 The `hand_over` plugin option asks only in a supported terminal (`terminal`) or never
 (`here`).
 
-Every new session is named after its repository as it starts (`api`, then `api2`…),
-so the band, tabs, `/resume` and `cc-tty ps` tell them apart at a glance. Resumed
+Every new session is named after its repository as it starts (`api`, then `api2`…;
+`web > api` for the one a hand-over from `web` started), so the band, tabs, `/resume`
+and `cc-tty ps` tell them apart at a glance. Resumed
 and restored sessions keep their own name; the `auto_name` option turns it off.
 
 ### ⏭️ Walk your sessions

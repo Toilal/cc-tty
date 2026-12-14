@@ -45,9 +45,17 @@ def unique_session_name(base: str, taken: Iterable[str | None]) -> str:
     return next(f"{base}{n}" for n in count(2) if f"{base}{n}" not in names)
 
 
-def session_name_for(directory: Path) -> str:
+def session_name_for(directory: Path, handed_over_by: str | None = None) -> str:
+    """The name of a new session in `directory`: its repository's, after the name of
+    the live session `handed_over_by` when it hands the new one a task (`web > api`),
+    numbered when taken."""
+    live = sessions.live()
     name = repos.name_for(directory)
-    return unique_session_name(name, (s.name for s in sessions.live()))
+    if handed_over_by:
+        parent = next((s for s in live if s.session_id == handed_over_by), None)
+        if parent is not None:
+            name = f"{parent.name or repos.name_for(parent.cwd)} > {name}"
+    return unique_session_name(name, (s.name for s in live))
 
 
 def claude_command(directory: Path, name: str | None = None) -> str:

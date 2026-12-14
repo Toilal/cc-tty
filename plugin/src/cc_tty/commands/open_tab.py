@@ -33,14 +33,15 @@ def new_tab_record(args: argparse.Namespace) -> runs.RunRecord | None:
             save=save,
             account=delegate.pinned_account(directory),
         )
-    name = args.name or delegate.session_name_for(directory)
+    handed_over_by = getattr(args, "handed_over_by", None)
+    name = args.name or delegate.session_name_for(directory, handed_over_by)
     return runs.create(
         "claude",
         directory,
         delegate.claude_command(directory, name),
         name,
         save=save,
-        handed_over_by=getattr(args, "handed_over_by", None),
+        handed_over_by=handed_over_by,
         prompt=args.prompt,
     )
 
