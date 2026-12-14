@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cc-tty"
-version = "0.15.1"
+version = "0.16.0"
 description = "Claude Code in Ghostty: every session one key away, one repository per session, restored after a crash"
 readme = "README.md"
 license = "MIT"

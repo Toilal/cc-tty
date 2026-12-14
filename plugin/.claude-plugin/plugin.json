@@ -1,6 +1,6 @@
 {
   "name": "cc-tty",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "description": "Every Claude Code session in your terminal listed under your prompt, the one waiting for you one key away; tabs, panes and dev servers opened from a prompt; work on another repository handed to its own session; sessions reopened after a crash or a reboot. Ghostty is the reference terminal (unofficial, not affiliated with the Ghostty project).",
   "author": {
     "name": "Toilal",

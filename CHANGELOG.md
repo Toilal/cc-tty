@@ -2,6 +2,51 @@
 
 <!-- version list -->
 
+## v0.16.0 (2026-12-14)
+
+### Bug Fixes
+
+- A claude started in a named tab or pane takes its name as it starts
+  ([`235d42c`](https://github.com/Toilal/cc-tty/commit/235d42c3c9e21c7c4e9b3a6a200ce0c8e17116d9))
+
+- A report's pid links no session whose start is unknown
+  ([`9fa6acc`](https://github.com/Toilal/cc-tty/commit/9fa6acc98c95047186b79b7ee184b7fd7273a565))
+
+- A session waiting for you leaves the questions waiting once you go to it, answered or not
+  ([`bc5c138`](https://github.com/Toilal/cc-tty/commit/bc5c138ff055c82968ac6d3f250fe75fb028dc87))
+
+- An answer read as waiting on you rings no bell in the terminal you are on
+  ([`3fc3c72`](https://github.com/Toilal/cc-tty/commit/3fc3c725d4098e73f21506531b2ab7a27f056e6e))
+
+- Run_in_terminal keeps Claude Code's allow, so an organization's security plugin no longer asks on
+  every call
+  ([`23dbf24`](https://github.com/Toilal/cc-tty/commit/23dbf2482ef2dfe40fd8a26c94a45a6e3a3b2a11))
+
+- Run_in_terminal no longer asks before every command in auto mode
+  ([`fb5cc43`](https://github.com/Toilal/cc-tty/commit/fb5cc43341c3159ebdca01dacbf6acbe6473e09b))
+
+- The Remote Control name is passed as one argument, so a name starting with a dash starts the
+  session
+  ([`b483dad`](https://github.com/Toilal/cc-tty/commit/b483dad4f4834285ab8ec674de521dc00b39d0cd))
+
+### Features
+
+- A Claude tab opened from a session with Remote Control on starts with Remote Control on
+  ([`8ad9901`](https://github.com/Toilal/cc-tty/commit/8ad99016c95f438435238d2de83b4f858bba6e5e))
+
+- A finished turn whose answer leaves something to you waits for you as a question does
+  ([`03674ee`](https://github.com/Toilal/cc-tty/commit/03674ee1926f1f413b58cb2a8e50497324eb4a4e))
+
+- A finished turn's answer is read as the turn ends, classify_answers_delay at 0 by default
+  ([`a46f0a5`](https://github.com/Toilal/cc-tty/commit/a46f0a5467ad893061d7bc4a3e6d86d9f68f2bfb))
+
+- A tab a hand-over opens is named after the session handing it over and its repository
+  ([`32facd0`](https://github.com/Toilal/cc-tty/commit/32facd0a93119f07cfc9d2d443fdce4c00de541f))
+
+- Send to an open tab offers first the session already working on a task with this one
+  ([`832b120`](https://github.com/Toilal/cc-tty/commit/832b1209e9da6d88b3f5b734756be41758a63dad))
+
+
 ## v0.15.1 (2026-12-09)
 
 ### Bug Fixes
