@@ -224,7 +224,7 @@ export async function handOver(
   const here = await currentRoot($, s)
   const repo = basename(target.root)
   const linked = await linkedSessions($, target.sessions).catch(() => new Set<string>())
-  // Linked sessions go first, before the cut: one is never left out.
+  // Linked sessions take the first places, before the cut.
   const listed = [
     ...target.sessions.filter(t => linked.has(t.session_id)),
     ...target.sessions.filter(t => !linked.has(t.session_id)),
