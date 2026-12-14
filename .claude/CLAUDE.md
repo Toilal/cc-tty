@@ -218,6 +218,16 @@ the watcher restarts itself on new code.
 Commit messages follow Conventional Commits (checked by commitizen in `commit-msg` and
 in CI): python-semantic-release derives versions and the changelog from them.
 
+## Issues and pull requests
+
+The work is driven by pacenotes (the `pacenotes` plugin, skills `/pacenotes:…`): an
+issue's description is the spec of its work, its labels say what it is and where it
+stands, and it goes through the skills `new`, `refine`, `implement`, `review`,
+`verify` and `merge` (`deliver` and `autopilot` chain them). Its pull requests go to
+`develop`, the default branch; `main` takes only the release pull request (below).
+
+Decisions taken on this repository's issues are in `.pacenotes/decisions/`, one file each: read those about what you change, and ask before going against one. <!-- pacenotes:decisions -->
+
 ## Branches and releases
 
 - Work on `develop` (the default branch). Never commit or push to `main`: a ruleset
