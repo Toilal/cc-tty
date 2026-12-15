@@ -182,7 +182,7 @@ function handOverChoices(repo: string, open: readonly OpenTab[]): Choice[] {
   }
   options.push({
     label: NEW_TAB,
-    description: `A new Claude session on ${repo}, named after this one and it ("… > ${repo}"), starts in a terminal tab with the task as its first prompt and reports back here.`,
+    description: `A new Claude session on ${repo}, named after this one and it ("… > ${repo}"; "${repo}" alone when this session is on ${repo} too), starts in a terminal tab with the task as its first prompt and reports back here.`,
   })
   return options
 }
