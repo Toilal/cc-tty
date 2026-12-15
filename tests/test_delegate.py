@@ -188,6 +188,18 @@ def test_route_lists_sessions_of_the_repo(isolated_home: Path) -> None:
     assert delegate.session_name_for(repo) == "repo3"
 
 
+def test_a_hand_over_outside_any_repository_drops_the_prefix_in_its_own_directory(
+    isolated_home: Path,
+) -> None:
+    notes, drafts = isolated_home / "notes", isolated_home / "drafts"
+    notes.mkdir()
+    drafts.mkdir()
+    _write_live_session(isolated_home / ".claude", "notes-id", notes, name="todo")
+
+    assert delegate.session_name_for(notes, "notes-id") == "notes"
+    assert delegate.session_name_for(drafts, "notes-id") == "todo > drafts"
+
+
 def test_route_tells_the_session_each_was_handed_a_task_by(
     monkeypatch: pytest.MonkeyPatch, isolated_home: Path
 ) -> None:

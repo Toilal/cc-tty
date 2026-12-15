@@ -27,7 +27,7 @@ from cc_tty import (
 )
 from cc_tty.cli import main
 from cc_tty.terminals.ghostty import linux
-from tests.test_delegate import _make_repo, _write_live_session
+from tests.test_delegate import _make_repo, _make_worktree, _write_live_session
 
 
 @pytest.fixture(autouse=True)
@@ -474,6 +474,61 @@ def test_a_hand_over_from_an_unnamed_session_takes_its_repository_name(
 
     (record,) = runs.all_records()
     assert record.name == "web > api2"
+
+
+def test_a_hand_over_on_its_own_repository_takes_the_repository_name(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    repo = _make_repo(isolated_home / "op")
+    _write_live_session(isolated_home / ".claude", "op-id", repo / "src", name="op")
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "op-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.name == "op2"
+    assert "--name op2" in record.command_line
+
+
+def test_a_hand_over_on_its_own_repository_takes_a_free_repository_name(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    repo = _make_repo(isolated_home / "op")
+    _write_live_session(isolated_home / ".claude", "op-id", repo, name="fix the build")
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "op-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.name == "op"
+
+
+def test_a_hand_over_from_a_worktree_of_the_repository_takes_no_prefix(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    repo = _make_repo(isolated_home / "op")
+    worktree = _make_worktree(repo, isolated_home / "op-feature", "feature")
+    _write_live_session(isolated_home / ".claude", "wt-id", worktree, name="feature")
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "wt-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.name == "op"
+
+
+def test_a_hand_over_between_repositories_of_the_same_name_keeps_the_prefix(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    mine = _make_repo(isolated_home / "mine" / "op")
+    theirs = _make_repo(isolated_home / "theirs" / "op")
+    _write_live_session(isolated_home / ".claude", "op-id", mine, name="op")
+
+    argv = ["open-tab", str(theirs), "--prompt=do it", "--handed-over-by", "op-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.name == "op > op"
 
 
 def test_a_hand_over_from_a_session_no_longer_running_names_the_tab_after_its_repo(
