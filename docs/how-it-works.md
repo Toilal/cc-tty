@@ -477,6 +477,9 @@ depending on what runs:
 - **Open a new tab**: a session named after the one handing the task over and the
   repository (`claude --name 'web > api'`, the first being the handing session's name,
   else its repository's; `web > api2`… when the name is taken) starts with the prompt.
+  On the handing session's own repository (the same root, a worktree of it included;
+  outside any repository, the same directory) it takes the repository's name alone
+  (`api`, `api2`…).
   Only a tab opened for a hand-over, which reports back, is named so: any other new
   tab takes the repository's name alone. When the session handing the task over has
   Remote Control on, the new one starts with it too, under its name
