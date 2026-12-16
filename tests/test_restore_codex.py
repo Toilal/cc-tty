@@ -849,3 +849,20 @@ def test_reopening_uncertain_closed_command_keeps_evidence(thread, monkeypatch, 
     assert UUID not in capsys.readouterr().out
     main(["restore", "--closed", "--all", "--dry-run"])
     assert UUID in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("partial", [False, True])
+@pytest.mark.parametrize("live", [False, True])
+def test_thread_liveness_before_close(thread, partial, live, capsys, monkeypatch):
+    monkeypatch.setattr(codex, "live", list)
+    if live:
+        thread.claude_pid = os.getpid()
+        thread.proc_start = procs.proc_start(os.getpid())
+        thread.save()
+    tab = _command(thread)
+    if partial:
+        tab.terminal_pid = None
+        tab.save()
+    runs.mark_closed(tab)
+    main(["restore", "--closed", "--all", "--dry-run"])
+    assert (UUID in capsys.readouterr().out) != live

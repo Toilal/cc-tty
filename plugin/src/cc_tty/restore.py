@@ -230,17 +230,19 @@ def from_registry(
     being_restored = _being_restored()
     candidates = []
     for record in records:
+        # Inferred end times must never mask a live process.
+        if (
+            record.running
+            or record.session_id in live
+            or record.session_id in being_restored
+        ):
+            continue
         launch = launches.get(record.session_id)
         record, command = _command_history(
             commands.get(record.terminal_id or "", ()), record
         )
         record = _before_first_turn(record, launch)
-        if (
-            record.running
-            or record.session_id in live
-            or record.session_id in being_restored
-            or not _registry_pick(record, closed)
-        ):
+        if not _registry_pick(record, closed):
             continue
         gone_at = record.gone_at
         if gone_at is not None and gone_at < since:
