@@ -526,3 +526,30 @@ def test_env_preview(thread, cmd, capsys):
     res = capsys.readouterr()
     assert "old-prompt" not in res.out
     assert "missing Codex session ID" in res.err
+
+
+@pytest.mark.parametrize(
+    ("cmd", "expected"),
+    [
+        ("cat <<'EOF'\ncodex --no-daemon\nEOF\ntail -f example.log", False),
+        ('cat <<"END"\n\'\ncodex --no-daemon\nEND\ncodex --no-daemon', True),
+        ("cat <<-END\n\tcodex --no-daemon\n\tEND\ntrue", False),
+        ("cat <<\\END\ncodex --no-daemon\nEND", False),
+        ("cat <<A <<B\n'\nA\ncodex --no-daemon\nB", False),
+        ("cat <<A <<B\n'\nA\ncodex --no-daemon\nB\ncodex --no-daemon", True),
+        ("cat <<A; codex --no-daemon\nold\nA", True),
+        (
+            "echo ready;# don't skip the next line\ncodex --no-daemon -- 'old prompt'",
+            True,
+        ),
+        ("true &&# don't skip\ncodex --no-daemon", True),
+        ("echo ok;# codex --no-daemon\nsleep 30", False),
+        ("printf '%s' '# ; codex --no-daemon'", False),
+        ("echo foo#bar; codex --no-daemon", True),
+        ("cat <<<hello\ncodex --no-daemon", True),
+        ("echo '<<END'\ncodex --no-daemon\nEND", True),
+    ],
+)
+def test_comments_and_here_documents(cmd, expected):
+    tab = runs.create("command", "/tmp", cmd, save=False)
+    assert runs.codex_command(tab) is expected
