@@ -163,11 +163,73 @@ def test_resumed_launcher_before_first_turn(thread, capsys):
     assert UUID in capsys.readouterr().out
 
 
-def test_generic_tab_does_not_replace_recorded_thread(thread, capsys):
+def _command(thread):
     run = runs.create("command", thread.cwd, "codex --no-daemon -- old")
     run.pid = DEAD
+    run.created_at = thread.started_at - 10
     run.terminal_id = thread.terminal_id
+    run.terminal_pid = thread.terminal_pid
+    run.terminal_start = thread.terminal_start
     run.save()
+    return run
+
+
+@pytest.mark.parametrize("reason", ["normal", "lost", "pid", "missing"])
+def test_manual_resume_binds_old_command(thread, monkeypatch, capsys, reason):
+    run = _command(thread)
+    if reason == "lost":
+        run.lost_at = thread.started_at - 2
+        run.save()
+    if reason == "pid":
+        thread.claude_pid = os.getpid()
+        thread.proc_start = "older"
+        thread.save()
+    if reason == "missing":
+        run.terminal_pid = None
+        run.save()
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "0xdead")
+    monkeypatch.setenv("TERM_PROGRAM", "ghostty")
+    monkeypatch.setattr(
+        procs, "codex_tui", lambda: (os.getpid(), procs.proc_start(os.getpid()))
+    )
+    monkeypatch.setattr(procs, "terminal_of", lambda pid: (123, "456"))
+    codex.record(
+        {
+            "hook_event_name": "SessionStart",
+            "session_id": UUID,
+            "cwd": thread.cwd,
+            "source": "resume",
+        }
+    )
+    assert registry.get(KEY).terminal_id == "0xdead"
+    main(["restore", "--all", "--dry-run"])
+    assert "-- old" not in capsys.readouterr().out
+    assert runs.get(run.run_id).session_id == (None if reason == "missing" else KEY)
+
+
+@pytest.mark.parametrize("reason", ["terminal", "missing", "older", "newer"])
+def test_unrelated_command_can_reuse_surface(thread, reason, capsys):
+    run = _command(thread)
+    if reason == "terminal":
+        run.terminal_start = "another"
+    elif reason == "missing":
+        run.terminal_pid = None
+    elif reason == "older":
+        run.ended_at = thread.started_at - 2
+        run.end_reason = runs.INTERRUPTED
+    else:
+        run.created_at = thread.started_at + 1
+    run.command = "tail example.log"
+    run.save()
+    main(["restore", "--all", "--dry-run"])
+    out = capsys.readouterr().out
+    assert "tail example.log" in out
+    assert UUID in out
+    assert runs.get(run.run_id).session_id is None
+
+
+def test_generic_tab_does_not_replace_recorded_thread(thread, capsys):
+    _command(thread)
     main(["restore", "--dry-run"])
     out = capsys.readouterr().out
     assert UUID in out
@@ -175,10 +237,7 @@ def test_generic_tab_does_not_replace_recorded_thread(thread, capsys):
 
 
 def test_command_association_survives_resume(thread, capsys):
-    run = runs.create("command", thread.cwd, "codex --no-daemon -- old")
-    run.pid = DEAD
-    run.terminal_id = thread.terminal_id
-    run.save()
+    _command(thread)
     main(["restore", "--all", "--dry-run"])
     assert UUID in capsys.readouterr().out
     thread.terminal_id = "0xdead"
@@ -244,10 +303,7 @@ def test_codex_layout_uses_command_alias_once(
     from cc_tty import layout
 
     registry.SessionRecord("one", str(isolated_home)).save()
-    run = runs.create("command", thread.cwd, "codex --no-daemon -- old")
-    run.pid = DEAD
-    run.terminal_id = thread.terminal_id
-    run.save()
+    run = _command(thread)
     first = {"command": [run.key], "thread": [KEY], "both": [run.key, KEY]}[snapshot]
     monkeypatch.setattr(
         layout, "snapshots", lambda: [layout.Snapshot(time.time(), [first, ["one"]])]
@@ -261,3 +317,60 @@ def test_codex_layout_uses_command_alias_once(
     assert [len(w) for w in opened] == [1, 1]
     (tab,) = [r for r in runs.all_records() if r.kind == "codex"]
     assert tab.run_id in opened[0][0]
+
+
+def test_command_binding_does_not_overwrite_newer_thread(thread):
+    tab = _command(thread)
+    runs.bind_command(tab, KEY)
+    runs.bind_command(tab, "codex_other")
+    assert runs.get(tab.run_id).session_id == KEY
+
+
+def test_codex_exec_is_an_ordinary_command(thread, capsys):
+    run = _command(thread)
+    run.command = "codex --no-daemon exec test"
+    run.save()
+    main(["restore", "--all", "--dry-run"])
+    assert run.command in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("command", "suppressed"),
+    [
+        ("env -- codex --no-daemon -- old-prompt", True),
+        ("cd . && codex --no-daemon -- old-prompt", True),
+        ("codex --no-daemon 'old prompt' && echo exec", True),
+        ("codex --no-daemon --version && sleep 60", False),
+        ("codex --no-daemon --help && sleep 60", False),
+        ("echo codex --no-daemon", False),
+    ],
+)
+def test_untracked_legacy_command(thread, command, suppressed, capsys):
+    run = _command(thread)
+    run.command = command
+    run.save()
+    (registry.sessions_dir() / f"{KEY}.json").unlink()
+    main(["restore", "--all", "--dry-run"])
+    output = capsys.readouterr()
+    assert (command not in output.out) == suppressed
+    assert ("missing Codex session ID" in output.err) == suppressed
+    assert runs.get(run.run_id).session_id is None
+
+
+def test_hook_binds_command_for_next_restore(thread, monkeypatch):
+    run = _command(thread)
+    run.pid = os.getpid()
+    run.command = "some-wrapper"
+    run.save()
+    monkeypatch.setenv(runs.RUN_ID_ENV, run.run_id)
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", thread.terminal_id)
+    monkeypatch.setenv("TERM_PROGRAM", "ghostty")
+    monkeypatch.setattr(
+        procs, "codex_tui", lambda: (os.getpid(), procs.proc_start(os.getpid()))
+    )
+    monkeypatch.setattr(procs, "tab_processes", lambda pid: [os.getpid()])
+    monkeypatch.setattr(procs, "terminal_of", lambda pid: (123, "456"))
+    codex.record(
+        {"hook_event_name": "SessionStart", "session_id": UUID, "cwd": thread.cwd}
+    )
+    assert runs.get(run.run_id).session_id == KEY

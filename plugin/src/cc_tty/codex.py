@@ -155,6 +155,17 @@ def record(payload: dict[str, Any]) -> None:
         if current and current.session_id == key:
             session.started_at = current.started_at
             session.transcript_path = session.transcript_path or current.transcript_path
+        # A manual resume may replace the only evidence for an old layout
+        # key. Only migrate a matching direct launch, never an arbitrary command.
+        previous = registry.get(key)
+        if previous and previous.terminal_id != surface:
+            for tab in runs.all_records():
+                if (
+                    not tab.session_id
+                    and runs.legacy_layout_key(tab, previous)
+                    and runs.codex_command(tab)
+                ):
+                    runs.bind_command(tab, key)
         if not session.save():
             return None
         if not current or current.session_id != key:

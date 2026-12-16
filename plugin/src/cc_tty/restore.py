@@ -521,23 +521,21 @@ def from_runs(since: float, closed: bool = False) -> list[Candidate]:
             records.append(r)
     sessions_recorded = {r.session_id: r for r in registry.all_records()}
     live = claude.live_session_ids(_known_config_dirs(sessions_recorded.values()))
-    # A --run command can itself have started an interactive Codex session.
-    # Never replay that command in place of its recorded conversation.
-    codex_tabs = {
-        r.terminal_id: r.session_id
-        for r in sessions_recorded.values()
-        if r.agent == "codex" and r.terminal_id
-    }
     candidates = []
     for record in records:
-        if record.kind == "command":
-            if record.session_id and record.session_id.startswith(agents.CODEX_PREFIX):
-                continue
-            if record.terminal_id and (key := codex_tabs.get(record.terminal_id)):
-                # Older hooks didn't save this link. Keep it even after a
-                # resumed session overwrites its surface in the registry.
-                runs.bind_command(record, key)
-                continue
+        if runs.codex_command(record):
+            if (
+                not record.session_id
+                and record.interrupted_at() >= since
+                and not any(
+                    r.agent == "codex" and runs.legacy_layout_key(record, r)
+                    for r in sessions_recorded.values()
+                )
+            ):
+                print(
+                    f"skipped {record.key}: missing Codex session ID", file=sys.stderr
+                )
+            continue
         interrupted_at = record.interrupted_at()
         gone_at = record.gone_at
         if record.kind == "claude" and record.session_id:
@@ -588,7 +586,11 @@ def merge(*groups: Iterable[Candidate]) -> list[Candidate]:
             ):
                 merged[candidate.session_id] = candidate
     opened = {c.surface for c in merged.values() if c.run_id and c.surface}
-    return [c for c in merged.values() if c.run_id or c.surface not in opened]
+    return [
+        c
+        for c in merged.values()
+        if c.agent == "codex" or c.run_id or c.surface not in opened
+    ]
 
 
 def follow_parked(candidates: list[Candidate]) -> list[Candidate]:

@@ -266,9 +266,65 @@ def update(run_id: str, change: Callable[[RunRecord], bool]) -> RunRecord | None
     return after[0]
 
 
+def codex_command(tab: RunRecord) -> bool:
+    """Before command hooks saved thread IDs, only a direct Codex launch
+    can be recognized reliably after its thread moves to another surface.
+    Never replay a local TUI's prompt, even if its rollout is lost."""
+    if tab.kind != "command":
+        return False
+    if tab.session_id and tab.session_id.startswith(agents.CODEX_PREFIX):
+        return True
+    lexer = shlex.shlex(tab.command, posix=True, punctuation_chars=";&|()")
+    lexer.whitespace_split = True
+    words: list[str] = []
+    try:
+        for word in lexer:
+            if re.fullmatch(r"[;&|()]+", word):
+                if _codex_invocation(words):
+                    return True
+                words = []
+            else:
+                words.append(word)
+    except ValueError:
+        return False
+    return _codex_invocation(words)
+
+
+def _codex_invocation(words: list[str]) -> bool:
+    for i, word in enumerate(words):
+        if (
+            Path(word).name in ("env", "exec")
+            or word == "--"
+            or re.match(r"^\w+=", word)
+        ):
+            continue
+        if Path(word).name != "codex":
+            return False
+        args = words[i + 1 :]
+        options = args[: args.index("--")] if "--" in args else args
+        return not set(options).intersection(
+            {"--version", "-V", "--help", "-h"}
+        ) and procs._interactive_codex(args)
+    return False
+
+
+def legacy_layout_key(tab: RunRecord, thread: registry.SessionRecord) -> bool:
+    """For older launchers, restrict layout aliases to a matching tab lifetime."""
+    return bool(
+        tab.terminal_id
+        and tab.terminal_id == thread.terminal_id
+        and tab.terminal_pid
+        and tab.terminal_pid == thread.terminal_pid
+        and tab.terminal_start
+        and tab.terminal_start == thread.terminal_start
+        and (tab.restored_at or tab.created_at) <= thread.started_at
+        and (tab.ended_at is None or thread.started_at <= tab.ended_at)
+    )
+
+
 def bind_command(tab: RunRecord, key: str) -> None:
     def attach(record: RunRecord) -> bool:
-        if record.kind != "command" or record.terminal_id != tab.terminal_id:
+        if record.kind != "command" or record != tab:
             return False
         record.session_id = key
         return True
