@@ -196,7 +196,7 @@ def _command_history(
     if not record.end_reason:
         # A saved binding outweighs an inferred host. Multiple unbound
         # complete matches cannot identify the user's command.
-        evidence = bound or (possible if len(confirmed) <= 1 else [])
+        evidence = [command] if command else ([] if choices else possible)
         closed = max(
             (tab for tab in evidence if tab.end_reason in registry.CLOSED_END_REASONS),
             key=lambda tab: tab.ended_at or 0,

@@ -866,3 +866,24 @@ def test_thread_liveness_before_close(thread, partial, live, capsys, monkeypatch
     runs.mark_closed(tab)
     main(["restore", "--closed", "--all", "--dry-run"])
     assert (UUID in capsys.readouterr().out) != live
+
+
+@pytest.mark.parametrize("order", ["weak-first", "strong-first"])
+@pytest.mark.parametrize("binding", ["none", "host", "both"])
+def test_host_priority(thread, capsys, monkeypatch, binding, order):
+    host = _command(thread)
+    weaker = _command(thread)
+    weaker.terminal_pid = weaker.terminal_start = None
+    if binding != "none":
+        host.session_id = KEY
+    if binding == "both":
+        weaker.session_id = KEY
+    host.save()
+    weaker.save()
+    runs.mark_closed(weaker)
+    tabs = [host, weaker] if order == "strong-first" else [weaker, host]
+    monkeypatch.setattr(runs, "all_records", lambda: tabs)
+    main(["restore", host.key, "--dry-run"])
+    assert UUID in capsys.readouterr().out
+    main(["restore", "--closed", "--all", "--dry-run"])
+    assert UUID not in capsys.readouterr().out
