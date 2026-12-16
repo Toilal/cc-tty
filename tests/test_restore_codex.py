@@ -417,7 +417,8 @@ def test_failed_codex_launch_preserves_thread(thread, reason, capsys, monkeypatc
     }.get(reason, (DEAD, "123"))
     monkeypatch.setattr(procs, "terminal_of", lambda pid: owner)
     with monkeypatch.context() as m:
-        m.setattr(exec_run.subprocess, "Popen", spawn)
+        # Keep subprocess.run available to the process lookup via ps on macOS.
+        m.setattr(exec_run, "subprocess", SimpleNamespace(Popen=spawn))
         exec_run.run(SimpleNamespace(run_id=run.run_id))
     capsys.readouterr()
     main(["restore", "--all", "--dry-run"])
