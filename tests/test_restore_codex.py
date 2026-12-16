@@ -993,3 +993,36 @@ def test_failed_retry_keeps_process_evidence(
         c.session_id for c in restore.from_registry(0, closed=True)
     }
     assert not runs.codex_overlap(runs.get(tab.run_id), other)
+
+
+@pytest.mark.parametrize("failure", ["error", "expired"])
+@pytest.mark.parametrize("identified", [True, False])
+def test_command_retry_preserves_claude_surface(
+    isolated_home, monkeypatch, failure, identified
+):
+    from cc_tty import terminals
+
+    session = registry.SessionRecord(
+        "claude-thread", str(isolated_home), terminal_id="0xab", terminal="ghostty"
+    )
+    session.save()
+    tab = runs.create("command", isolated_home, "claude --resume claude-thread")
+    tab.terminal_id = session.terminal_id
+    if identified:
+        tab.terminal_pid, tab.terminal_start = DEAD, "123"
+    tab.pid = DEAD
+    tab.save()
+    attempts = []
+
+    def launch(commands, target):
+        attempts.append(len(commands))
+        if failure == "error" and len(attempts) == 1:
+            raise terminals.Error("test failure")
+
+    terminal = SimpleNamespace(available=lambda: True, open_tabs=launch)
+    monkeypatch.setattr("cc_tty.terminals.backend", lambda: terminal)
+    args = ["restore", "--all", "--target", "new-window"]
+    assert main(args) == (1 if failure == "error" else 0)
+    monkeypatch.setattr(runs, "RESTORE_START_SECONDS", 0)
+    assert main(args) == 0
+    assert attempts == [1, 1]
