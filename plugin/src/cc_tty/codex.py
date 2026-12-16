@@ -23,26 +23,37 @@ def _index() -> Path:
     return registry.state_dir() / "codex" / "live.json"
 
 
-def _live(keys: object) -> list[registry.SessionRecord]:
-    if not isinstance(keys, list):
+def _live(entries: object) -> list[registry.SessionRecord]:
+    """The index keeps one snapshot per process, including older owners of
+    a thread resumed elsewhere. The registry has one record per thread."""
+    if not isinstance(entries, list):
         return []
-    return [
-        record
-        for key in keys
-        if isinstance(key, str)
-        and key.startswith(agents.CODEX_PREFIX)
-        and (record := registry.get(key)) is not None
-        and record.proc_start
-        and record.running
-    ]
+    found = []
+    for data in entries:
+        if not isinstance(data, dict) or data.get("agent") != "codex":
+            continue
+        key = data.get("session_id")
+        if not state.is_id(key):
+            continue
+        record = registry.SessionRecord.from_data(data, Path(f"{key}.json"))
+        if record and record.proc_start and record.running:
+            found.append(record)
+    return found
 
 
 def live() -> list[registry.SessionRecord]:
-    """Bound polling cost by the active TUIs, even with long registry histories."""
-    return _live(state.read_json(_index()))
+    """One selectable tab per thread, preferring the latest live owner."""
+    active = _live(state.read_json(_index()))
+    return list({r.session_id: r for r in active}.values())
 
 
-def _retire(record: registry.SessionRecord, reason: str) -> None:
+def _retire(
+    record: registry.SessionRecord, reason: str, remaining: list[registry.SessionRecord]
+) -> None:
+    for other in reversed(remaining):
+        if other.session_id == record.session_id:
+            other.save()
+            return
     record.ended_at = time.time()
     record.end_reason = reason
     record.save()
@@ -71,15 +82,16 @@ def record(payload: dict[str, Any]) -> None:
     pid, start = process
     key = agents.reference("codex", str(UUID(payload["session_id"])))
 
-    def change(keys: object) -> list[str] | None:
+    def change(keys: object) -> list[dict[str, Any]] | None:
         active = _live(keys)
         current = next((r for r in active if r.claude_pid == pid), None)
+        remaining = [r for r in active if r is not current]
         if event == "SessionEnd":
             # A late end for the old thread cannot close its replacement.
             if not current or current.session_id != key:
                 return None
-            _retire(current, registry.CLOSED)
-            return [r.session_id for r in active if r is not current]
+            _retire(current, registry.CLOSED, remaining)
+            return [state.as_data(r) for r in remaining]
 
         owner = procs.terminal_of(pid)
         session = registry.SessionRecord(
@@ -102,7 +114,7 @@ def record(payload: dict[str, Any]) -> None:
         if not session.save():
             return None
         if current and current.session_id != key:
-            _retire(current, "resume")
+            _retire(current, "resume", remaining)
         if run_id := os.getenv(runs.RUN_ID_ENV):
             run = runs.get(run_id)
             if (
@@ -113,9 +125,7 @@ def record(payload: dict[str, Any]) -> None:
                 and run.pid in procs.tab_processes(pid)
             ):
                 runs.follow(run_id, key, session.config_dir, prompt_taken=True)
-        return [
-            r.session_id for r in active if r is not current and r.session_id != key
-        ] + [key]
+        return [state.as_data(r) for r in [*remaining, session]]
 
     with procs.snapshot():
         state.update(_index(), change)

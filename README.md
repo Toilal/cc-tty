@@ -135,6 +135,10 @@ Send a first prompt to trigger session registration. From another tab try
 On macOS, use Ghostty 1.4+ to identify a Codex tab by its terminal device.
 `cc-tty doctor` checks the two entries in the user file.
 
+If two local processes resume the same conversation, its ID selects the
+most recently attached live process. When that process exits, the other
+one remains selectable.
+
 cc-tty stores the thread ID, working directory, Codex home, transcript path,
 process and terminal identifiers and lifecycle metadata in its local state.
 It discards the rest of the event. To turn tracking off, close the sessions
