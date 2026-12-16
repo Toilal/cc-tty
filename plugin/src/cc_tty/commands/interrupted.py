@@ -45,7 +45,7 @@ def run(args: argparse.Namespace) -> int:
         return 0
     for c in candidates:
         print(
-            f"{_selection.format_time(c.interrupted_at)}  {c.session_id}  "
+            f"{_selection.format_time(c.interrupted_at)}  {c.agent}  {c.session_id}  "
             f"{c.account or '?'}  {c.title or '-'}  {c.cwd}"
         )
         if summaries is not None:

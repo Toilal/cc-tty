@@ -231,6 +231,22 @@ On Linux, `split` needs one `config-file` include line in Ghostty's config, whic
 options. See [how restoring works](how-it-works.md#remembering-sessions) for what
 counts as interrupted and for `--scan`.
 
+For Codex CLI 0.172.0, enable the [Codex hooks](../README.md#optional-codex-cli-tracking) and start manual
+sessions with `codex --no-daemon`. After a Ghostty crash, cc-tty reopens each
+recorded thread once with `codex --no-daemon resume UUID` in its repository and
+original `CODEX_HOME`. A session without an end event joins the batch only if
+its recorded Ghostty process is gone too. For an uncertain exit, select the
+full `codex_…` ID explicitly. Use `--closed` for deliberate exits.
+
+Codex threads need their original rollout file under `CODEX_HOME/sessions`.
+If the file is absent or mismatched, recover it from backup before retrying.
+If Codex or its Node runtime is missing, restore the executable on `PATH`.
+Other tabs can still reopen. cc-tty never retries the launch prompt or picks
+the latest Codex thread. A fresh tab may have no ID until its first turn.
+A resumed conversation can also take until the next prompt to appear in
+`ps`. Its live launcher prevents a second restore in the meantime.
+`--scan` only searches Claude transcripts. Codex summaries show time only.
+
 ### `list`
 
 ```sh
@@ -250,16 +266,16 @@ cc-tty list --json                # as JSON
 
 ```
 $ cc-tty list --summary
-2026-12-05 18:47  3f2a9c1e-5b7d-4e21-9a0c-2d6f8e1b4c37  user@example.com  api  /work/api
+2026-12-05 18:47  claude  3f2a9c1e-5b7d-4e21-9a0c-2d6f8e1b4c37  user@example.com  api  /work/api
     last active: 2026-12-05 18:47 (15 h ago)
     asked: add a retry to the upload client
     replied: The upload client retries three times, with a growing delay.
-2026-12-05 18:47  9b04d2aa-71c3-4f5e-b2d8-6a9e0c3f5d12  user@example.com  web  /work/web
+2026-12-05 18:47  claude  9b04d2aa-71c3-4f5e-b2d8-6a9e0c3f5d12  user@example.com  web  /work/web
     last active: 2026-12-05 17:02 (16 h ago)
     asked: why does the login test fail on CI?
 ```
 
-Each line gives when the session was interrupted, its id, account, title and
+Each line gives when the session was interrupted, its agent, id, account, title and
 directory. `list` and `restore` tell where each session stopped (last activity, last
 prompt, Claude's last text) when even the latest one stopped working over an hour
 ago: back the next day rather than after a crash. `--summary` and `--no-summary`

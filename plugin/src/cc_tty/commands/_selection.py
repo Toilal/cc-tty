@@ -28,14 +28,17 @@ def candidates(args: argparse.Namespace) -> list[restore.Candidate]:
             restore.from_transcripts(since, restore.scan_config_dirs(args.config_dir)),
         )
     else:
-        found = restore.merge(restore.from_runs(since), restore.from_registry(since))
+        found = restore.merge(
+            restore.from_runs(since),
+            restore.from_registry(since, explicit=bool(args.sessions)),
+        )
     found = restore.filter_account(restore.follow_parked(found), args.account)
     found = restore.filter_repo(found, args.repo)
     if args.sessions:
         found = restore.select(found, args.sessions)
     elif not args.all:
         found = restore.last_batch(found)
-    return sorted(found, key=lambda c: c.interrupted_at)
+    return sorted(filter(restore.available, found), key=lambda c: c.interrupted_at)
 
 
 def no_match(args: argparse.Namespace, missing: restore.NoMatch) -> str:

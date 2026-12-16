@@ -7,7 +7,7 @@ import sys
 from contextlib import ExitStack
 from pathlib import Path
 
-from cc_tty import layout, locks, registry, restore, runs, terminals
+from cc_tty import agents, layout, locks, registry, restore, runs, terminals
 from cc_tty.commands import _selection
 
 # Above what the tabs of a large restore take to open, one after the other.
@@ -19,6 +19,20 @@ def _record_for(candidate: restore.Candidate) -> runs.RunRecord:
     restored tab is remembered and under control too. A Claude tab resumes its
     session, unless no session took its first prompt: it then starts as it first
     did, with that prompt."""
+
+    if candidate.agent == "codex":
+        record = runs.create(
+            "codex",
+            candidate.cwd,
+            shlex.join(agents.resume("codex", candidate.session_id)),
+            name=candidate.title or f"codex-{Path(candidate.cwd).name}",
+            session_id=candidate.session_id,
+            config_dir=candidate.config_dir,
+            save=False,
+        )
+        record.reopen()
+        record.save()
+        return record
 
     def reopen(record: runs.RunRecord) -> bool:
         if record.kind == "claude" and record.prompt is not None:
@@ -103,6 +117,12 @@ def _restore(args: argparse.Namespace) -> int:
     candidates = []
     for c in chosen:
         if Path(c.cwd).is_dir():
+            if c.agent == "codex":
+                try:
+                    agents.resume("codex", c.session_id)
+                except OSError as error:
+                    print(f"skipped {c.session_id}: {error}", file=sys.stderr)
+                    continue
             candidates.append(c)
         else:
             print(f"skipped {c.session_id}: {c.cwd} no longer exists", file=sys.stderr)
@@ -111,7 +131,7 @@ def _restore(args: argparse.Namespace) -> int:
         return 0
     if (summaries := _selection.summaries(args, candidates)) is not None:
         for c in candidates:
-            print(f"{c.title or c.session_id}  {c.cwd}", file=sys.stderr)
+            print(f"{c.agent}  {c.title or c.session_id}  {c.cwd}", file=sys.stderr)
             for line in _selection.summary_lines(summaries[c.session_id]):
                 print(f"    {line}", file=sys.stderr)
 
