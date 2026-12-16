@@ -45,6 +45,7 @@ EXITED = "exited"
 FAILED = "failed"
 CHILD_SIGNAL = "child-signal"
 INTERRUPTED = "signal"
+LOST = "lost"
 Kind = Literal["command", "claude", "codex"]
 # How long a tab `restore` reopens may take to start: until then, what it brings
 # back is no longer to restore.
@@ -124,7 +125,7 @@ class RunRecord:
             return False
         if self.kind == "claude" and not self.session_id and self.prompt is None:
             return False
-        return self.end_reason == INTERRUPTED or (
+        return self.end_reason in (INTERRUPTED, LOST) or (
             self.pid is not None and not self.running
         )
 
@@ -161,12 +162,16 @@ class RunRecord:
     def reopen(self) -> None:
         """As interrupted, not started, until the launcher of the tab `restore`
         opens for it records itself."""
+        keep_surface = self.kind == "command" and self.terminal_id
         if self.end_reason is None and self.pid is not None:
-            self.ended_at, self.end_reason = self.interrupted_at(), INTERRUPTED
+            # With a retained terminal, a synthetic signal would later be
+            # mistaken for a deliberate tab close if the terminal survived.
+            self.ended_at = self.interrupted_at()
+            self.end_reason = LOST if keep_surface else INTERRUPTED
         self.pid = self.proc_start = self.lost_at = None
         # Keep a command's old surface and process together until exec-run
         # replaces them. Claude deduplicates by surface, Codex checks both.
-        if self.kind != "command" or not self.terminal_id:
+        if not keep_surface:
             self.terminal_pid = self.terminal_start = None
         self.restored_at = time.time()
 

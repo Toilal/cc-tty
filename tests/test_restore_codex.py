@@ -1026,3 +1026,30 @@ def test_command_retry_preserves_claude_surface(
     monkeypatch.setattr(runs, "RESTORE_START_SECONDS", 0)
     assert main(args) == 0
     assert attempts == [1, 1]
+
+
+@pytest.mark.parametrize("failure", ["error", "expired"])
+@pytest.mark.parametrize("alive", [True, False])
+def test_command_retry_after_lost_launcher(isolated_home, monkeypatch, failure, alive):
+    from cc_tty import terminals
+
+    tab = runs.create("command", isolated_home, "watch -n 1 date")
+    tab.terminal_id = "0xab"
+    tab.terminal_pid = os.getpid() if alive else DEAD
+    tab.terminal_start = procs.proc_start(os.getpid()) if alive else "123"
+    tab.pid = DEAD
+    tab.save()
+    attempts = []
+
+    def launch(commands, target):
+        attempts.append(len(commands))
+        if failure == "error" and len(attempts) == 1:
+            raise terminals.Error("test failure")
+
+    terminal = SimpleNamespace(available=lambda: True, open_tabs=launch)
+    monkeypatch.setattr("cc_tty.terminals.backend", lambda: terminal)
+    args = ["restore", "--all", "--target", "new-window"]
+    assert main(args) == (1 if failure == "error" else 0)
+    monkeypatch.setattr(runs, "RESTORE_START_SECONDS", 0)
+    assert main(args) == 0
+    assert attempts == [1, 1]
