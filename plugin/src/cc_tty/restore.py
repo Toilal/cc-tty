@@ -176,7 +176,7 @@ def _before_first_turn(
 
 
 def from_registry(
-    since: float, closed: bool = False, *, explicit: bool = False
+    since: float, closed: bool = False, *, explicit: Iterable[str] = ()
 ) -> list[Candidate]:
     """Sessions the hooks recorded as interrupted, or as closed with `closed`."""
     records = registry.all_records()
@@ -206,7 +206,7 @@ def from_registry(
         if record.agent == "codex":
             if (
                 not closed
-                and not explicit
+                and record.session_id not in explicit
                 and (
                     record.ambiguous_exit
                     or not record.terminal_pid
