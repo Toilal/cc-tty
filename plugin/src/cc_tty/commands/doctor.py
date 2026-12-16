@@ -209,6 +209,23 @@ def _claude() -> list[Check]:
     return [Check(OK, "claude", detail), _claude_code(here)]
 
 
+def _codex_matches(pattern: object, value: str) -> bool:
+    # Codex 0.172 treats plain alternatives as exact values. For regular
+    # expressions, verify only the common subset of Rust and Python syntax.
+    if pattern in (None, "", "*"):
+        return True
+    if not isinstance(pattern, str):
+        return False
+    if re.fullmatch(r"[a-zA-Z0-9_|]+", pattern):
+        return value in pattern.split("|")
+    if "(?" in pattern or "\\" in pattern:
+        return False
+    try:
+        return re.search(pattern, value) is not None
+    except (re.error, OverflowError, RecursionError):
+        return False
+
+
 def _codex() -> list[Check]:
     path = codex.home() / "hooks.json"
     if not shutil.which("codex") and not path.exists():
@@ -221,10 +238,14 @@ def _codex() -> list[Check]:
                 hook.get("type") == "command"
                 and hook.get("command") == "cc-tty hook codex"
                 for group in events[event]
-                if group.get("matcher") in (None, "", "*", ".*")
+                if _codex_matches(group.get("matcher"), value)
                 for hook in group["hooks"]
             )
-            for event in ("SessionStart", "SessionEnd")
+            for event, value in (
+                ("SessionStart", "startup"),
+                ("SessionStart", "resume"),
+                ("SessionEnd", "other"),
+            )
         ):
             return [
                 Check(
@@ -233,11 +254,9 @@ def _codex() -> list[Check]:
                     "check trust in Codex and use --no-daemon",
                 )
             ]
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, re.error):
         pass
-    return [
-        Check(WARN, label, "optional tracking missing from user hooks.json, see README")
-    ]
+    return [Check(WARN, label, "cannot verify tracking in user hooks.json, see README")]
 
 
 def _accounts(live: list[sessions.Session]) -> list[Check]:

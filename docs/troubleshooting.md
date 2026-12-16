@@ -52,7 +52,7 @@ Every line `doctor` marks `warn` or `FAIL`. It exits 1 on a `FAIL` only.
 | `AppleScript` (macOS) | `Ghostty is not running: not checked` | `doctor` does not start Ghostty to ask it | start Ghostty, then run `doctor` again |
 | `AppleScript` (macOS) | `no answer: allow Automation for your terminal` | macOS was not allowed to let your terminal control Ghostty, or `macos-applescript` is off | System Settings > Privacy & Security > Automation; keep `macos-applescript` enabled |
 | `inside a supported terminal` | `no` | `doctor` runs outside Ghostty (another terminal, an editor's, a multiplexer that sets `TERM_PROGRAM`) | nothing, if you meant to: the band, the bell, the switches and `run_in_terminal` need sessions in Ghostty |
-| `Codex hooks` | optional tracking missing | the two cc-tty commands were not found in the user hooks.json | follow the README to enable tracking, trust the hooks and start Codex with `--no-daemon`. Other hook locations are not checked |
+| `Codex hooks` | cannot verify tracking | cc-tty could not verify both commands in the user hooks.json | follow the README to enable tracking, trust the hooks and start Codex with `--no-daemon`. Other hook locations, trust settings and advanced regular expressions are not checked.|
 | `claude` | `not found` | no `claude` on the `PATH` of the process running `doctor` | install Claude Code, or put it on your `PATH` |
 | `Claude Code` | `the mod needs …+` | Claude Code is older than 2.1.332: no band, no naming, no hand-over | update Claude Code |
 | `Claude Code` | `version unreadable` | `claude --version` printed no version | check that `claude --version` runs |
