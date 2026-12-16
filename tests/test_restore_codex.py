@@ -465,3 +465,22 @@ def test_dead_terminal_waiting_for_reaping(tmp_path, monkeypatch):
 )
 def test_env_option_operands(cmd, local):
     assert runs.codex_command(runs.create("command", "/tmp", cmd, save=False)) is local
+
+
+@pytest.mark.parametrize(
+    ("cmd", "local"),
+    [
+        ("cd /work/project\ncodex --no-daemon -- 'old prompt'", True),
+        ("printf '%s\\n' ';' codex --no-daemon && tail -f example.log", False),
+        ('printf "\\n" "&&" codex --no-daemon', False),
+        ("printf '\\n' '\n' codex --no-daemon", False),
+        ("echo \\; codex --no-daemon", False),
+        ("echo ok # ; codex --no-daemon", False),
+        ("echo ok # a comment\ncodex --no-daemon", True),
+        ("cd . && codex \\\n--no-daemon", True),
+        ("echo foo\\\ncodex --no-daemon", False),
+        ("echo 'a;b' && codex --no-daemon", True),
+    ],
+)
+def test_shell_boundaries(cmd, local):
+    assert runs.codex_command(runs.create("command", "/tmp", cmd, save=False)) is local
