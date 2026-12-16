@@ -24,7 +24,7 @@ def _state(session: sessions.Session) -> str | None:
 
 
 def run(args: argparse.Namespace) -> int:
-    found = [(s, "claude") for s in sessions.live()]
+    found: list[tuple[sessions.Session, str]] = [(s, s.agent) for s in sessions.live()]
     if not args.account:
         found += [(as_session(r), "command") for r in runs.live("command")]
     if args.repo:
@@ -33,7 +33,7 @@ def run(args: argparse.Namespace) -> int:
     if args.account:
         found = [(s, k) for s, k in found if s.account and args.account in s.account]
     states = {
-        s.session_id: _state(s) if kind == "claude" else None for s, kind in found
+        s.session_id: _state(s) if kind != "command" else None for s, kind in found
     }
     if args.json:
         print(
@@ -59,7 +59,11 @@ def run(args: argparse.Namespace) -> int:
             states[s.session_id] or "-",
             "yes" if s.in_supported_terminal else "-",
             str(s.pid),
-            "command" if kind == "command" else s.session_id[:8],
+            "command"
+            if kind == "command"
+            else s.session_id[:18]
+            if kind == "codex"
+            else s.session_id[:8],
             _where(s),
         )
         for s, kind in found

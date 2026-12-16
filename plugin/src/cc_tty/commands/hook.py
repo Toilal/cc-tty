@@ -39,6 +39,11 @@ def run(args: argparse.Namespace) -> int:
     # A hook must never break the Claude session: swallow every error.
     try:
         hook_input = json.loads(sys.stdin.read() or "{}")
+        if args.event == "codex":
+            from cc_tty import codex
+
+            codex.record(hook_input)
+            return 0
         session_id = hook_input.get("session_id")
         if session_id:
             agents.native_id("claude", session_id)
@@ -68,5 +73,6 @@ def run(args: argparse.Namespace) -> int:
                 restore.settle()
             _snapshot_soon()
     except Exception as error:
-        print(f"cc-tty: {error}", file=sys.stderr)
+        if args.event != "codex":
+            print(f"cc-tty: {error}", file=sys.stderr)
     return 0

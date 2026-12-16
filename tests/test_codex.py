@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import io
+import json
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from cc_tty import codex, delegate, procs, registry, sessions, terminals
+from cc_tty.cli import main
+from cc_tty.commands import doctor
+from tests.test_delegate import _write_live_session
+
+
+@pytest.fixture
+def tui(monkeypatch, isolated_home):
+    repo = isolated_home / "api"
+    (repo / ".git").mkdir(parents=True)
+    monkeypatch.setenv("CODEX_HOME", str(isolated_home / ".codex"))
+    monkeypatch.setenv("TERM_PROGRAM", "ghostty")
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "bc00")
+    table = {
+        321: procs.ProcInfo(123, "codex", "started"),
+        123: procs.ProcInfo(1, "ghostty", "earlier"),
+    }
+    monkeypatch.setattr(procs.os, "getppid", lambda: 321)
+    info = procs.info
+    monkeypatch.setattr(procs, "info", lambda pid: table.get(pid) or info(pid))
+    monkeypatch.setattr(procs, "_codex_args", lambda pid: ["--no-daemon", "--", "exec"])
+    return table
+
+
+def hook(monkeypatch, thread, event="SessionStart", **fields):
+    payload = dict(
+        session_id=thread,
+        hook_event_name=event,
+        cwd=str(codex.home().parent / "api"),
+        transcript_path="/private/rollout.jsonl",
+        prompt="secret",
+        **fields,
+    )
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    assert main(["hook", "codex"]) == 0
+
+
+def test_codex_ps_focus_and_privacy(tui, monkeypatch, capsys):
+    thread = str(uuid4())
+    hook(monkeypatch, thread, source="startup")
+    assert main(["ps", "--json"]) == 0
+    [entry] = json.loads(capsys.readouterr().out)
+    assert (entry["kind"], entry["session_id"], entry["pid"], entry["name"]) == (
+        "codex",
+        "codex_" + thread,
+        321,
+        "codex-api",
+    )
+    record = registry.get(entry["session_id"])
+    assert (record.terminal_pid, record.proc_start, record.config_dir) == (
+        123,
+        "started",
+        str(codex.home()),
+    )
+    assert "secret" not in repr(record)
+    targets = []
+    monkeypatch.setattr(
+        terminals,
+        "backend",
+        lambda: SimpleNamespace(focus=lambda s: targets.append(s.terminal_id) or True),
+    )
+    assert main(["focus", "codex-api"]) == 0
+    assert targets == ["bc00"]
+    assert main(["ps"]) == 0
+    assert "codex-api" in capsys.readouterr().out
+
+
+def test_repeat_resume_switch_and_late_end(tui, monkeypatch):
+    first, second = str(uuid4()), str(uuid4())
+    hook(monkeypatch, first)
+    [original] = sessions.live()
+    hook(monkeypatch, first, source="compact")
+    assert sessions.live() == [original]
+    hook(monkeypatch, second, source="resume")
+    hook(monkeypatch, first, "SessionEnd", reason="other")
+    assert registry.get(original.session_id).end_reason == "resume"
+    assert [s.session_id for s in sessions.live()] == ["codex_" + second]
+    hook(monkeypatch, second, "SessionEnd", reason="other")
+    assert sessions.live() == []
+    assert registry.get("codex_" + second).end_reason == registry.CLOSED
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["exec"], ["--no-daemon", "exec"], ["app-server"], ["--no-daemon", "e"], []],
+)
+def test_noninteractive_process_is_ignored(tui, monkeypatch, args):
+    monkeypatch.setattr(procs, "_codex_args", lambda pid: args)
+    hook(monkeypatch, str(uuid4()))
+    assert registry.all_records() == []
+
+
+def test_non_session_events_and_dead_tui(tui, monkeypatch):
+    hook(monkeypatch, str(uuid4()), "SubagentStart")
+    hook(monkeypatch, str(uuid4()), agent_id="child")
+    hook(monkeypatch, "bad id")
+    assert sessions.live() == []
+    hook(monkeypatch, str(uuid4()))
+    assert len(sessions.live()) == 1
+    tui[321] = procs.ProcInfo(1, "codex", "reused")
+    assert sessions.live() == []
+
+
+def test_same_repository_and_native_id(tui, monkeypatch, isolated_home):
+    repo = isolated_home / "api"
+    thread = str(uuid4())
+    _write_live_session(isolated_home / ".claude", thread, repo, "api")
+    hook(monkeypatch, thread)
+    assert [s.agent for s in sessions.find(thread)] == ["claude"]
+    assert [s.agent for s in sessions.find("codex_" + thread)] == ["codex"]
+    assert [s.agent for s in delegate.route(str(repo)).sessions] == ["claude"]
+
+
+def test_unreadable_event_does_not_replace_a_live_thread(tui, monkeypatch):
+    thread = str(uuid4())
+    hook(monkeypatch, thread)
+    hook(monkeypatch, str(uuid4()), source={"prompt": "secret"})
+    assert [r.session_id for r in codex.live()] == ["codex_" + thread]
+
+
+def test_doctor_checks_both_commands(tui, monkeypatch):
+    monkeypatch.setattr(doctor.shutil, "which", lambda _: "codex")
+    assert doctor._codex()[0].status == doctor.WARN
+    codex.home().mkdir(exist_ok=True)
+    hooks = {}
+    for event, status in (("SessionStart", doctor.WARN), ("SessionEnd", doctor.OK)):
+        hooks[event] = [
+            {"hooks": [{"type": "command", "command": "cc-tty hook codex"}]}
+        ]
+        (codex.home() / "hooks.json").write_text(json.dumps({"hooks": hooks}))
+        assert doctor._codex()[0].status == status

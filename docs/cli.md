@@ -37,6 +37,8 @@ or a permission to answer) or `done` (its turn is over), `-` for a session that 
 reported none since the plugin loaded in it, and for command tabs. WHERE is the
 repository, and the directory inside it.
 
+Codex sessions have names like `codex-api` and IDs starting with `codex_`. Use the full ID from `ps --json` if a name or prefix matches several tabs.
+
 ### `focus`
 
 ```sh
@@ -371,6 +373,7 @@ The plugin's own commands, run by its hooks, its mod and the launcher of its tab
 `cc-tty --help` leaves them out (each keeps its own `--help`), and they may change
 in any release: do not build on them.
 
+- `hook codex` reads Codex SessionStart and SessionEnd events from standard input.
 - `hook`: the plugin's hooks (`hook session-start`, `hook stop`, `hook session-end`);
 - `route`: the mod finding a repository's sessions;
 - `address`: the socket of a live session, which the mod sends a task or a report to

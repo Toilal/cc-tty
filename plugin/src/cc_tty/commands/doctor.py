@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ from cc_tty import (
     __version__,
     attention,
     claude,
+    codex,
     idle,
     layout,
     redact,
@@ -207,6 +209,36 @@ def _claude() -> list[Check]:
     return [Check(OK, "claude", detail), _claude_code(here)]
 
 
+def _codex() -> list[Check]:
+    path = codex.home() / "hooks.json"
+    if not shutil.which("codex") and not path.exists():
+        return []
+    label = "Codex hooks"
+    try:
+        events = json.loads(path.read_text())["hooks"]
+        if all(
+            any(
+                hook.get("type") == "command"
+                and hook.get("command") == "cc-tty hook codex"
+                for group in events[event]
+                for hook in group["hooks"]
+            )
+            for event in ("SessionStart", "SessionEnd")
+        ):
+            return [
+                Check(
+                    OK,
+                    label,
+                    "check trust in Codex and use --no-daemon",
+                )
+            ]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return [
+        Check(WARN, label, "optional tracking missing from user hooks.json, see README")
+    ]
+
+
 def _accounts(live: list[sessions.Session]) -> list[Check]:
     checks = []
     for config_dir in sessions.known_config_dirs():
@@ -308,7 +340,7 @@ def _tabs(live: list[sessions.Session]) -> Check:
     """Whether tab titles lead to sessions: the tab order, the session that has the
     keyboard, the visited mark and the layout `restore` follows all come from it."""
     label = "tabs"
-    drawn = [s for s in live if s.in_supported_terminal]
+    drawn = [s for s in live if s.agent == "claude" and s.in_supported_terminal]
     if not drawn:
         return Check(OK, label, "no session in the terminal to match")
     titles = terminals.backend().layout()
@@ -392,6 +424,7 @@ def checks() -> list[Check]:
         *platform,
         _inside_terminal(),
         *_claude(),
+        *_codex(),
         *_accounts(live),
         *_registry(records),
         _idle_time(options),
