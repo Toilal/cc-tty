@@ -175,6 +175,22 @@ def _before_first_turn(
     )
 
 
+def _hosting_command(
+    tabs: Iterable[runs.RunRecord], record: registry.SessionRecord
+) -> runs.RunRecord | None:
+    """A thread can move between tabs. Prefer its binding on this surface,
+    falling back to a unique legacy match. Never guess which tab was closed."""
+    matches = [
+        tab
+        for tab in tabs
+        if tab.session_id in (None, record.session_id)
+        and runs.hosted_codex(tab, record)
+    ]
+    bound = [tab for tab in matches if tab.session_id]
+    choices = bound or matches
+    return choices[0] if len(choices) == 1 else None
+
+
 def from_registry(
     since: float, closed: bool = False, *, explicit: Iterable[str] = ()
 ) -> list[Candidate]:
@@ -183,7 +199,10 @@ def from_registry(
     live = claude.live_session_ids(_known_config_dirs(records))
     live.update(r.session_id for r in codex.live())
     tabs = runs.all_records()
-    commands = {r.session_id: r for r in tabs if r.kind == "command" and r.session_id}
+    commands: dict[str, list[runs.RunRecord]] = {}
+    for tab in tabs:
+        if tab.kind == "command" and tab.terminal_id:
+            commands.setdefault(tab.terminal_id, []).append(tab)
     launches = {
         r.session_id: r
         for r in sorted(tabs, key=lambda r: r.created_at)
@@ -194,9 +213,7 @@ def from_registry(
     candidates = []
     for record in records:
         launch = launches.get(record.session_id)
-        command = commands.get(record.session_id)
-        if command and not runs.hosted_codex(command, record):
-            command = None
+        command = _hosting_command(commands.get(record.terminal_id or "", ()), record)
         if (
             command
             and not record.end_reason
