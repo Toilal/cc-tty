@@ -289,7 +289,8 @@ def _same_dir(a: str, b: str) -> bool:
 def find_terminal(terminals: Sequence[Terminal], session: Session) -> Terminal | None:
     """The terminal showing `session`: by its name in the title, else the only
     terminal in its directory."""
-    if session.name:
+    # Codex names are CLI aliases. Its TUI chooses the actual tab title.
+    if session.agent != "codex" and session.name:
         named = [t for t in terminals if t.title == layout.title_key(session.name)]
         if len(named) == 1:
             return named[0]
