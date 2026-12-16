@@ -370,6 +370,9 @@ def select(candidates: list[Candidate], queries: list[str]) -> list[Candidate]:
 
 
 def _run_pick(record: runs.RunRecord, closed: bool) -> bool:
+    # A Codex run is launch metadata only. Only its session can be resumed.
+    if record.kind == "codex":
+        return False
     if record.kind == "claude" and not record.session_id and record.prompt is None:
         return False
     if closed:

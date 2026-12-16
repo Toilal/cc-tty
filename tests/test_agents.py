@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -80,7 +81,7 @@ def test_codex_double_receives_native_id(tmp_path, monkeypatch):
     fake.write_text('#!/bin/sh\necho "$@"\n')
     fake.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path))
-    assert agents.launch("codex", "api", True) == [str(fake)]
+    assert agents.launch("codex", "api", True) == [str(fake), "--no-daemon"]
     args = agents.resume("codex", agents.reference("codex", ID))
     assert subprocess.check_output(args, text=True) == f"resume {ID}\n"
 
@@ -107,3 +108,19 @@ def test_writes_preserve_unknown_agent_records(event, agent):
         assert registry.get(ID).agent == "claude"
         if agent:
             assert registry.get(ID).other["extra"] == 7
+
+
+def test_execute_only_codex_binary(tmp_path, monkeypatch):
+    binary = tmp_path / "codex"
+    binary.touch(mode=0o100)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    # Root can read execute-only files. Simulate the kernel denial even there.
+    original = Path.open
+
+    def execute_only(path, *args, **kwargs):
+        if path == binary:
+            raise PermissionError
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", execute_only)
+    assert agents.launch("codex") == [str(binary), "--no-daemon"]

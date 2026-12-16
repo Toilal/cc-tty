@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 from typing import Literal
 
 from cc_tty import claude, state
@@ -38,7 +39,7 @@ def executable(agent: Agent) -> str:
         path = shutil.which("codex")
         if not path:
             raise FileNotFoundError("Install Codex CLI and put codex on PATH")
-        return path
+        return str(Path(path).absolute())
     raise ValueError(f"unknown agent: {agent!r}")
 
 
@@ -52,6 +53,24 @@ def launch(
         if remote_control:
             # The optional value may start with a dash.
             args.append(f"--remote-control={name}" if name else "--remote-control")
+    else:
+        # Ghostty can launch the tab with a different PATH. Resolve the npm
+        # entry point's interpreter here as well as the script itself.
+        try:
+            with Path(args[0]).open("rb") as stream:
+                npm = stream.readline(64).split() == [b"#!/usr/bin/env", b"node"]
+        except PermissionError:
+            # Native executables can be execute-only.
+            npm = False
+        if npm:
+            node = shutil.which("node")
+            if not node:
+                raise FileNotFoundError(
+                    "Install Node.js and put node on PATH for Codex"
+                )
+            args.insert(0, str(Path(node).absolute()))
+        # Shared app-server hooks cannot identify the tab that owns a session.
+        args.append("--no-daemon")
     return args
 
 

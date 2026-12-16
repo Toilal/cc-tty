@@ -1288,3 +1288,153 @@ def test_next_says_when_no_session_waits(
 
     assert fake_backend.calls == []
     assert "No session is waiting for you." in capsys.readouterr().out
+
+
+@pytest.mark.spawns
+def test_codex_launch_in_each_repo_with_literal_prompt(
+    isolated_home: Path,
+    fake_backend: FakeBackend,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from tests.test_runs import _launch
+
+    binary = isolated_home / "with spaces" / "codex"
+    binary.parent.mkdir()
+    binary.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "with open('result', 'w') as f:\n"
+        "    json.dump([os.getcwd(), os.environ['CODEX_HOME'], "
+        "os.environ['CC_TTY_RUN_ID'], sys.argv[1:]], f)\n"
+    )
+    binary.chmod(0o700)
+    monkeypatch.setenv("PATH", str(binary.parent))
+    home = str(isolated_home / "private home")
+    monkeypatch.setenv("CODEX_HOME", home)
+    prompt = "--help 'quote' \"double\" $(touch surprise) `pwd`\nline two"
+    repos = [_make_repo(isolated_home / n) for n in ("web api", "ui")]
+    plan = isolated_home / "plan.json"
+    plan.write_text(json.dumps([{"dir": str(d), "prompt": prompt} for d in repos]))
+    assert main(["open-tabs", str(plan), "--agent", "codex"]) == 0
+    assert [c[0] for c in fake_backend.calls].count("open_tabs") == 2
+    assert "surprise" not in repr(fake_backend.calls) + capsys.readouterr().out
+    monkeypatch.delenv("CODEX_HOME")
+    records = runs.all_records()
+    assert sorted(Path(r.cwd) for r in records) == sorted(repos)
+    for record in records:
+        assert record.kind == "codex"
+        assert "surprise" not in record.command
+        assert _launch(record).wait(timeout=10) == 0
+        assert json.loads((Path(record.cwd) / "result").read_text()) == [
+            record.cwd,
+            home,
+            record.run_id,
+            ["--no-daemon", "--", prompt],
+        ]
+        assert not (Path(record.cwd) / "surprise").exists()
+        assert record.reload().prompt is None
+        runs.mark_closed(record)
+    assert restore.from_runs(0, closed=True) == []
+
+
+def test_codex_missing_aborts_whole_plan(
+    isolated_home: Path,
+    fake_backend: FakeBackend,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("PATH", str(isolated_home))
+    plan = isolated_home / "plan.json"
+    plan.write_text('[{"run":"serve"},{"agent":"codex"}]')
+    for args in [["open-tabs", str(plan)], ["open-tab", "--agent", "codex"]]:
+        assert main(args) == 1
+        assert "Install Codex CLI" in capsys.readouterr().err
+        assert fake_backend.calls == []
+        assert runs.all_records() == []
+
+
+def test_codex_choice_and_claude_default(
+    isolated_home: Path,
+    fake_backend: FakeBackend,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    binary = isolated_home / "codex"
+    binary.touch(mode=0o700)
+    monkeypatch.setenv("PATH", str(isolated_home))
+    plan = isolated_home / "plan.json"
+    plan.write_text('[{"name":"old"},{"name":"new","agent":"codex"},{"run":"serve"}]')
+    assert main(["open-tab", "--agent", "codex", "--dry-run", "--prompt=--secret"]) == 0
+    out = capsys.readouterr().out
+    assert "--no-daemon" in out
+    assert "secret" not in out
+    assert runs.all_records() == []
+    assert not fake_backend.calls
+    assert main(["open-tabs", str(plan)]) == 0
+    assert {r.name: r.command for r in runs.all_records()} == {
+        "old": "claude --name old",
+        "new": f"{binary} --no-daemon",
+        "serve": "serve",
+    }
+    assert main(["open-tab", "--agent", "codex", "--name", "extra"]) == 0
+    assert any(r.name == "extra" and r.kind == "codex" for r in runs.all_records())
+
+
+def test_codex_rejects_conflicting_options(
+    isolated_home: Path,
+    fake_backend: FakeBackend,
+) -> None:
+    plan = isolated_home / "plan.json"
+    for tab in (
+        {"agent": "codex", "run": "serve"},
+        {"agent": "other"},
+        {"agent": "codex", "account": "work"},
+    ):
+        plan.write_text(json.dumps([{}, tab]))
+        assert main(["open-tabs", str(plan)]) == 1
+    for option in ("--run", "--handed-over-by"):
+        assert main(["open-tab", "--agent", "codex", option, "value"]) == 1
+    assert not fake_backend.calls
+    assert not runs.all_records()
+
+
+@pytest.mark.spawns
+def test_codex_npm_runtime_survives_terminal_path_change(
+    isolated_home: Path,
+    fake_backend: FakeBackend,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.test_runs import _launch
+
+    node = isolated_home / "node"
+    node.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > result\n')
+    node.chmod(0o700)
+    codex = isolated_home / "codex"
+    codex.write_text("#!/usr/bin/env node\n")
+    codex.chmod(0o700)
+    monkeypatch.setenv("PATH", str(isolated_home))
+    assert main(["open-tab", str(isolated_home), "--agent", "codex"]) == 0
+    (record,) = runs.all_records()
+    monkeypatch.setenv("PATH", "/missing")
+    assert _launch(record).wait(timeout=10) == 0
+    assert (isolated_home / "result").read_text().splitlines() == [
+        str(codex),
+        "--no-daemon",
+    ]
+
+
+def test_codex_npm_requires_node_before_opening(
+    isolated_home: Path,
+    fake_backend: FakeBackend,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    codex = isolated_home / "codex"
+    codex.write_text("#!/usr/bin/env node\n")
+    codex.chmod(0o700)
+    monkeypatch.setenv("PATH", str(isolated_home))
+    assert main(["open-tab", "--agent", "codex"]) == 1
+    assert "node" in capsys.readouterr().err
+    assert not fake_backend.calls
+    assert not runs.all_records()
