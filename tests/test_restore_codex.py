@@ -929,3 +929,26 @@ def test_command_retry_preserves_resumed_thread(thread):
     newer.save()
     registry.keep_close(thread, closed)
     assert registry.get(KEY) == newer
+
+
+@pytest.mark.parametrize("closed_count", [0, 1, 2])
+@pytest.mark.parametrize("complete", [True, False])
+def test_tied_bindings(thread, closed_count, complete):
+    from cc_tty import restore
+
+    for index in range(2):
+        tab = _command(thread)
+        tab.session_id = KEY
+        if not complete:
+            tab.terminal_pid = None
+        tab.save()
+        if index < closed_count:
+            runs.mark_closed(tab)
+    weaker = _command(thread)
+    weaker.terminal_start = None
+    weaker.save()
+    runs.mark_closed(weaker)
+    assert restore.from_registry(0, closed=not closed_count) == []
+    (candidate,) = restore.from_registry(0, closed=bool(closed_count))
+    assert candidate.session_id == KEY
+    assert candidate.run_id is None
