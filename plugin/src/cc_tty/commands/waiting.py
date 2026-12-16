@@ -34,6 +34,8 @@ def _status() -> None:
         print("No session is waiting for you.")
     for entry in queued:
         what = "waits for your answer" if entry.state == attention.WAITING else "done"
+        if entry.session.agent == "codex" and entry.state == attention.WAITING:
+            what = "approval requested"
         print(
             f"  {entry.name}: {what} since {datetime.fromtimestamp(entry.since):%H:%M}"
         )

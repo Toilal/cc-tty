@@ -35,19 +35,21 @@ a shell to visit the oldest unvisited approval or question, then finished
 turns, across both agents.
 
 - `UserPromptSubmit` marks a turn working. `PermissionRequest` marks a
-  pending approval. This hook observes the request without deciding it.
+  possible approval. Another hook can decide before Codex shows a dialog,
+  so this indication is for manual visits only. cc-tty never decides.
 - `PostToolUse` indicates progress and clears the approval. Codex does
   not identify a tool call on the request, so parallel tools can clear
   that indication early. When no progress event follows a response,
   it can remain until a new turn, completion, interruption or exit.
 - `Stop` marks completion. `Interrupt` clears activity. Text and other
   events never count as requests. Events need a turn ID and a live,
-  registered interactive process.
+  registered interactive process. When another hook continues a turn
+  after `Stop`, the next observed activity replaces the completion.
 
 Automatic switching defaults to off for Codex. After its first turn starts,
-`cc-tty waiting start --session codex_UUID --auto-switch questions` allows
-approval switches for that session (use the full ID from `ps --json`).
-Use `all` for completions too, or `off` to disable. The watcher still
+`cc-tty waiting start --session codex_UUID --auto-switch all` allows
+switches to completed turns (use the full ID from `ps --json`).
+Use `off` to disable. The watcher still
 needs an identifiable focused session that allows switches. Codex can set
 a title unrelated to its session name, so switching away from it and
 detecting visits by title can be unreliable. Codex has no in-prompt band.

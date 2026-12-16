@@ -251,6 +251,7 @@ class Watcher:
             if s.state == attention.WAITING
             and sid in by_id
             and by_id[sid].in_supported_terminal
+            and by_id[sid].agent != "codex"
             and sid not in (answering.target, answering.origin)
         ]
         if others:
@@ -477,6 +478,16 @@ def _quiet(seen: Seen, since: float) -> bool:
     return seen.now - last >= ANSWER_QUIET_SECONDS
 
 
+def _automatic(entry: roster.Entry, seen: Seen) -> bool:
+    # PermissionRequest runs before other hooks have decided. Codex may
+    # never show a dialog, so only a manual visit can follow that hint.
+    if entry.session.agent == "codex" and entry.state == attention.WAITING:
+        return False
+    return attention.applies(
+        entry.state, seen.states[entry.session.session_id].auto_switch
+    )
+
+
 def decide(
     seen: Seen,
     pending: files.Pending | None,
@@ -508,11 +519,7 @@ def decide(
         or seen.idle_for < here.delay
     ):
         return Decision()
-    switchable = [
-        e
-        for e in seen.waiting
-        if attention.applies(e.state, seen.states[e.session.session_id].auto_switch)
-    ]
+    switchable = [e for e in seen.waiting if _automatic(e, seen)]
     now = seen.now
     if switchable:
         target = switchable[0]
@@ -546,10 +553,7 @@ def _follow(seen: Seen, pending: files.Pending) -> Decision:
         return Decision(call_off="target gone")
     still_waits = pending.kind in (files.HOME, files.RETURN) or any(
         e.session.session_id == pending.to_session
-        and (
-            e.session.agent != "codex"
-            or attention.applies(e.state, seen.states[e.session.session_id].auto_switch)
-        )
+        and (e.session.agent != "codex" or _automatic(e, seen))
         for e in seen.waiting
     )
     if not still_waits:
