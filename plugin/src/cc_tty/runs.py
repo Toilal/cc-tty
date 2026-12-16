@@ -268,127 +268,14 @@ def update(run_id: str, change: Callable[[RunRecord], bool]) -> RunRecord | None
     return after[0]
 
 
-def codex_command(tab: RunRecord) -> bool:
-    """Before command hooks saved thread IDs, only a direct Codex launch
-    can be recognized reliably after its thread moves to another surface.
-    Never replay a local TUI's prompt, even if its rollout is lost."""
-    if tab.kind != "command":
-        return False
-    if tab.session_id and tab.session_id.startswith(agents.CODEX_PREFIX):
-        return True
-    try:
-        return any(
-            _codex_invocation(shlex.split(part)) for part in _shell_parts(tab.command)
-        )
-    except ValueError:
-        return False
-
-
-# Preserve quote information until command boundaries are known. With posix
-# shlex tokenization the arguments ';' and ; would already be identical.
-_SHELL_TOKEN = re.compile(
-    r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])\#[^\n]*"""
-    r"""|(?<!<)<<(?P<tabs>-?)(?!<)[ \t]*(?P<delimiter>"""
-    r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|()\\'"<>])+)"""
-    r"""|[;&|()\n]""",
-    re.DOTALL,
-)
-
-
-def _shell_parts(command: str) -> list[str]:
-    parts = []
-    pending = []
-    start = pos = 0
-    while match := _SHELL_TOKEN.search(command, pos):
-        pos = match.end()
-        if match["delimiter"]:
-            pending.append((shlex.split(match["delimiter"])[0], match["tabs"]))
-        elif match[0][0] in ";&|()\n#":
-            parts.append(command[start : match.start()].replace("\\\n", ""))
-            if match[0] == "\n" and pending:
-                # Read bodies in redirection order. Quotes and separators
-                # inside them are input data, not shell syntax.
-                for delimiter, strip_tabs in pending:
-                    while pos < len(command):
-                        end = command.find("\n", pos)
-                        end = len(command) if end < 0 else end
-                        line = command[pos:end]
-                        pos = end + 1
-                        if (line.lstrip("\t") if strip_tabs else line) == delimiter:
-                            break
-                pending.clear()
-            start = pos
-    parts.append(command[start:].replace("\\\n", ""))
-    return parts
-
-
-def _codex_invocation(words: list[str]) -> bool:
-    env = False
-    i = 0
-    while i < len(words):
-        word = words[i]
-        if re.match(r"^\w+=", word) or (env and (word == "-" or "=" in word)):
-            i += 1
-            continue
-        wrapper = Path(word).name
-        if wrapper in ("env", "exec"):
-            i += 1
-            takes_value = {"-a", "--argv0"}
-            env = wrapper == "env"
-            if env:
-                takes_value.update(
-                    {"-u", "--unset", "-C", "--chdir", "-P", "-S", "--split-string"}
-                )
-            while i < len(words) and words[i].startswith("-"):
-                flag = words[i]
-                i += 1
-                if flag == "--":
-                    break
-                if env:
-                    flag = re.sub(r"^-[iv]+(?=[uCSa])", "-", flag)
-                    option, sep, attached = flag.partition("=")
-                    if option.startswith("--") and len(option) > 3:
-                        for long in ("--unset", "--split-string", "--chdir", "--argv0"):
-                            if long.startswith(option):
-                                flag = long + sep + attached
-                                break
-                if env and (
-                    flag.startswith(("-S", "--split-string="))
-                    or flag == "--split-string"
-                ):
-                    if flag in ("-S", "--split-string"):
-                        if i >= len(words):
-                            return False
-                        value = words[i]
-                        i += 1
-                    else:
-                        value = (
-                            flag[2:]
-                            if flag.startswith("-S")
-                            else flag.partition("=")[2]
-                        )
-                    # env inserts the new words at this point, including
-                    # options, and resumes parsing in the same invocation.
-                    value = value.partition(r"\c")[0].replace(r"\_", " ")
-                    words[i:i] = shlex.split(value, comments=True)
-                    continue
-                if flag in takes_value:
-                    i += 1
-            continue
-        if Path(word).name != "codex":
-            return False
-        args = words[i + 1 :]
-        options = args[: args.index("--")] if "--" in args else args
-        return not set(options).intersection(
-            {"--version", "-V", "--help", "-h"}
-        ) and procs._interactive_codex(args)
-    return False
-
-
-def legacy_layout_key(tab: RunRecord, thread: registry.SessionRecord) -> bool:
-    """For older launchers, restrict layout aliases to a matching tab lifetime."""
+def hosted_codex(tab: RunRecord, thread: registry.SessionRecord) -> bool:
+    """Older hooks did not link the run to the thread. Require the same
+    Ghostty process, surface and overlapping lifetimes. A lost_at estimate
+    may predate the first prompt, so only an observed exit rules out a match."""
     return bool(
-        tab.terminal_id
+        tab.kind == "command"
+        and thread.agent == "codex"
+        and tab.terminal_id
         and tab.terminal_id == thread.terminal_id
         and tab.terminal_pid
         and tab.terminal_pid == thread.terminal_pid

@@ -156,15 +156,15 @@ def record(payload: dict[str, Any]) -> None:
             session.started_at = current.started_at
             session.transcript_path = session.transcript_path or current.transcript_path
         # A manual resume may replace the only evidence for an old layout
-        # key. Only migrate a matching direct launch, never an arbitrary command.
+        # key. Preserve the association before replacing its terminal metadata.
         previous = registry.get(key)
-        if previous and previous.terminal_id != surface:
+        if previous and (
+            previous.terminal_id,
+            previous.terminal_pid,
+            previous.terminal_start,
+        ) != (session.terminal_id, session.terminal_pid, session.terminal_start):
             for tab in runs.all_records():
-                if (
-                    not tab.session_id
-                    and runs.legacy_layout_key(tab, previous)
-                    and runs.codex_command(tab)
-                ):
+                if not tab.session_id and runs.hosted_codex(tab, previous):
                     runs.bind_command(tab, key)
         if not session.save():
             return None
@@ -177,7 +177,9 @@ def record(payload: dict[str, Any]) -> None:
             if (
                 run
                 and run.kind in ("codex", "command")
-                and run.running
+                # A launcher may already have recorded its signal while
+                # the child still runs the first hook. Verify ancestry.
+                and run.tab_open
                 and run.terminal_id == surface
                 and run.pid in procs.tab_processes(pid)
             ):

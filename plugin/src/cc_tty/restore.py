@@ -182,9 +182,11 @@ def from_registry(
     records = registry.all_records()
     live = claude.live_session_ids(_known_config_dirs(records))
     live.update(r.session_id for r in codex.live())
+    tabs = runs.all_records()
+    commands = {r.session_id: r for r in tabs if r.kind == "command" and r.session_id}
     launches = {
         r.session_id: r
-        for r in sorted(runs.all_records(), key=lambda r: r.created_at)
+        for r in sorted(tabs, key=lambda r: r.created_at)
         if r.kind == "codex" and r.session_id and r.pid and r.end_reason != runs.FAILED
     }
 
@@ -192,6 +194,17 @@ def from_registry(
     candidates = []
     for record in records:
         launch = launches.get(record.session_id)
+        command = commands.get(record.session_id)
+        if command and not runs.hosted_codex(command, record):
+            command = None
+        if (
+            command
+            and not record.end_reason
+            and command.end_reason in registry.CLOSED_END_REASONS
+        ):
+            record = replace(
+                record, ended_at=command.ended_at, end_reason=command.end_reason
+            )
         record = _before_first_turn(record, launch)
         if (
             record.running
@@ -226,6 +239,7 @@ def from_registry(
         candidates.append(
             Candidate(
                 agent=record.agent,
+                run_id=command.run_id if command else None,
                 session_id=record.session_id,
                 cwd=record.cwd,
                 config_dir=record.config_dir,
@@ -451,6 +465,8 @@ class NoMatch(LookupError):
 
 def _ids(candidate: Candidate) -> list[str]:
     found = [candidate.session_id, candidate.resumes, candidate.run_id]
+    if candidate.run_id:
+        found.append(f"run:{candidate.run_id}")
     return [i for i in found if i]
 
 
@@ -526,19 +542,19 @@ def from_runs(since: float, closed: bool = False) -> list[Candidate]:
     live = claude.live_session_ids(_known_config_dirs(sessions_recorded.values()))
     candidates = []
     for record in records:
-        if runs.codex_command(record):
-            if (
-                not record.session_id
-                and record.interrupted_at() >= since
-                and not any(
-                    r.agent == "codex" and runs.legacy_layout_key(record, r)
-                    for r in sessions_recorded.values()
-                )
-            ):
-                print(
-                    f"skipped {record.key}: missing Codex session ID", file=sys.stderr
-                )
-            continue
+        if record.kind == "command":
+            if record.session_id and record.session_id.startswith(agents.CODEX_PREFIX):
+                if (
+                    record.session_id not in sessions_recorded
+                    and record.interrupted_at() >= since
+                ):
+                    print(
+                        f"skipped {record.key}: missing Codex thread record",
+                        file=sys.stderr,
+                    )
+                continue
+            if any(runs.hosted_codex(record, r) for r in sessions_recorded.values()):
+                continue
         interrupted_at = record.interrupted_at()
         gone_at = record.gone_at
         if record.kind == "claude" and record.session_id:

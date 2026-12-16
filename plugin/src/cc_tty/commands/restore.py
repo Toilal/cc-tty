@@ -66,6 +66,8 @@ def _give_up(records: list[runs.RunRecord]) -> None:
 
 
 def _print_line(candidate: restore.Candidate) -> str:
+    if candidate.agent == "codex":
+        return restore.resume_command(candidate)
     record = runs.get(candidate.run_id) if candidate.run_id else None
     if record is not None and (record.kind == "command" or record.prompt is not None):
         return f"cd {shlex.quote(record.cwd)} && {record.command_line}"
@@ -141,15 +143,13 @@ def _restore(args: argparse.Namespace) -> int:
     if threads:
         saved = [registry.get(key) for key in threads]
         for tab in runs.all_records():
-            if not runs.codex_command(tab):
+            if tab.kind != "command":
                 continue
             if tab.session_id:
                 if tab.session_id in threads:
                     aliases[tab.key] = tab.session_id
                 continue
-            matches = [
-                r.session_id for r in saved if r and runs.legacy_layout_key(tab, r)
-            ]
+            matches = [r.session_id for r in saved if r and runs.hosted_codex(tab, r)]
             if len(matches) == 1:
                 aliases[tab.key] = matches[0]
     windows = layout.arrange(candidates, lambda c: c.session_id, aliases=aliases)
