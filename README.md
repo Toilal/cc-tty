@@ -150,7 +150,7 @@ one remains selectable.
 
 cc-tty stores the thread ID, working directory, Codex home, transcript path,
 process and terminal identifiers, turn ID and activity in its local state.
-The [activity hooks](docs/band.md#codex-activity) only observe events and
+The [activity hooks](https://github.com/Toilal/cc-tty/blob/main/docs/band.md#codex-activity) only observe events and
 never give an approval decision.
 It discards the rest of the event. To turn tracking off, close the sessions
 and remove only the cc-tty entries. Existing records stay on disk.
