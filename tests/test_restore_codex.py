@@ -215,3 +215,23 @@ def test_lost_launcher_remembers_terminal(thread, owner, capsys, monkeypatch):
     assert (UUID in capsys.readouterr().out) == (owner == "gone")
     main(["restore", KEY, "--dry-run"])
     assert UUID in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("reason", [runs.EXITED, runs.INTERRUPTED])
+def test_failed_reopen_preserves_last_launch(thread, reason, capsys):
+    run = runs.create("codex", thread.cwd, "codex", name="first", session_id=KEY)
+    run.restored_at = time.time()
+    run.pid = DEAD
+    run.terminal_pid = DEAD
+    run.terminal_start = "abc"
+    run.save()
+    runs.end(run.run_id, reason)
+    failed = runs.create("codex", thread.cwd, "codex", name="failed", session_id=KEY)
+    failed.created_at = run.created_at + 1
+    failed.reopen()
+    failed.save()
+    runs.forget_reopening(failed.run_id)
+    main(["list", "--all"])
+    assert ("first" in capsys.readouterr().out) == (reason == runs.INTERRUPTED)
+    main(["list", "--closed"])
+    assert ("first" in capsys.readouterr().out) == (reason == runs.EXITED)
