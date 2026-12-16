@@ -34,6 +34,7 @@ class Candidate:
     # The conversation the tab resumes, when Claude moved its own to a background job.
     resume_id: str | None = None
     agent: runs.Kind = "claude"
+    manual_only: bool = False
 
     @property
     def account(self) -> str | None:
@@ -534,7 +535,9 @@ def _session_written_at(record: runs.RunRecord) -> float | None:
     return _modified(transcript) if transcript else None
 
 
-def from_runs(since: float, closed: bool = False) -> list[Candidate]:
+def from_runs(
+    since: float, closed: bool = False, *, explicit: Iterable[str] = ()
+) -> list[Candidate]:
     """Tabs cc-tty opened that a signal ended, or that were closed with `closed`:
     Claude sessions and commands. A Claude tab whose session went on elsewhere
     since is left to that session's own record: one that runs, or that started
@@ -559,6 +562,7 @@ def from_runs(since: float, closed: bool = False) -> list[Candidate]:
     live = claude.live_session_ids(_known_config_dirs(sessions_recorded.values()))
     candidates = []
     for record in records:
+        manual_only = False
         if record.kind == "command":
             if record.session_id and record.session_id.startswith(agents.CODEX_PREFIX):
                 if (
@@ -571,6 +575,19 @@ def from_runs(since: float, closed: bool = False) -> list[Candidate]:
                     )
                 continue
             if any(runs.hosted_codex(record, r) for r in sessions_recorded.values()):
+                continue
+            # Incomplete process identity cannot tell whether the command
+            # launched this thread. Never infer ownership from shell text.
+            manual_only = record.ambiguous_exit or any(
+                runs.codex_overlap(record, r) for r in sessions_recorded.values()
+            )
+            if manual_only and record.key not in explicit:
+                if record.interrupted_at() >= since:
+                    print(
+                        f"skipped {record.key}: possible Codex launch. "
+                        f"Inspect with cc-tty restore --dry-run {record.key}",
+                        file=sys.stderr,
+                    )
                 continue
         interrupted_at = record.interrupted_at()
         gone_at = record.gone_at
@@ -594,6 +611,7 @@ def from_runs(since: float, closed: bool = False) -> list[Candidate]:
             Candidate(
                 session_id=record.key,
                 agent=record.kind,
+                manual_only=manual_only,
                 cwd=record.cwd,
                 config_dir=record.config_dir,
                 interrupted_at=interrupted_at,

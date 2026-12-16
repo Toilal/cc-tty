@@ -162,10 +162,18 @@ def record(payload: dict[str, Any]) -> None:
             previous.terminal_id,
             previous.terminal_pid,
             previous.terminal_start,
-        ) != (session.terminal_id, session.terminal_pid, session.terminal_start):
+            previous.started_at,
+        ) != (
+            session.terminal_id,
+            session.terminal_pid,
+            session.terminal_start,
+            session.started_at,
+        ):
             for tab in runs.all_records():
-                if not tab.session_id and runs.hosted_codex(tab, previous):
-                    runs.bind_command(tab, key)
+                if not tab.session_id and runs.codex_overlap(tab, previous):
+                    runs.bind_command(
+                        tab, key if runs.hosted_codex(tab, previous) else None
+                    )
         if not session.save():
             return None
         if not current or current.session_id != key:

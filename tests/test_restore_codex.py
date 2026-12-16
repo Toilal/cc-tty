@@ -203,7 +203,10 @@ def test_manual_resume_binds_old_command(thread, monkeypatch, capsys, reason):
     )
     assert registry.get(KEY).terminal_id == "0xdead"
     main(["restore", "--all", "--dry-run"])
-    assert ("-- old" in capsys.readouterr().out) == (reason == "missing")
+    assert "-- old" not in capsys.readouterr().out
+    if reason == "missing":
+        main(["restore", run.key, "--dry-run"])
+        assert "-- old" in capsys.readouterr().out
     assert runs.get(run.run_id).session_id == (None if reason == "missing" else KEY)
 
 
@@ -223,8 +226,12 @@ def test_unrelated_command_can_reuse_surface(thread, reason, capsys):
     run.save()
     main(["restore", "--all", "--dry-run"])
     out = capsys.readouterr().out
-    assert "tail example.log" in out
     assert UUID in out
+    if reason == "missing":
+        assert "tail example.log" not in out
+        main(["restore", run.key, "--dry-run"])
+        out = capsys.readouterr().out
+    assert "tail example.log" in out
     assert runs.get(run.run_id).session_id is None
 
 
@@ -636,3 +643,141 @@ def test_unrelated_close_never_closes_thread(thread, capsys, reason):
     runs.mark_closed(run)
     main(["restore", "--all", "--dry-run"])
     assert UUID in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("missing", ["pid", "start", "both"])
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "codex --no-daemon old-prompt",
+        "env -u EXAMPLE codex --no-daemon old-prompt",
+        "echo $((1 << 2))\ncodex --no-daemon old-prompt",
+        "env -S 'A=x#y codex --no-daemon old-prompt'",
+        "echo ready\\;#tag; codex --no-daemon old-prompt",
+        'cat <<"\\$"\nhello\n$\ncodex --no-daemon old-prompt',
+    ],
+)
+def test_partial_launcher_identity(thread, capsys, missing, cmd):
+    tab = _command(thread)
+    tab.command = cmd
+    if missing != "start":
+        tab.terminal_pid = None
+    if missing != "pid":
+        tab.terminal_start = None
+    tab.save()
+    main(["restore", "--all", "--dry-run"])
+    result = capsys.readouterr()
+    assert UUID in result.out
+    assert "old-prompt" not in result.out + result.err
+    assert tab.key in result.err
+    assert runs.get(tab.run_id).session_id is None
+
+
+@pytest.mark.parametrize(
+    "case", ["surface", "pid", "start", "before", "after", "absent", "shell"]
+)
+def test_partial_launcher_identity_separation(thread, capsys, case):
+    tab = _command(thread)
+    tab.terminal_pid = None
+    if case == "surface":
+        tab.terminal_id = "0xdead"
+    elif case == "pid":
+        tab.terminal_pid = DEAD + 1
+        tab.terminal_start = None
+    elif case == "start":
+        tab.terminal_start = "another"
+    elif case == "before":
+        tab.ended_at = thread.started_at - 1
+        tab.end_reason = runs.INTERRUPTED
+    elif case == "after":
+        tab.created_at = thread.started_at + 1
+    elif case == "absent":
+        (registry.sessions_dir() / f"{KEY}.json").unlink()
+    else:
+        tab.command = "tail example.log"
+    tab.save()
+    main(["restore", "--all", "--dry-run"])
+    out = capsys.readouterr().out
+    if case == "shell":
+        assert tab.command not in out
+        main(["restore", tab.key, "--dry-run"])
+        out = capsys.readouterr().out
+    assert tab.command in out
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "echo $((1 << 2))\nco'dex' --no-daemon old-prompt",
+        "env -S 'A=x#y codex --no-\"daemon\" old-prompt'",
+        "echo ready\\;#tag; code\\\nx --no-daemon old-prompt",
+        'cat <<"\\$"\nhello\n$\nco"dex" --no-daemon old-prompt',
+        "cat <<EOF\ncodex --no-daemon\nEOF\ntail example.log",
+        "echo codex --no-daemon && tail -f example.log",
+        "env -u codex echo --no-daemon",
+    ],
+)
+@pytest.mark.parametrize("missing", ["tab", "thread", "both"])
+def test_uncertain_command_needs_exact_key(thread, cmd, missing, capsys):
+    tab = _command(thread)
+    tab.command = cmd
+    if missing != "thread":
+        tab.terminal_pid = None
+    if missing != "tab":
+        thread.terminal_start = None
+        thread.save()
+    tab.save()
+    main(["restore", "--all", "--dry-run"])
+    result = capsys.readouterr()
+    assert cmd not in result.out
+    assert tab.key in result.err
+    main(["restore", tab.key[:-1], "--dry-run"])
+    assert cmd not in capsys.readouterr().out
+    main(["restore", tab.key, "--dry-run"])
+    assert cmd in capsys.readouterr().out
+    runs.mark_closed(tab)
+    main(["restore", "--closed", tab.key, "--dry-run"])
+    result = capsys.readouterr()
+    assert cmd in result.out
+    assert UUID not in result.out
+    assert runs.get(tab.run_id).session_id is None
+
+
+@pytest.mark.parametrize("reason", ["expired", "failed", "same-surface"])
+def test_uncertain_command_stays_manual(thread, reason, capsys, monkeypatch):
+    tab = _command(thread)
+    tab.terminal_pid = None
+    tab.end_reason = runs.INTERRUPTED
+    tab.ended_at = time.time()
+    tab.save()
+    if reason in ("failed", "same-surface"):
+        monkeypatch.setenv(
+            "GHOSTTY_SURFACE_ID",
+            thread.terminal_id if reason == "same-surface" else "0xdead",
+        )
+        monkeypatch.setenv("TERM_PROGRAM", "ghostty")
+        monkeypatch.setattr(
+            procs, "codex_tui", lambda: (os.getpid(), procs.proc_start(os.getpid()))
+        )
+        monkeypatch.setattr(procs, "terminal_of", lambda pid: (DEAD, "123"))
+        codex.record(
+            {
+                "hook_event_name": "SessionStart",
+                "session_id": UUID,
+                "cwd": thread.cwd,
+                "source": "resume",
+            }
+        )
+    if reason != "same-surface":
+        terminal = SimpleNamespace(available=lambda: True, open_tabs=lambda *args: None)
+        monkeypatch.setattr("cc_tty.terminals.backend", lambda: terminal)
+        assert main(["restore", tab.key, "--target", "new-window"]) == 0
+        if reason == "failed":
+            runs.forget_reopening(tab.run_id)
+        else:
+            monkeypatch.setattr(runs, "RESTORE_START_SECONDS", 0)
+    capsys.readouterr()
+    main(["restore", "--all", "--dry-run"])
+    assert tab.command not in capsys.readouterr().out
+    main(["restore", tab.key, "--dry-run"])
+    assert tab.command in capsys.readouterr().out
