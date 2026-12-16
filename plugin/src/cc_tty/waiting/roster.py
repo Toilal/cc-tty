@@ -25,7 +25,8 @@ class Entry:
 
     @property
     def name(self) -> str:
-        return self.session.name or self.session.session_id[:8]
+        name = self.session.name or self.session.session_id[:8]
+        return f"[Codex] {name}" if self.session.agent == "codex" else name
 
     @property
     def started(self) -> float:
@@ -211,8 +212,9 @@ def queue(
             session.session_id == leaving_out
             or not session.in_supported_terminal
             or state is None
+            or state.other.get("codex_pid", session.pid) != session.pid
             or state.served
-            or state.state == attention.WORKING
+            or state.state not in (attention.WAITING, attention.DONE)
         ):
             continue
         found.append(Entry(session, state.state, state.at))

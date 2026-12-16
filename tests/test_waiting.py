@@ -2277,3 +2277,47 @@ def test_a_lone_input_stays_one_where_the_idle_time_is_read_once_a_tick(
     pending = files.read_pending()
     assert pending is not None
     assert pending.announced_at == T0 + 3
+
+
+@pytest.mark.parametrize("setting", ["questions", "all", "off"])
+def test_codex_approval_is_manual_only(
+    desktop: Desktop, live: list[sessions.Session], setting: str
+) -> None:
+    live[1].agent = "codex"
+    _record("api", attention.WORKING, at=0)
+    _record("web", attention.WAITING, at=1, auto_switch=setting)
+    watching = _watcher(desktop)
+    _run(watching, desktop, [(0, 8), (6, 14)])
+    assert files.read_pending() is None
+    assert desktop.focused_sessions == []
+    assert roster.queue(live, attention.all_recorded())[0].session == live[1]
+
+
+def test_codex_approval_during_completion_countdown(
+    desktop: Desktop, live: list[sessions.Session]
+) -> None:
+    live[1].agent = "codex"
+    _record("api", attention.WORKING, at=0)
+    _record("web", attention.DONE, at=1)
+    watching = _watcher(desktop)
+    _run(watching, desktop, [(0, 8)])
+    assert files.read_pending() is not None
+    _record("web", attention.WAITING, at=2)
+    _run(watching, desktop, [(6, 14)])
+    assert files.read_pending() is None
+    assert desktop.focused_sessions == []
+
+
+def test_codex_approval_after_a_claude_answer(
+    desktop: Desktop, live: list[sessions.Session]
+) -> None:
+    live[2].agent = "codex"
+    _record("web", attention.WAITING, at=0)
+    _record("docs", attention.WAITING, at=1)
+    watching = _watcher(desktop)
+    desktop.idle = AT_REST
+    moves.go(desktop, "id-web", "id-api", answer=True)
+    watching.tick(T0)
+    _record("web", attention.WORKING, at=2)
+    watching.tick(T0 + 1)
+    assert desktop.focused_sessions == ["web", "api"]

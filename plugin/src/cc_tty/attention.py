@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cc_tty import procs, registry, state
+from cc_tty import agents, procs, registry, state
 
 WORKING = "working"
 WAITING = "waiting"
@@ -49,7 +49,17 @@ def _dir() -> Path:
     return registry.state_dir() / "attention"
 
 
-def _path(session_id: str) -> Path:
+def _path(session_id: str, pid: int | None = None) -> Path:
+    if session_id.startswith(agents.CODEX_PREFIX):
+        # The same thread can be attached in several tabs. Each tab
+        # keeps its own turn, visit and switch preferences.
+        if pid is None:
+            from cc_tty import codex
+
+            pid = next(
+                (r.claude_pid for r in codex.live() if r.session_id == session_id), None
+            )
+        return state.record_path(_dir() / "codex", f"{pid}_{session_id}")
     return state.record_path(_dir(), session_id)
 
 
@@ -61,6 +71,12 @@ def _parse(path: Path, data: Any) -> Attention | None:
     if data is None:
         return None
     try:
+        # A thread can outlive its newest TUI and revert to an older
+        # owner. Never carry the dead process's request to the survivor.
+        if "codex_pid" in data and not procs.is_alive(
+            int(data["codex_pid"]), data["codex_start"]
+        ):
+            return None
         return Attention(
             state=str(data["state"]),
             at=float(data["at"]),
@@ -85,6 +101,43 @@ def record(
     return attention
 
 
+def codex_event(
+    key: str, pid: int, start: str, turn: str, value: str, *, new_turn: bool
+) -> bool:
+    """Observe the registered turn. Preserve per-session switch preferences
+    and the queue order of unvisited approvals."""
+    path = _path(key, pid)
+    changed = False
+
+    def change(data: Any) -> Any:
+        nonlocal changed
+        previous = _parse(path, data)
+        item = Attention(value)
+        if previous:
+            # Another Stop hook can continue this turn after completion.
+            same = previous.other.get("turn_id") == turn
+            # PermissionRequest has no tool call ID. After a visit even
+            # identical commands may require a new approval in this turn.
+            repeated = previous.state == value and not (
+                value == WAITING and previous.served
+            )
+            if same and (repeated or previous.state == "" or new_turn):
+                return None
+            if not same and not new_turn and previous.other.get("turn_id"):
+                return None
+            item.auto_switch = previous.auto_switch
+            item.delay = previous.delay
+            item.other = previous.other
+        item.other.update(codex_pid=pid, codex_start=start, turn_id=turn)
+        # Interruption clears the dot without queuing a completed turn.
+        item.served = not value
+        changed = True
+        return state.as_data(item)
+
+    state.update(path, change)
+    return changed
+
+
 def mark_served(
     session_id: str, seen: Attention | None = None, served: bool = True
 ) -> None:
@@ -92,7 +145,8 @@ def mark_served(
     is still that one, so that a state recorded since is left for the user."""
     if not state.is_id(session_id):
         return
-    path = _path(session_id)
+    # The thread may have moved while its tab was being focused.
+    path = _path(session_id, seen.other.get("codex_pid") if seen else None)
 
     def serve(data: Any) -> Any:
         found = _parse(path, data)
@@ -133,9 +187,9 @@ def set_options(
         state.update(path, change)
 
 
-def forget(session_id: str) -> None:
+def forget(session_id: str, pid: int | None = None) -> None:
     if state.is_id(session_id):
-        _path(session_id).unlink(missing_ok=True)
+        _path(session_id, pid).unlink(missing_ok=True)
 
 
 def recorded(session_id: str) -> Attention | None:
@@ -150,8 +204,18 @@ def recorded(session_id: str) -> Attention | None:
 def all_recorded() -> dict[str, Attention]:
     found = {}
     for path in _dir().glob("*.json"):
-        if attention := recorded(path.stem):
-            found[path.stem] = attention
+        if not path.stem.startswith(agents.CODEX_PREFIX) and (
+            item := recorded(path.stem)
+        ):
+            found[path.stem] = item
+    if (_dir() / "codex").is_dir():
+        from cc_tty import codex
+
+        with procs.snapshot():
+            for record in codex.live():
+                path = _path(record.session_id, record.claude_pid)
+                if item := _parse(path, state.read_json(path)):
+                    found[record.session_id] = item
     return found
 
 
@@ -215,7 +279,7 @@ def signal(
 
 def prune(max_age_seconds: float) -> None:
     cutoff = time.time() - max_age_seconds
-    for path in _dir().glob("*.json"):
+    for path in _dir().rglob("*.json"):
         try:
             if path.stat().st_mtime < cutoff:
                 path.unlink()

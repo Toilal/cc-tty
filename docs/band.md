@@ -1,6 +1,6 @@
 # The band of your sessions
 
-Once a second Claude session is open in the terminal, every session shows the band, the
+Once a second session is open in the terminal, each Claude session shows the band, the
 list of your sessions: at the right end of the line under the prompt, where Claude
 Code shows its modes, the sessions before and after this one; on the row below, the
 sessions at work, the questions waiting and a dot per session. Walking the band is
@@ -25,6 +25,34 @@ going from session to session with its keys.
   included, a session asking a question counting as at work. A single one shows only
   when it is another session: `1 session working (Ctrl ↓)`.
 - **The countdown of an automatic switch** (`auto_switch`), by the session it goes to.
+
+## Codex activity
+
+With the [optional Codex hooks](../README.md#optional-codex-cli-tracking),
+Codex appears as `[Codex] name` in the Claude band and `cc-tty waiting`.
+The name for `focus` stays as shown by `cc-tty ps`. Use `cc-tty next` from
+a shell to visit the oldest unvisited approval or question, then finished
+turns, across both agents.
+
+- `UserPromptSubmit` marks a turn working. `PermissionRequest` marks a
+  possible approval. Another hook can decide before Codex shows a dialog,
+  so this indication is for manual visits only. cc-tty never decides.
+- `PostToolUse` indicates progress and clears the approval. Codex does
+  not identify a tool call on the request, so parallel tools can clear
+  that indication early. When no progress event follows a response,
+  it can remain until a new turn, completion, interruption or exit.
+- `Stop` marks completion. `Interrupt` clears activity. Text and other
+  events never count as requests. Events need a turn ID and a live,
+  registered interactive process. When another hook continues a turn
+  after `Stop`, the next observed activity replaces the completion.
+
+Automatic switching defaults to off for Codex. After its first turn starts,
+`cc-tty waiting start --session codex_UUID --auto-switch all` allows
+switches to completed turns (use the full ID from `ps --json`).
+Use `off` to disable. The watcher still
+needs an identifiable focused session that allows switches. Codex can set
+a title unrelated to its session name, so switching away from it and
+detecting visits by title can be unreliable. Codex has no in-prompt band.
 
 ## Keys
 
