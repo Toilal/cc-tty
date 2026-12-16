@@ -96,7 +96,7 @@ def codex_event(
     key: str, pid: int, start: str, turn: str, value: str, *, new_turn: bool
 ) -> bool:
     """Observe the registered turn. Preserve per-session switch preferences
-    and avoid requeueing an already visited request on duplicate events."""
+    and the queue order of unvisited approvals."""
     path = _path(key)
     changed = False
 
@@ -107,7 +107,12 @@ def codex_event(
         if previous:
             # Another Stop hook can continue this turn after completion.
             same = previous.other.get("turn_id") == turn
-            if same and (previous.state == value or previous.state == "" or new_turn):
+            # PermissionRequest has no tool call ID. After a visit even
+            # identical commands may require a new approval in this turn.
+            repeated = previous.state == value and not (
+                value == WAITING and previous.served
+            )
+            if same and (repeated or previous.state == "" or new_turn):
                 return None
             if not same and not new_turn and previous.other.get("turn_id"):
                 return None

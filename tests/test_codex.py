@@ -606,7 +606,6 @@ def test_next_visits_codex_permission_before_completed_claude(tui, monkeypatch, 
     assert main(["next"]) == 0
     assert targets == [key]
     monkeypatch.setattr(procs.os, "getppid", lambda: 321)
-    hook(monkeypatch, thread, "PermissionRequest", turn_id="turn")
     assert attention.recorded(key).served
     assert main(["next"]) == 0
     assert targets == [key, thread]
@@ -684,3 +683,35 @@ def test_codex_continuation_after_stop(tui, monkeypatch, event, turn, expected):
     assert item.state == expected
     if expected == "done":
         assert item.served
+
+
+@pytest.mark.parametrize(
+    ("visited", "second"), [(True, "pwd"), (True, "ls"), (False, "ls")]
+)
+def test_codex_repeated_approval(tui, monkeypatch, visited, second):
+    thread = str(uuid4())
+    key = "codex_" + thread
+    hook(monkeypatch, thread)
+    hook(
+        monkeypatch,
+        thread,
+        "PermissionRequest",
+        turn_id="one",
+        tool_name="Bash",
+        tool_input={"command": "pwd"},
+    )
+    first = attention.recorded(key)
+    if visited:
+        attention.mark_served(key)
+    hook(
+        monkeypatch,
+        thread,
+        "PermissionRequest",
+        turn_id="one",
+        tool_name="Bash",
+        tool_input={"command": second},
+    )
+    item = attention.recorded(key)
+    assert not item.served
+    assert (item.at == first.at) is (not visited)
+    assert "command" not in repr(item.other)
