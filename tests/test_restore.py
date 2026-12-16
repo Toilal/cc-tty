@@ -991,3 +991,35 @@ def test_select_refuses_a_short_prefix_and_an_unknown_name():
     with pytest.raises(restore.NoMatch) as missing:
         restore.select(found, ["api", "nope"])
     assert missing.value.query == "nope"
+
+
+@pytest.mark.parametrize("closed", [True, False])
+@pytest.mark.parametrize(
+    ("kind", "session_id", "prompt", "expected"),
+    [
+        ("claude", None, None, None),
+        ("claude", "s1", None, "claude --resume s1"),
+        ("claude", "s1", "task", "claude --name api -- task"),
+        ("claude", None, "task", "claude --name api -- task"),
+        ("command", None, None, "npm test"),
+    ],
+)
+def test_restore_never_resumes_a_synthetic_run_key(
+    closed, kind, session_id, prompt, expected
+):
+    from cc_tty.commands import restore as restore_command
+
+    _prompted_tab(
+        kind=kind,
+        command="npm test" if kind == "command" else "claude --name api",
+        session_id=session_id,
+        prompt=prompt,
+        end_reason=registry.CLOSED if closed else runs.INTERRUPTED,
+    )
+    candidates = restore.from_runs(0, closed=closed)
+    if expected is None:
+        assert not candidates
+        return
+    (candidate,) = candidates
+    assert restore_command._print_line(candidate).endswith(expected)
+    assert restore_command._record_for(candidate).command_line.endswith(expected)
