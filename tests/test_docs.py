@@ -168,6 +168,7 @@ def test_the_plugin_readme_names_the_first_prompt_among_what_is_stored() -> None
     stored = readme.split("**What it stores:**", 1)[1].split("**What it runs:**")[0]
 
     assert "the first prompt of a Claude tab" in stored
+    assert "The launcher clears the Codex prompt before starting Codex" in stored
 
 
 @pytest.mark.parametrize(

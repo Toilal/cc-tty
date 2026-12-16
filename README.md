@@ -296,7 +296,7 @@ opening it.
 
 ## What it runs, reads and stores
 
-Everything stays on your machine: cc-tty makes no network request of its own. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else. Every hook, tool, process, file and signal it uses is listed in
+cc-tty makes no network request of its own. The Claude or Codex session you choose handles the task as a prompt and may send it to its configured provider. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else. Every hook, tool, process, file and signal it uses is listed in
 [the plugin's README](https://github.com/Toilal/cc-tty/blob/main/plugin/README.md#what-it-runs-reads-and-stores):
 what the hooks and the mod do, what the watcher reads, what it stores and for how
 long, the programs it runs and what it changes.
