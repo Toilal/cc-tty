@@ -137,15 +137,21 @@ def _restore(args: argparse.Namespace) -> int:
 
     # Their windows and tab order, as the last snapshots before the crash had them.
     threads = {c.session_id for c in candidates if c.agent == "codex"}
-    aliases = (
-        {
-            r.key: r.session_id
-            for r in runs.all_records()
-            if r.kind == "command" and r.session_id and r.session_id in threads
-        }
-        if threads
-        else {}
-    )
+    aliases = {}
+    if threads:
+        saved = [registry.get(key) for key in threads]
+        for tab in runs.all_records():
+            if not runs.codex_command(tab):
+                continue
+            if tab.session_id:
+                if tab.session_id in threads:
+                    aliases[tab.key] = tab.session_id
+                continue
+            matches = [
+                r.session_id for r in saved if r and runs.legacy_layout_key(tab, r)
+            ]
+            if len(matches) == 1:
+                aliases[tab.key] = matches[0]
     windows = layout.arrange(candidates, lambda c: c.session_id, aliases=aliases)
     terminal = terminals.backend()
     target = args.target or "new-window"
