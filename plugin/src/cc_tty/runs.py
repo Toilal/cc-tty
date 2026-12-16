@@ -276,20 +276,31 @@ def codex_command(tab: RunRecord) -> bool:
         return False
     if tab.session_id and tab.session_id.startswith(agents.CODEX_PREFIX):
         return True
-    lexer = shlex.shlex(tab.command, posix=True, punctuation_chars=";&|()")
-    lexer.whitespace_split = True
-    words: list[str] = []
     try:
-        for word in lexer:
-            if re.fullmatch(r"[;&|()]+", word):
-                if _codex_invocation(words):
-                    return True
-                words = []
-            else:
-                words.append(word)
+        return any(
+            _codex_invocation(shlex.split(part)) for part in _shell_parts(tab.command)
+        )
     except ValueError:
         return False
-    return _codex_invocation(words)
+
+
+# Preserve quote information until command boundaries are known. With posix
+# shlex tokenization the arguments ';' and ; would already be identical.
+_SHELL_TOKEN = re.compile(
+    r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<!\S)\#[^\n]*|[;&|()\n]""",
+    re.DOTALL,
+)
+
+
+def _shell_parts(command: str) -> list[str]:
+    parts = []
+    start = 0
+    for match in _SHELL_TOKEN.finditer(command):
+        if match[0][0] in ";&|()\n#":
+            parts.append(command[start : match.start()].replace("\\\n", ""))
+            start = match.end()
+    parts.append(command[start:].replace("\\\n", ""))
+    return parts
 
 
 def _codex_invocation(words: list[str]) -> bool:
