@@ -423,10 +423,30 @@ def tty_of(pid: int) -> str | None:
     return name if name.startswith("/dev/") else f"/dev/{name}"
 
 
+def _darwin_procargs(pid: int) -> bytes:
+    """KERN_PROCARGS2 keeps argv boundaries that ps removes."""
+    import ctypes
+
+    query = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2
+    try:
+        data = ctypes.create_string_buffer(os.sysconf("SC_ARG_MAX"))
+        size = ctypes.c_size_t(len(data))
+        if ctypes.CDLL(None).sysctl(query, 3, data, ctypes.byref(size), None, 0) == 0:
+            return data.raw[: size.value]
+    except (AttributeError, OSError, ValueError):
+        pass
+    return b""
+
+
 def _codex_args(pid: int) -> list[str]:
     if not LINUX:
-        # ps flattens argv. Only accept the documented leading TUI options.
-        return (_ps_command(pid) or "").split()[1:]
+        # argc, executable path padded with NULs, argv, then environment.
+        raw = _darwin_procargs(pid)
+        argc = int.from_bytes(raw[:4], sys.byteorder)
+        args = raw[4:].partition(b"\0")[2].lstrip(b"\0").split(b"\0")
+        return (
+            [os.fsdecode(arg) for arg in args[1:argc]] if 0 < argc < len(args) else []
+        )
     try:
         return (
             (PROC / str(pid) / "cmdline")
@@ -468,8 +488,7 @@ def has_ancestor(target: int) -> bool:
 
 
 def _interactive_codex(args: list[str]) -> bool:
-    # Only the first positional argument can be a subcommand. On macOS
-    # ps also splits a quoted prompt into separate words.
+    # Process native argv, never words from a flattened prompt.
     values = {
         "-c",
         "--config",
@@ -477,8 +496,6 @@ def _interactive_codex(args: list[str]) -> bool:
         "--disable",
         "--remote",
         "--remote-auth-token-env",
-        "-i",
-        "--image",
         "-m",
         "--model",
         "--local-provider",
@@ -492,21 +509,52 @@ def _interactive_codex(args: list[str]) -> bool:
         "-a",
         "--ask-for-approval",
     }
-    words = iter(args)
     local = False
-    for word in words:
+    conversation = False
+    i = 0
+    while i < len(args):
+        word = args[i]
+        i += 1
         if word == "--":
             break
         if word in values:
-            next(words, None)
+            i += 1
+        elif word in ("-i", "--image"):
+            while i < len(args) and not args[i].startswith("-"):
+                i += 1
         elif word == "--no-daemon":
             local = True
-        elif not word.startswith("-"):
-            return local and word not in {
-                "exec",
-                "e",
-                "app-server",
-                "review",
-                "exec-server",
-            }
+        elif word in ("resume", "fork"):
+            conversation = True
+        elif not conversation and word in {
+            "exec",
+            "e",
+            "review",
+            "agents",
+            "login",
+            "logout",
+            "mcp",
+            "mcp-server",
+            "plugin",
+            "app-server",
+            "remote-control",
+            "doctor",
+            "completion",
+            "sandbox",
+            "debug",
+            "apply",
+            "a",
+            "queue",
+            "archive",
+            "delete",
+            "migrate-rollouts",
+            "migrate-nfs-db",
+            "unarchive",
+            "cloud",
+            "exec-server",
+            "features",
+            "update",
+            "help",
+        }:
+            return False
     return local
