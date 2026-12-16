@@ -1,4 +1,4 @@
-/* Work on another repository handed over to a Claude tab, after asking the user, and
+/* Work on another repository handed over to a Claude or Codex tab, after asking the user, and
  * the reports the session that took it sends back. */
 
 import type { EngineInterface } from 'claude-code'
@@ -26,16 +26,17 @@ const REPORT_HEADINGS: Record<(typeof REPORT_STATUSES)[number], string> = {
 
 const EXISTING_TAB = 'Send to an open tab'
 const NEW_TAB = 'Open a new tab'
+const CODEX_TAB = 'Open a new Codex tab'
 const STAY = 'Keep working here'
 
 /* What Claude needs to know to use the tools lives in their descriptions, which every
  * session reads: an organization's plugin may keep a person's plugins out of the
  * system prompt (`prompt.compose`). */
 const HAND_OVER_DESCRIPTION = [
-  'Hand a task about another git repository than the one this session works in over to a Claude session in a terminal tab, after asking the user: the Claude tab already open on that repository, a new tab, or keep working here.',
+  'Hand a task about another git repository than the one this session works in over to a terminal tab after asking the user. They can choose an existing Claude tab, a new Claude or Codex tab, or keep working here.',
   'The user installed it to choose where such work goes: when they ask you to change code or run a task in another repository, use it before doing that work from this session, and follow their answer, which may be to keep working here. Reading another repository for reference does not need it.',
   'When the user said where the work should go ("in a new tab", "in the api tab"), pass `where`, even if they chose to keep working here before: what they ask now wins. The user still confirms, with that choice first.',
-  'The session that takes the task reports back here with messages: at each important step (tell the user in a line), when it needs a decision (bring it to the user), and when it is done (tell the user, then go on with what depended on it).',
+  'Codex cannot report back. A Claude session that takes the task reports back here with messages: at each important step (tell the user in a line), when it needs a decision (bring it to the user), and when it is done (tell the user, then go on with what depended on it).',
 ].join(' ')
 
 function tabLabels(sessions: readonly TabSession[]): string[] {
@@ -150,19 +151,19 @@ export function handOverOnce(
 }
 
 /** Where the user said a task goes, as the hand_over tool takes it. */
-export type HandOverWhere = 'new-tab' | 'open-tab'
+export type HandOverWhere = 'new-tab' | 'open-tab' | 'codex-tab'
 
-export const HAND_OVER_WHERE: readonly HandOverWhere[] = ['new-tab', 'open-tab']
+export const HAND_OVER_WHERE: readonly HandOverWhere[] = ['new-tab', 'open-tab', 'codex-tab']
 
 /** Where a hand-over went (nowhere: the work stays here), and the open tabs the task
  * could not be delivered to on the way, each with why. `refused`: why the call that
  * raised the question is refused though the work went nowhere, when the user answered
  * in their own words or the tab they chose failed to open. */
-export type HandedOver = { went?: string; unreachable: string[]; refused?: string }
+export type HandedOver = { went?: string; codex?: boolean; unreachable: string[]; refused?: string }
 
 type OpenTab = { session: TabSession; label: string; linked: boolean }
 
-function handOverChoices(repo: string, open: readonly OpenTab[]): Choice[] {
+function handOverChoices(repo: string, open: readonly OpenTab[], directory: string, codexOpen: boolean): Choice[] {
   const options: Choice[] = [
     {
       label: STAY,
@@ -183,6 +184,12 @@ function handOverChoices(repo: string, open: readonly OpenTab[]): Choice[] {
   options.push({
     label: NEW_TAB,
     description: `A new Claude session on ${repo}, named after this one and it ("… > ${repo}"; "${repo}" alone when this session is on ${repo} too), starts in a terminal tab with the task as its first prompt and reports back here.`,
+  })
+  options.push({
+    label: CODEX_TAB,
+    description:
+      `Start Codex CLI in ${directory} with this task. Follow progress there. Codex cannot report back here.` +
+      (codexOpen ? ' An existing Codex tab is open, but cc-tty cannot confirm delivery to it.' : ''),
   })
   return options
 }
@@ -243,13 +250,25 @@ export async function handOver(
   })
   // What the user said goes first; the question is asked all the same, since `where`
   // is the model's word: a new tab starts a session on the model's text.
-  const named = where === 'new-tab' ? NEW_TAB : where === 'open-tab' ? EXISTING_TAB : undefined
+  const named = where === 'new-tab' ? NEW_TAB : where === 'open-tab' ? EXISTING_TAB : where === 'codex-tab' ? CODEX_TAB : undefined
+  const directory = target.directory ?? target.root
   let question = `This is work on ${repo}, outside ${basename(here ?? '')}, ${shownTask(prompt)}\n\nWhere should it be done?`
   for (;;) {
-    const choices = handOverChoices(repo, open)
+    const choices = handOverChoices(repo, open, directory, !!target.codex_open)
     const said = choices.find(o => o.label === named)
     const { label, words } = await choose($, s, question, 'Hand-over', said ? [said, ...choices.filter(o => o !== said)] : choices)
     if (words !== undefined) return inWords(words)
+    if (label === CODEX_TAB) {
+      // A queued message can succeed even when a running tab never receives it.
+      // Launch only on explicit consent, without Claude's report instructions.
+      try {
+        await cli($, ['open-tab', directory, '--agent', 'codex', `--prompt=${taskHeading(here)}\n\n${prompt}`])
+      } catch {
+        // Process errors can include argv, including the task itself.
+        return { unreachable, refused: failedNewTab(directory, 'check Codex CLI and Ghostty') }
+      }
+      return { went: `a new Codex tab in ${directory}`, codex: true, unreachable }
+    }
     if (label === NEW_TAB) {
       try {
         // One argument: a task starting with a dash is no option to cc-tty's parser.
@@ -344,7 +363,7 @@ export async function registerHandOverTool($: EngineInterface): Promise<void> {
           type: 'string',
           enum: [...HAND_OVER_WHERE],
           description:
-            'Only when the user said where the work should go: a new tab, or the Claude tab already ' +
+            'Only when the user said where the work should go: new-tab for Claude, codex-tab for Codex, or open-tab for a Claude tab already ' +
             'open on that repository. The user confirms it, offered first.',
         },
       },
@@ -434,12 +453,13 @@ export async function serveHandOver(
   // What the user asks for wins over a "Keep working here" they gave before.
   if (where) await forgetKeptHere($, target.root).catch(() => undefined)
   const root = target.root
-  const { went, unreachable, refused } = where
+  const { went, codex, unreachable, refused } = where
     ? await handOver($, s, { ...target, root }, input.prompt, where)
     : await handOverOnce($, s, root, input.prompt, async () => ({ ...target, root }))
   if (refused !== undefined) return { deny: refused }
   const failed = unreachableNote(unreachable)
   if (!went) return { result: `The user wants this done here, in this session. Go ahead with it.${failed}` }
+  if (codex) return { result: `Handed over to ${went}.${failed} Do not do that work here. Follow progress in Codex. No reports will arrive here.` }
   return { result: `Handed over to ${went}.${failed} Do not do that work here: that session reports back here as it goes.` }
 }
 
@@ -499,7 +519,7 @@ export async function handedOverDenial(
     const root = found.root
     asked.add(root)
     const prompt = s.lastPrompt ?? `Continue this in ${root}.`
-    const { went, unreachable, refused } = await handOverOnce($, s, root, prompt, async () => ({
+    const { went, codex, unreachable, refused } = await handOverOnce($, s, root, prompt, async () => ({
       ...(found.fresh ?? (await route($, dir))),
       root,
     }))
@@ -508,7 +528,7 @@ export async function handedOverDenial(
       return (
         `cc-tty: the user handed the work on ${root} over to ${went}, with their last prompt.${unreachableNote(unreachable)} ` +
         `Do not change ${root} from this session; finish only what belongs here and tell the user where the rest went. ` +
-        'That session reports back here as it goes.'
+        (codex ? 'Follow progress in Codex. No reports will arrive here.' : 'That session reports back here as it goes.')
       )
     }
   }

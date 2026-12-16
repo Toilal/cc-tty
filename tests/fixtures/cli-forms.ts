@@ -28,6 +28,7 @@ export default {
       "optional": [["--bell"], ["--unless-focused"]]
     },
     { "argv": ["auto-name"] },
+    { "argv": ["open-tab", "<path>", "--agent", "codex", "--prompt=<text>"] },
     { "argv": ["open-tab", "<path>", "--prompt=<text>", "--handed-over-by=<session>"] },
     { "argv": ["open-tab", "<path>", "--run=<text>"], "optional": [["--name=<name>"]] },
     { "argv": ["split", "<side>", "<path>", "--run=<text>"], "optional": [["--name=<name>"]] },

@@ -22,7 +22,7 @@ export type TabSession = {
 /** `temporary`: the repository lies in a temporary directory (a scratchpad).
  * `directory`: where a new session on it starts, its root but for a bare repository,
  * whose root holds no file to work on. */
-export type Route = { root: string | null; sessions: TabSession[]; temporary: boolean; directory?: string | null }
+export type Route = { root: string | null; sessions: TabSession[]; codex_open?: boolean; temporary: boolean; directory?: string | null }
 
 /** How long a cc-tty command may take: a hook waits on it, and the tool call
  * the guard holds with it. Those that drive Ghostty get above the CLI's own worst

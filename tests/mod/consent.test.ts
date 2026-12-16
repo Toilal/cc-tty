@@ -192,7 +192,7 @@ test('a directory in another repository raises the hand-over question, then not 
   await $.tool.call(run)
   await $.tool.call(run)
 
-  expect(m.asked.map(q => q.labels)).toEqual([['Keep working here', 'Open a new tab']])
+  expect(m.asked.map(q => q.labels)).toEqual([['Keep working here', 'Open a new tab', 'Open a new Codex tab']])
   expect(m.asked[0]?.question).toStartWith('This is work on api, outside web')
   expect(m.started().map(r => r.slice(0, 4))).toEqual([
     ['open-tab', '/work/api', '--run=npm run dev'],
