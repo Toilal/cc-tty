@@ -21,7 +21,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from cc_tty import layout, procs, sessions
+from cc_tty import codex, layout, procs, sessions
 from cc_tty.sessions import Session
 from cc_tty.terminals import (
     Beside,
@@ -123,6 +123,22 @@ end tell
 return ""
 """
 )
+
+# Ghostty 1.4 exposes the terminal device. Keep the query separate so an
+# older dictionary can still compile the scripts used by Claude Code.
+LIST_TERMINAL_TTYS = _script(
+    """
+set sep to character id 9
+set out to ""
+tell application "Ghostty"
+    repeat with term in terminals
+        set out to out & (id of term as text) & sep & (tty of term) & linefeed
+    end repeat
+end tell
+return out
+"""
+)
+
 
 LIST_TERMINALS = _script(
     """
@@ -290,7 +306,9 @@ def find_terminal(terminals: Sequence[Terminal], session: Session) -> Terminal |
     """The terminal showing `session`: by its name in the title, else the only
     terminal in its directory."""
     # Codex names are CLI aliases. Its TUI chooses the actual tab title.
-    if session.agent != "codex" and session.name:
+    if session.agent == "codex":
+        return None
+    if session.name:
         named = [t for t in terminals if t.title == layout.title_key(session.name)]
         if len(named) == 1:
             return named[0]
@@ -398,9 +416,29 @@ class MacOSBackend:
         count = osascript(WINDOW_TAB_COUNT, caller.id)
         return int(count) if count.isdigit() else None
 
+    def _target(self, session: Session) -> Terminal | None:
+        # A Codex title can even collide with a Claude session name. In
+        # mixed terminals use the device on both sides, independent of titles.
+        if session.agent != "codex" and not codex.live():
+            return find_terminal(self.terminals(), session)
+        device = procs.tty_of(session.pid)
+        if not device:
+            return None
+        listing = osascript(LIST_TERMINAL_TTYS)
+        ids = [
+            row.partition("\t")[0]
+            for row in listing.splitlines()
+            if row.partition("\t")[2] == device
+        ]
+        if len(ids) != 1 or not ids[0]:
+            return None
+        if session.agent == "codex" and not codex.owns(session.pid, session.session_id):
+            return None
+        return Terminal(ids[0], "", "")
+
     def focus(self, session: Session) -> bool:
         try:
-            terminal = find_terminal(self.terminals(), session)
+            terminal = self._target(session)
             if terminal is None:
                 return False
             return osascript(ON_TERMINAL, "focus", terminal.id) == "ok"
@@ -419,7 +457,7 @@ class MacOSBackend:
         return list(windows.values())
 
     def close(self, session: Session, closing: Callable[[], None]) -> bool:
-        terminal = find_terminal(self.terminals(), session)
+        terminal = self._target(session)
         if terminal is None:
             return False
         closing()

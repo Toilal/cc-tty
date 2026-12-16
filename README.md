@@ -132,7 +132,7 @@ and trust these commands when Codex asks. A shared server can serve several
 tabs, so cc-tty tracks only a local interactive process with this flag.
 Send a first prompt to trigger session registration. From another tab try
 `cc-tty ps`, then `cc-tty focus codex-api` for a repository named `api`.
-On macOS, Ghostty needs a unique working directory to identify a Codex tab.
+On macOS, use Ghostty 1.4+ to identify a Codex tab by its terminal device.
 `cc-tty doctor` checks the two entries in the user file.
 
 cc-tty stores the thread ID, working directory, Codex home, transcript path,
