@@ -186,3 +186,14 @@ def test_command_association_survives_resume(thread, capsys):
     thread.save()
     main(["restore", "--all", "--dry-run"])
     assert "-- old" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("query", ["work", "code", KEY])
+def test_uncertain_needs_complete_id(thread, query, capsys):
+    run = runs.create("codex", thread.cwd, "codex", name="work", session_id=KEY)
+    run.pid = DEAD
+    run.save()
+    thread.terminal_pid = None
+    thread.save()
+    main(["restore", query, "--dry-run"])
+    assert (UUID in capsys.readouterr().out) == (query == KEY)
