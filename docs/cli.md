@@ -243,6 +243,13 @@ If the file is absent or mismatched, recover it from backup before retrying.
 If Codex or its Node runtime is missing, restore the executable on `PATH`.
 Other tabs can still reopen. cc-tty never retries the launch prompt or picks
 the latest Codex thread. A fresh tab may have no ID until its first turn.
+For reliable recovery use `--agent codex`. The hook links the thread to the
+launcher even for a command tab when it can verify the process ancestry.
+For older `--run` tabs without that link, cc-tty recognizes direct literal
+`codex --no-daemon` commands, including common `env` and `exec` forms.
+It cannot reconstruct shell variables, aliases, scripts or arbitrary wrappers.
+Check `restore --dry-run` before restoring older command tabs.
+
 A resumed conversation can also take until the next prompt to appear in
 `ps`. Its live launcher prevents a second restore in the meantime.
 `--scan` only searches Claude transcripts. Codex summaries show time only.

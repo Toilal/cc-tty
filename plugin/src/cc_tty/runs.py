@@ -287,18 +287,37 @@ def codex_command(tab: RunRecord) -> bool:
 # Preserve quote information until command boundaries are known. With posix
 # shlex tokenization the arguments ';' and ; would already be identical.
 _SHELL_TOKEN = re.compile(
-    r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<!\S)\#[^\n]*|[;&|()\n]""",
+    r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])\#[^\n]*"""
+    r"""|(?<!<)<<(?P<tabs>-?)(?!<)[ \t]*(?P<delimiter>"""
+    r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|()\\'"<>])+)"""
+    r"""|[;&|()\n]""",
     re.DOTALL,
 )
 
 
 def _shell_parts(command: str) -> list[str]:
     parts = []
-    start = 0
-    for match in _SHELL_TOKEN.finditer(command):
-        if match[0][0] in ";&|()\n#":
+    pending = []
+    start = pos = 0
+    while match := _SHELL_TOKEN.search(command, pos):
+        pos = match.end()
+        if match["delimiter"]:
+            pending.append((shlex.split(match["delimiter"])[0], match["tabs"]))
+        elif match[0][0] in ";&|()\n#":
             parts.append(command[start : match.start()].replace("\\\n", ""))
-            start = match.end()
+            if match[0] == "\n" and pending:
+                # Read bodies in redirection order. Quotes and separators
+                # inside them are input data, not shell syntax.
+                for delimiter, strip_tabs in pending:
+                    while pos < len(command):
+                        end = command.find("\n", pos)
+                        end = len(command) if end < 0 else end
+                        line = command[pos:end]
+                        pos = end + 1
+                        if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                            break
+                pending.clear()
+            start = pos
     parts.append(command[start:].replace("\\\n", ""))
     return parts
 
