@@ -238,7 +238,7 @@ def _codex() -> list[Check]:
         for groups in events.values():
             for group in groups:
                 for hook in group["hooks"]:
-                    if "timeout" in hook and (
+                    if hook.get("timeout") is not None and (
                         type(hook["timeout"]) is not int
                         or not 0 <= hook["timeout"] < 2**64
                     ):

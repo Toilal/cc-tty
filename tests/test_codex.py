@@ -531,3 +531,26 @@ def test_failed_device_query_never_closes_by_title(tui, monkeypatch, version):
     assert not backend.focus(other)
     with pytest.raises(macos.Error, match="1728"):
         backend.close(other, lambda: pytest.fail("marked the wrong session"))
+
+
+@pytest.mark.parametrize(
+    ("extra", "result"),
+    [
+        ({}, doctor.OK),
+        ({"timeout": None}, doctor.OK),
+        ({"timeout": 10}, doctor.OK),
+        ({"timeout": True}, doctor.WARN),
+        ({"timeout": -1}, doctor.WARN),
+        ({"timeout": 2**64}, doctor.WARN),
+        ({"timeout": "bad"}, doctor.WARN),
+    ],
+)
+def test_doctor_optional_timeout(tui, extra, result):
+    codex.home().mkdir(exist_ok=True)
+    hook = {"type": "command", "command": "cc-tty hook codex"}
+    events = {event: [{"hooks": [hook]}] for event in ("SessionStart", "SessionEnd")}
+    events["PostToolUse"] = [
+        {"hooks": [{"type": "command", "command": "true", **extra}]}
+    ]
+    (codex.home() / "hooks.json").write_text(json.dumps({"hooks": events}))
+    assert doctor._codex()[0].status == result
