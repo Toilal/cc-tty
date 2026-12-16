@@ -511,6 +511,10 @@ test('Codex gets the approved task once in the chosen worktree without report in
   expect(opened(w)).toEqual([['open-tab', directory, '--agent', 'codex', `--prompt=${HEADING}\n\n${prompt}`]])
   expect(w.sent).toEqual([])
   expect(r.result).toContain('No reports will arrive here')
+  expect(r.result).toContain('Delivery is unconfirmed')
+  expect(r.result).toContain('verify that Codex started the task')
+  expect(r.result).not.toContain('Handed over')
+  expect(r.result).not.toContain('handed the work')
 })
 
 test('dismissing the suggested Codex tab sends nothing', async ($, on) => {
@@ -543,6 +547,10 @@ test('the guard stops the edit after a Codex hand-over and promises no reports',
   const w = world(on, { answers: [CODEX] })
   const r = await $.tool.call(EDIT)
   expect(r.deny).toContain('No reports will arrive here')
+  expect(r.deny).toContain('Delivery is unconfirmed')
+  expect(r.deny).toContain('verify that Codex started the task')
+  expect(r.deny).not.toContain('Handed over')
+  expect(r.deny).not.toContain('handed the work')
   expect(w.passed).toEqual([])
   expect(opened(w)).toHaveLength(1)
 })

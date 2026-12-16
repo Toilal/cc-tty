@@ -490,7 +490,8 @@ depending on what runs:
   (`where: "codex-tab"`), you must confirm. An existing Codex tab on that
   repository is mentioned separately. Queueing a message cannot confirm receipt
   there, so cc-tty offers only a new Codex tab. If launch fails, cc-tty asks
-  Claude to check with you before proceeding. Follow progress in Codex itself.
+  Claude to check with you before proceeding. Ghostty can open a tab even when
+  Codex fails to start. Check the task in that tab and follow its progress there.
 
 An answer typed in your own words instead of a choice, to this question as to the
 others the mod asks, refuses the tool call that raised it and gives Claude your words:
