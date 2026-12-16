@@ -376,7 +376,9 @@ def test_hook_binds_command_for_next_restore(thread, monkeypatch):
     assert runs.get(run.run_id).session_id == KEY
 
 
-@pytest.mark.parametrize("reason", ["nonzero", "cwd", "binary", "success"])
+@pytest.mark.parametrize(
+    "reason", ["nonzero", "cwd", "binary", "success", "signal", "no-owner", "crashed"]
+)
 def test_failed_codex_launch_preserves_thread(thread, reason, capsys, monkeypatch):
     from cc_tty.commands import exec_run
 
@@ -389,7 +391,10 @@ def test_failed_codex_launch_preserves_thread(thread, reason, capsys, monkeypatc
     def spawn(*args, **kwargs):
         if reason == "binary":
             raise FileNotFoundError("missing codex")
-        return SimpleNamespace(wait=lambda: 0 if reason == "success" else 1)
+        status = {"signal": -9, "no-owner": -9, "crashed": -9, "success": 0}.get(
+            reason, 1
+        )
+        return SimpleNamespace(wait=lambda: status)
 
     def chdir(path):
         if reason == "cwd":
@@ -398,10 +403,50 @@ def test_failed_codex_launch_preserves_thread(thread, reason, capsys, monkeypatc
     monkeypatch.setattr(exec_run.signal, "signal", lambda *a: None)
     monkeypatch.setattr(exec_run.os, "chdir", chdir)
     monkeypatch.setattr(exec_run.os, "execvp", lambda *a: None)
-    monkeypatch.setattr(procs, "terminal_of", lambda pid: (DEAD, "123"))
+    owner = {
+        "signal": (os.getpid(), procs.proc_start(os.getpid())),
+        "no-owner": None,
+    }.get(reason, (DEAD, "123"))
+    monkeypatch.setattr(procs, "terminal_of", lambda pid: owner)
     with monkeypatch.context() as m:
         m.setattr(exec_run.subprocess, "Popen", spawn)
         exec_run.run(SimpleNamespace(run_id=run.run_id))
     capsys.readouterr()
     main(["restore", "--all", "--dry-run"])
-    assert (UUID in capsys.readouterr().out) == (reason != "success")
+    assert (UUID in capsys.readouterr().out) == (
+        reason not in ("success", "signal", "no-owner")
+    )
+    if reason in ("signal", "no-owner"):
+        main(["restore", KEY, "--dry-run"])
+        assert UUID in capsys.readouterr().out
+        monkeypatch.setattr(procs, "is_alive", lambda pid, start: False)
+        main(["restore", "--all", "--dry-run"])
+        assert UUID not in capsys.readouterr().out
+
+
+def test_interrupted_child_dates_the_whole_crash(thread, isolated_home, capsys):
+    registry.SessionRecord(
+        "idle",
+        str(isolated_home),
+        started_at=time.time() - 5000,
+        terminal_pid=DEAD,
+        terminal_start="abc",
+    ).save()
+    run = runs.create("codex", thread.cwd, "codex", session_id=KEY)
+    run.restored_at = time.time()
+    run.pid = DEAD
+    run.terminal_pid = DEAD
+    run.terminal_start = "abc"
+    run.save()
+    runs.end(run.run_id, runs.CHILD_SIGNAL)
+    main(["restore", "--dry-run"])
+    assert "claude --resume idle" in capsys.readouterr().out
+
+
+def test_dead_terminal_waiting_for_reaping(tmp_path, monkeypatch):
+    monkeypatch.setattr(procs, "PROC", tmp_path)
+    terminal = tmp_path / "1"
+    terminal.mkdir()
+    (terminal / "comm").write_text("ghostty")
+    (terminal / "stat").write_text("1 (ghostty) Z " + "0 " * 19)
+    assert procs._linux_info(1) is None

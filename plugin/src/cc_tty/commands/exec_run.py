@@ -274,13 +274,19 @@ def _no_run(run_id: str) -> int:
 
 def run(args: argparse.Namespace) -> int:
     run_id = args.run_id
-    if runs.get(run_id) is None:
+    initial = runs.get(run_id)
+    if initial is None:
         return _no_run(run_id)
     started: list[subprocess.Popen[bytes]] = []
 
     def interrupted(signum: int, frame: FrameType | None) -> None:
         del frame
-        if runs.end(run_id, runs.INTERRUPTED):
+        reason = (
+            runs.CHILD_SIGNAL
+            if initial.kind == "codex" and signum == signal.SIGTERM
+            else runs.INTERRUPTED
+        )
+        if runs.end(run_id, reason):
             runs.settle_later()
         for child in started:
             child.send_signal(signum)
@@ -345,7 +351,10 @@ def run(args: argparse.Namespace) -> int:
             target=_follow_claude, args=(record, child), daemon=True
         ).start()
     code = child.wait()
-    runs.end(run_id, runs.FAILED if record.kind == "codex" and code else runs.EXITED)
+    reason = runs.EXITED
+    if record.kind == "codex" and code:
+        reason = runs.CHILD_SIGNAL if code < 0 else runs.FAILED
+    runs.end(run_id, reason)
     if record.kind != "command" and code == 0:
         # Claude was quit (`/exit`): its tab goes with it.
         return 0

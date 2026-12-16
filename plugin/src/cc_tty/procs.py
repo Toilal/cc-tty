@@ -38,6 +38,8 @@ def _linux_info(pid: int) -> ProcInfo | None:
     # The command name (field 2) may contain spaces or parentheses:
     # split after its last ')'.
     fields = stat.rsplit(")", 1)[1].split()
+    if fields[0] == "Z":  # Dead, though the parent has yet to reap it.
+        return None
     return ProcInfo(parent=int(fields[1]), comm=comm, start=fields[19])
 
 
