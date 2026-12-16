@@ -43,6 +43,7 @@ from cc_tty import agents, claude, procs, registry, selfcmd, state
 TITLE_PREFIX = "▶ "
 EXITED = "exited"
 FAILED = "failed"
+CHILD_SIGNAL = "child-signal"
 INTERRUPTED = "signal"
 Kind = Literal["command", "claude", "codex"]
 # How long a tab `restore` reopens may take to start: until then, what it brings
@@ -364,6 +365,12 @@ def end(run_id: str, reason: str) -> bool:
         nonlocal recorded
         if record.end_reason is not None:
             return False
+        if reason == CHILD_SIGNAL:
+            record.ambiguous_exit = (
+                not record.terminal_pid
+                or not record.terminal_start
+                or procs.is_alive(record.terminal_pid, record.terminal_start)
+            )
         record.ended_at, record.end_reason = time.time(), reason
         recorded = True
         return True

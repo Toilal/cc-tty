@@ -161,7 +161,7 @@ def _before_first_turn(
     reason = launch.end_reason
     if reason == runs.EXITED:
         reason = registry.CLOSED
-    elif reason == runs.INTERRUPTED:
+    elif reason in (runs.INTERRUPTED, runs.CHILD_SIGNAL):
         reason = registry.SIGNALLED
     return replace(
         record,
@@ -289,7 +289,10 @@ def _taken_down(
         if r.end_reason == registry.SIGNALLED
     ]
     signalled += [
-        (t.ended_at, _terminal_of(t)) for t in tabs if t.end_reason == runs.INTERRUPTED
+        (t.ended_at, _terminal_of(t))
+        for t in tabs
+        if t.end_reason in (runs.INTERRUPTED, runs.CHILD_SIGNAL)
+        and not t.ambiguous_exit
     ]
     went: dict[tuple[int, str], float] = {}
     for ended_at, (pid, start) in signalled:
