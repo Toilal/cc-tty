@@ -304,17 +304,19 @@ def _shell_parts(command: str) -> list[str]:
 
 
 def _codex_invocation(words: list[str]) -> bool:
+    env = False
     i = 0
     while i < len(words):
         word = words[i]
-        if re.match(r"^\w+=", word):
+        if re.match(r"^\w+=", word) or (env and (word == "-" or "=" in word)):
             i += 1
             continue
         wrapper = Path(word).name
         if wrapper in ("env", "exec"):
             i += 1
             takes_value = {"-a", "--argv0"}
-            if wrapper == "env":
+            env = wrapper == "env"
+            if env:
                 takes_value.update(
                     {"-u", "--unset", "-C", "--chdir", "-P", "-S", "--split-string"}
                 )
@@ -323,11 +325,34 @@ def _codex_invocation(words: list[str]) -> bool:
                 i += 1
                 if flag == "--":
                     break
-                if flag in ("-S", "--split-string") and i < len(words):
-                    try:
-                        return _codex_invocation(shlex.split(words[i]) + words[i + 1 :])
-                    except ValueError:
-                        return False
+                if env:
+                    flag = re.sub(r"^-[iv]+(?=[uCSa])", "-", flag)
+                    option, sep, attached = flag.partition("=")
+                    if option.startswith("--") and len(option) > 3:
+                        for long in ("--unset", "--split-string", "--chdir", "--argv0"):
+                            if long.startswith(option):
+                                flag = long + sep + attached
+                                break
+                if env and (
+                    flag.startswith(("-S", "--split-string="))
+                    or flag == "--split-string"
+                ):
+                    if flag in ("-S", "--split-string"):
+                        if i >= len(words):
+                            return False
+                        value = words[i]
+                        i += 1
+                    else:
+                        value = (
+                            flag[2:]
+                            if flag.startswith("-S")
+                            else flag.partition("=")[2]
+                        )
+                    # env inserts the new words at this point, including
+                    # options, and resumes parsing in the same invocation.
+                    value = value.partition(r"\c")[0].replace(r"\_", " ")
+                    words[i:i] = shlex.split(value, comments=True)
+                    continue
                 if flag in takes_value:
                     i += 1
             continue
