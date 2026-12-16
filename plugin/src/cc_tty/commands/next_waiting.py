@@ -26,6 +26,8 @@ def run(args: argparse.Namespace) -> int:
                 if entry.state == attention.WAITING
                 else "finished its turn"
             )
+            if session.agent == "codex" and entry.state == attention.WAITING:
+                what = "requested approval"
             print(f"'{entry.name}' {what} (since {since}).")
             return 0
         print(
