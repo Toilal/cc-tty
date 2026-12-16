@@ -37,20 +37,7 @@ def _record_for(candidate: restore.Candidate) -> runs.RunRecord:
     if candidate.manual_only and candidate.run_id:
         previous = runs.get(candidate.run_id)
         if previous and previous.end_reason in registry.CLOSED_END_REASONS:
-            # Keep the original close as evidence for the overlapping thread.
-            # Running the command explicitly is a separate launch.
-            fresh = runs.create(
-                "command",
-                previous.cwd,
-                previous.command,
-                name=previous.name,
-                account=previous.account,
-                save=False,
-            )
-            fresh.ambiguous_exit = True
-            fresh.reopen()
-            fresh.save()
-            return fresh
+            restore.preserve_close(previous)
 
     def reopen(record: runs.RunRecord) -> bool:
         if record.kind == "claude" and record.prompt is not None:

@@ -887,3 +887,45 @@ def test_host_priority(thread, capsys, monkeypatch, binding, order):
     assert UUID in capsys.readouterr().out
     main(["restore", "--closed", "--all", "--dry-run"])
     assert UUID not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("stage", ["waiting", "running", "failed"])
+def test_manual_reopen_is_single(thread, monkeypatch, capsys, stage):
+    tab = _command(thread)
+    tab.terminal_pid = None
+    tab.save()
+    runs.mark_closed(tab)
+    opened = []
+    terminal = SimpleNamespace(
+        available=lambda: True, open_tabs=lambda cmds, target: opened.extend(cmds)
+    )
+    monkeypatch.setattr("cc_tty.terminals.backend", lambda: terminal)
+    args = ["restore", "--closed", tab.key, "--target", "new-window"]
+    assert main(args) == 0
+    assert len(opened) == 1
+    (pending,) = [r for r in runs.all_records() if r.awaited]
+    if stage == "running":
+        pending.pid = os.getpid()
+        pending.proc_start = procs.proc_start(os.getpid())
+        pending.terminal_id = "0x1234"
+        pending.ended_at = pending.end_reason = None
+        pending.save()
+    elif stage == "failed":
+        runs.forget_reopening(pending.run_id)
+    main(args)
+    assert len(opened) == (2 if stage == "failed" else 1)
+    capsys.readouterr()
+    main(["restore", "--all", "--dry-run"])
+    assert UUID not in capsys.readouterr().out
+    main(["restore", "--closed", "--all", "--dry-run"])
+    assert UUID in capsys.readouterr().out
+
+
+def test_command_retry_preserves_resumed_thread(thread):
+    from dataclasses import replace
+
+    closed = replace(thread, end_reason=registry.CLOSED, ended_at=time.time())
+    newer = replace(thread, started_at=thread.started_at + 1, terminal_id="0xbeef")
+    newer.save()
+    registry.keep_close(thread, closed)
+    assert registry.get(KEY) == newer

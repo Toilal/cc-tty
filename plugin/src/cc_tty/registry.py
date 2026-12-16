@@ -406,6 +406,19 @@ def settle_closed_tabs(min_age: float = SETTLE_DELAY_SECONDS) -> None:
             _update(record.session_id, settle)
 
 
+def keep_close(previous: SessionRecord, closed: SessionRecord) -> None:
+    """Do not close a thread that resumed between selection and launch."""
+
+    def keep(current: SessionRecord | None) -> SessionRecord | None:
+        if current == previous and current is not None and not current.running:
+            current.end_reason = closed.end_reason
+            current.ended_at = closed.ended_at
+            return current
+        return None
+
+    _update(previous.session_id, keep)
+
+
 def mark_closed(
     session_id: str, cwd: str, config_dir: str | None, claude_pid: int | None
 ) -> SessionRecord | None:
