@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 from typing import Literal
 
 from cc_tty import claude, state
@@ -38,7 +39,7 @@ def executable(agent: Agent) -> str:
         path = shutil.which("codex")
         if not path:
             raise FileNotFoundError("Install Codex CLI and put codex on PATH")
-        return path
+        return str(Path(path).absolute())
     raise ValueError(f"unknown agent: {agent!r}")
 
 
@@ -52,6 +53,9 @@ def launch(
         if remote_control:
             # The optional value may start with a dash.
             args.append(f"--remote-control={name}" if name else "--remote-control")
+    else:
+        # Shared app-server hooks cannot identify the tab that owns a session.
+        args.append("--no-daemon")
     return args
 
 

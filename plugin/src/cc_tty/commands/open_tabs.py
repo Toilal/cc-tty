@@ -26,6 +26,7 @@ from cc_tty.commands.open_tab import (
     PaneSpec,
     PlanError,
     TabPlan,
+    codex_tab,
     drivable,
     open_planned,
     opening_lock,
@@ -33,7 +34,7 @@ from cc_tty.commands.open_tab import (
     print_plans,
 )
 
-TAB_KEYS = {"dir", "name", "prompt", "run", "panes"}
+TAB_KEYS = {"agent", "dir", "name", "prompt", "run", "panes"}
 PANE_KEYS = {"run", "name", "direction", "beside"}
 
 
@@ -67,7 +68,7 @@ def read_plan(text: str) -> tuple[bool, list[dict[str, Any]]]:
     return window, data
 
 
-def build_plans(tabs: list[Any], save: bool) -> list[TabPlan]:
+def build_plans(tabs: list[Any], save: bool, agent: str = "claude") -> list[TabPlan]:
     """Checks the whole plan before recording anything."""
     specs = []
     live = sessions.live()
@@ -81,6 +82,11 @@ def build_plans(tabs: list[Any], save: bool) -> list[TabPlan]:
         if not directory.is_dir():
             raise PlanError(f"{where}: {directory} is not a directory")
         prompt, command = _text(tab, "prompt", where), _text(tab, "run", where)
+        selected = tab.get("agent", agent)
+        if selected not in ("codex", "claude"):
+            raise PlanError(f"{where}: agent must be claude or codex")
+        if "agent" in tab and command is not None:
+            raise PlanError(f"{where}: agent and run exclude each other")
         if prompt and command:
             raise PlanError(f"{where}: `prompt` and `run` exclude each other")
         name = _text(tab, "name", where)
@@ -112,25 +118,31 @@ def build_plans(tabs: list[Any], save: bool) -> list[TabPlan]:
             plan_panes(pane_specs, directory, save=False)
         except PlanError as error:
             raise PlanError(f"{where}, {error}") from error
-        specs.append((directory, name, prompt, command, pane_specs))
+        specs.append((directory, name, prompt, command, pane_specs, selected))
 
     plans = []
-    for directory, name, prompt, command, pane_specs in specs:
+    for directory, name, prompt, command, pane_specs, selected in specs:
         if command is not None:
             record = runs.create(
                 "command",
                 directory,
                 command,
                 name,
-                save=save,
+                save=False,
                 account=delegate.pinned_account(directory),
             )
+        elif selected == "codex":
+            record = codex_tab(directory, name, prompt, save=False)
         else:
             claude = delegate.claude_command(directory, name, remote_control)
             record = runs.create(
-                "claude", directory, claude, name, save=save, prompt=prompt
+                "claude", directory, claude, name, save=False, prompt=prompt
             )
-        plans.append(TabPlan(record, plan_panes(pane_specs, directory, save=save)))
+        plans.append(TabPlan(record, plan_panes(pane_specs, directory, save=False)))
+    if save:
+        for plan in plans:
+            for record in plan.records:
+                record.save()
     return plans
 
 
@@ -141,7 +153,7 @@ def run(args: argparse.Namespace) -> int:
     try:
         text = sys.stdin.read() if args.plan == "-" else Path(args.plan).read_text()
         window, tabs = read_plan(text)
-        plans = build_plans(tabs, save=not args.dry_run)
+        plans = build_plans(tabs, save=not args.dry_run, agent=args.agent)
     except (OSError, PlanError) as error:
         print(f"cc-tty: {args.plan}: {error}", file=sys.stderr)
         return 1
