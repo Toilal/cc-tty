@@ -127,3 +127,9 @@ def tab_name(pid: int, key: str) -> str | None:
     if run and run.kind == "codex" and run.session_id == key and run.running:
         return run.name
     return None
+
+
+def owns(pid: int, key: str) -> bool:
+    return any(
+        record.claude_pid == pid and record.session_id == key for record in live()
+    )

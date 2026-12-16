@@ -6,7 +6,7 @@ import os
 import signal
 import sys
 
-from cc_tty import procs, registry, runs, terminals
+from cc_tty import codex, procs, registry, runs, terminals
 from cc_tty.commands._pick import one_session
 
 
@@ -45,6 +45,9 @@ def run(args: argparse.Namespace) -> int:
         if closed:
             print(f"Closed the terminal of '{label}'.")
             return 0
+    if session.agent == "codex" and not codex.owns(session.pid, session.session_id):
+        print(f"cc-tty: '{label}' is no longer running.", file=sys.stderr)
+        return 1
     mark_closed()
     os.kill(session.pid, signal.SIGTERM)
     if args.keep_shell:

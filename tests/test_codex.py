@@ -157,10 +157,11 @@ def test_codex_name_is_not_a_terminal_title(tui, monkeypatch):
 
     hook(monkeypatch, str(uuid4()))
     [session] = sessions.live()
+    monkeypatch.setattr(procs, "tty_of", lambda pid: None)
     other = macos.Terminal("1", session.name, "/other")
     real = macos.Terminal("2", "some task", session.cwd)
     assert macos.find_terminal([other], session) is None
-    assert macos.find_terminal([other, real], session) == real
+    assert macos.find_terminal([other, real], session) is None
     assert macos.find_terminal([other, real, real], session) is None
 
 
@@ -254,3 +255,56 @@ def test_launched_codex_keeps_tab_name_and_thread(tui, monkeypatch):
     assert run.reload().prompt is None
     assert sessions.find("chosen") == sessions.live()
     assert sessions.find("chosen")[0].session_id == "codex_" + thread
+
+
+@pytest.mark.parametrize("tty", ["/dev/ttys012", None])
+def test_codex_macos_tty(tui, monkeypatch, tty):
+    from cc_tty.terminals.ghostty import macos
+
+    hook(monkeypatch, str(uuid4()))
+    [session] = sessions.live()
+    backend = macos.MacOSBackend()
+    other = macos.Terminal("1", "other", session.cwd)
+    real = macos.Terminal("2", "task", "/shell")
+    monkeypatch.setattr(backend, "terminals", lambda: [other, real])
+    monkeypatch.setattr(procs, "tty_of", lambda pid: tty)
+    calls = []
+
+    def apple(script, *args):
+        if script == macos.LIST_TERMINAL_TTYS:
+            return "1\t/dev/ttys011\n2\t/dev/ttys012"
+        calls.append(args)
+        return "ok"
+
+    monkeypatch.setattr(macos, "osascript", apple)
+    assert backend.focus(session) == bool(tty)
+    assert backend.close(session, lambda: None) == bool(tty)
+    assert calls == ([("focus", "2"), ("close", "2")] if tty else [])
+
+
+@pytest.mark.parametrize("listing", ["", "1\t/dev/a\n2\t/dev/a", "1\t/dev/b"])
+def test_missing_or_ambiguous_macos_device(tui, monkeypatch, listing):
+    from cc_tty.terminals.ghostty import macos
+
+    hook(monkeypatch, str(uuid4()))
+    [session] = sessions.live()
+    monkeypatch.setattr(procs, "tty_of", lambda pid: "/dev/a")
+    monkeypatch.setattr(macos, "osascript", lambda script: listing)
+    assert not macos.MacOSBackend().focus(session)
+
+
+def test_codex_mixed_tabs_and_pid_reuse(tui, monkeypatch):
+    from dataclasses import replace
+
+    from cc_tty.terminals.ghostty import macos
+
+    hook(monkeypatch, str(uuid4()))
+    [session] = sessions.live()
+    backend = macos.MacOSBackend()
+    other = replace(session, pid=234, agent="claude", session_id="other")
+    monkeypatch.setattr(procs, "tty_of", lambda pid: f"/dev/{pid}")
+    monkeypatch.setattr(macos, "osascript", lambda script: "1\t/dev/234\n2\t/dev/321")
+    assert backend._target(other).id == "1"
+    assert backend._target(session).id == "2"
+    tui[321] = procs.ProcInfo(1, "other", "reused")
+    assert backend._target(session) is None
