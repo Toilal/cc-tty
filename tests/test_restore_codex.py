@@ -629,12 +629,21 @@ def test_current_command_close_and_alias(thread, capsys, monkeypatch, order):
 
 
 @pytest.mark.parametrize(
-    "reason", ["different-thread", "ambiguous", "different-surface"]
+    "reason",
+    ["different-thread", "ambiguous", "different-surface", "pid", "start", "later"],
 )
 def test_unrelated_close_never_closes_thread(thread, capsys, reason):
     run = _command(thread)
     if reason == "different-thread":
         runs.bind_command(run, "codex_other")
+    elif reason in ("pid", "start", "later"):
+        if reason == "pid":
+            run.terminal_pid = DEAD + 1
+        elif reason == "start":
+            run.terminal_start = "another"
+        else:
+            run.created_at = thread.started_at + 1
+        run.save()
     elif reason == "different-surface":
         run.terminal_id = "0xdead"
         run.save()
@@ -781,3 +790,62 @@ def test_uncertain_command_stays_manual(thread, reason, capsys, monkeypatch):
     assert tab.command not in capsys.readouterr().out
     main(["restore", tab.key, "--dry-run"])
     assert tab.command in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("missing", ["pid", "start", "both", "thread"])
+@pytest.mark.parametrize("bound", [True, False])
+def test_possible_command_close(thread, missing, bound, capsys):
+    tab = _command(thread)
+    if missing in ("pid", "both"):
+        tab.terminal_pid = None
+    if missing in ("start", "both"):
+        tab.terminal_start = None
+    if missing == "thread":
+        thread.terminal_start = None
+        thread.save()
+    if bound:
+        tab.session_id = KEY
+    tab.save()
+    runs.mark_closed(tab)
+    main(["restore", "--all", "--dry-run"])
+    assert UUID not in capsys.readouterr().out
+    main(["restore", "--closed", "--all", "--dry-run"])
+    result = capsys.readouterr()
+    assert UUID in result.out
+    assert tab.command not in result.out
+    if not bound:
+        assert f"--closed --dry-run {tab.key}" in result.err
+        assert runs.get(tab.run_id).session_id is None
+    assert registry.get(KEY).end_reason is None
+    if bound:
+        main(["restore", "--closed", tab.key, "--dry-run"])
+        assert UUID in capsys.readouterr().out
+
+
+def test_mixed_command_identity_respects_bound_close(thread, capsys):
+    _command(thread)
+    tab = _command(thread)
+    tab.terminal_pid = None
+    tab.session_id = KEY
+    tab.save()
+    runs.mark_closed(tab)
+    main(["restore", "--all", "--dry-run"])
+    assert UUID not in capsys.readouterr().out
+    main(["restore", "--closed", tab.key, "--dry-run"])
+    assert UUID in capsys.readouterr().out
+
+
+def test_reopening_uncertain_closed_command_keeps_evidence(thread, monkeypatch, capsys):
+    tab = _command(thread)
+    tab.terminal_pid = None
+    tab.save()
+    runs.mark_closed(tab)
+    terminal = SimpleNamespace(available=lambda: True, open_tabs=lambda *args: None)
+    monkeypatch.setattr("cc_tty.terminals.backend", lambda: terminal)
+    assert main(["restore", "--closed", tab.key, "--target", "new-window"]) == 0
+    monkeypatch.setattr(runs, "RESTORE_START_SECONDS", 0)
+    capsys.readouterr()
+    main(["restore", "--all", "--dry-run"])
+    assert UUID not in capsys.readouterr().out
+    main(["restore", "--closed", "--all", "--dry-run"])
+    assert UUID in capsys.readouterr().out

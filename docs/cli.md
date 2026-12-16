@@ -251,7 +251,9 @@ but process data is incomplete, automatic restore skips the ambiguous
 command and prints its full `run:…` key. Inspect it with
 `cc-tty restore --dry-run run:…`. To run that original command again,
 including its arguments, select the full key with `cc-tty restore run:…`.
-Use `--closed` as well for a deliberately closed command.
+Use `--closed` as well for a deliberately closed command. If that command
+may have hosted a thread with no recorded end, cc-tty offers the thread
+under `--closed` and leaves it out of automatic crash recovery.
 An untracked shell tab with no recorded overlap remains an ordinary command.
 
 A resumed conversation can also take until the next prompt to appear in
