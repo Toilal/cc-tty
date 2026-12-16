@@ -450,3 +450,18 @@ def test_dead_terminal_waiting_for_reaping(tmp_path, monkeypatch):
     (terminal / "comm").write_text("ghostty")
     (terminal / "stat").write_text("1 (ghostty) Z " + "0 " * 19)
     assert procs._linux_info(1) is None
+
+
+@pytest.mark.parametrize(
+    ("cmd", "local"),
+    [
+        ("env -u CODEX_HOME codex --no-daemon -- 'old prompt'", True),
+        ("env -i --unset=HOME -C /tmp X=1 /bin/codex --no-daemon", True),
+        ("env -u codex echo --no-daemon", False),
+        ("exec -a task codex --no-daemon", True),
+        ("env --chdir=/tmp codex --no-daemon exec test", False),
+        ("env -u CODEX_HOME", False),
+    ],
+)
+def test_env_option_operands(cmd, local):
+    assert runs.codex_command(runs.create("command", "/tmp", cmd, save=False)) is local

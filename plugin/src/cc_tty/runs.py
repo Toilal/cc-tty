@@ -293,12 +293,32 @@ def codex_command(tab: RunRecord) -> bool:
 
 
 def _codex_invocation(words: list[str]) -> bool:
-    for i, word in enumerate(words):
-        if (
-            Path(word).name in ("env", "exec")
-            or word == "--"
-            or re.match(r"^\w+=", word)
-        ):
+    i = 0
+    while i < len(words):
+        word = words[i]
+        if re.match(r"^\w+=", word):
+            i += 1
+            continue
+        wrapper = Path(word).name
+        if wrapper in ("env", "exec"):
+            i += 1
+            takes_value = {"-a", "--argv0"}
+            if wrapper == "env":
+                takes_value.update(
+                    {"-u", "--unset", "-C", "--chdir", "-P", "-S", "--split-string"}
+                )
+            while i < len(words) and words[i].startswith("-"):
+                flag = words[i]
+                i += 1
+                if flag == "--":
+                    break
+                if flag in ("-S", "--split-string") and i < len(words):
+                    try:
+                        return _codex_invocation(shlex.split(words[i]) + words[i + 1 :])
+                    except ValueError:
+                        return False
+                if flag in takes_value:
+                    i += 1
             continue
         if Path(word).name != "codex":
             return False
