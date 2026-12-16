@@ -197,3 +197,21 @@ def test_uncertain_needs_complete_id(thread, query, capsys):
     thread.save()
     main(["restore", query, "--dry-run"])
     assert (UUID in capsys.readouterr().out) == (query == KEY)
+
+
+@pytest.mark.parametrize("owner", ["live", "missing", "gone"])
+def test_lost_launcher_remembers_terminal(thread, owner, capsys, monkeypatch):
+    run = runs.create("codex", thread.cwd, "codex", session_id=KEY)
+    run.restored_at = time.time()
+    run.pid = DEAD
+    run.terminal_pid = {"live": 103, "missing": None, "gone": DEAD}[owner]
+    run.terminal_start = "abc"
+    run.save()
+    monkeypatch.setattr(procs, "is_alive", lambda pid, start: pid == 103)
+    main(["list"])
+    assert (KEY in capsys.readouterr().out) == (owner == "gone")
+    monkeypatch.setattr(procs, "is_alive", lambda pid, start: False)
+    main(["restore", "--all", "--dry-run"])
+    assert (UUID in capsys.readouterr().out) == (owner == "gone")
+    main(["restore", KEY, "--dry-run"])
+    assert UUID in capsys.readouterr().out
