@@ -126,6 +126,9 @@ return ""
 
 # Ghostty 1.4 exposes the terminal device. Keep the query separate so an
 # older dictionary can still compile the scripts used by Claude Code.
+VERSION = _script('tell application "Ghostty" to get version')
+
+
 LIST_TERMINAL_TTYS = _script(
     """
 set sep to character id 9
@@ -416,7 +419,7 @@ class MacOSBackend:
         count = osascript(WINDOW_TAB_COUNT, caller.id)
         return int(count) if count.isdigit() else None
 
-    def _target(self, session: Session) -> Terminal | None:
+    def _target(self, session: Session, *, closing: bool = False) -> Terminal | None:
         # A Codex title can even collide with a Claude session name. In
         # mixed terminals use the device on both sides, independent of titles.
         if session.agent != "codex" and not codex.live():
@@ -429,11 +432,14 @@ class MacOSBackend:
         except Unresponsive:
             raise
         except Error:
-            # Ghostty 1.3 has no tty property. Retain the original
-            # Claude resolver there, never infer a Codex tab from its title.
-            if session.agent == "codex":
+            # 1.3 has no tty property. Only allow the older resolver
+            # for non-destructive Claude focus on that version. Returning
+            # None for close lets the CLI stop just the selected process.
+            if session.agent == "codex" or not re.match(
+                r"^1\.3(?:\.|$)", osascript(VERSION)
+            ):
                 raise
-            return find_terminal(self.terminals(), session)
+            return None if closing else find_terminal(self.terminals(), session)
         ids = [
             row.partition("\t")[0]
             for row in listing.splitlines()
@@ -466,7 +472,7 @@ class MacOSBackend:
         return list(windows.values())
 
     def close(self, session: Session, closing: Callable[[], None]) -> bool:
-        terminal = self._target(session)
+        terminal = self._target(session, closing=True)
         if terminal is None:
             return False
         closing()

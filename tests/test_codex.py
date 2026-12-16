@@ -456,12 +456,14 @@ def test_older_ghostty_keeps_claude_controls(tui, monkeypatch):
     def apple(script, *args):
         if script == macos.LIST_TERMINAL_TTYS:
             raise macos.Error("unsupported property")
+        if script == macos.VERSION:
+            return "1.3.2"
         assert args[1] == "1"
         return "ok"
 
     monkeypatch.setattr(macos, "osascript", apple)
     assert backend.focus(other)
-    assert backend.close(other, lambda: None)
+    assert not backend.close(other, lambda: pytest.fail("guessed a terminal"))
     assert not backend.focus(session)
 
 
@@ -496,3 +498,36 @@ def test_close_preserves_the_surviving_launcher(tui, monkeypatch):
     assert not launchers[322].reload().running
     tui[322] = procs.ProcInfo(1, "gone", "reused")
     assert sessions.find("task321")[0].pid == 321
+
+
+@pytest.mark.parametrize("version", ["1.4.0", "", "1.30.0"])
+def test_failed_device_query_never_closes_by_title(tui, monkeypatch, version):
+    from dataclasses import replace
+
+    from cc_tty.terminals.ghostty import macos
+
+    hook(monkeypatch, str(uuid4()))
+    [session] = sessions.live()
+    other = replace(session, pid=234, agent="claude", name="api", session_id="other")
+    backend = macos.MacOSBackend()
+    monkeypatch.setattr(procs, "tty_of", lambda pid: f"/dev/{pid}")
+    monkeypatch.setattr(
+        backend,
+        "terminals",
+        lambda: [
+            macos.Terminal("1", "api", session.cwd),
+            macos.Terminal("2", "changed", session.cwd),
+        ],
+    )
+
+    def apple(script, *args):
+        if script == macos.LIST_TERMINAL_TTYS:
+            raise macos.Error("AppleScript error -1728")
+        if script == getattr(macos, "VERSION", None):
+            return version
+        pytest.fail("acted on the wrong terminal")
+
+    monkeypatch.setattr(macos, "osascript", apple)
+    assert not backend.focus(other)
+    with pytest.raises(macos.Error, match="1728"):
+        backend.close(other, lambda: pytest.fail("marked the wrong session"))
