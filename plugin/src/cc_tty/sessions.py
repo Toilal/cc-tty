@@ -9,7 +9,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from cc_tty import claude, procs, registry, repos
+from cc_tty import agents, claude, procs, registry, repos
 
 
 @dataclass
@@ -26,6 +26,7 @@ class Session:
     started_at: float = 0.0
     remote_control: bool = False
     handed_over_by: str | None = None
+    agent: agents.Agent = "claude"
 
 
 def known_config_dirs() -> list[str | None]:
@@ -42,7 +43,11 @@ def live() -> list[Session]:
         # Within the snapshot: off Linux it tells each process's start, by which
         # its environment is kept from one call to the next.
         for entry in entries:
-            if entry.kind not in (None, "interactive") or entry.session_id in found:
+            if (
+                entry.session_id.startswith(agents.CODEX_PREFIX)
+                or entry.kind not in (None, "interactive")
+                or entry.session_id in found
+            ):
                 continue
             root = repos.repo_root(entry.cwd) if entry.cwd else None
             surface = procs.environ_var(entry.pid, "GHOSTTY_SURFACE_ID")
@@ -70,6 +75,8 @@ def canonical_id(session_id: str) -> str:
     then runs in a `bg` job under its own id, and the tab keeps its entry, whose
     `parkedJobId` names the job. The link is recorded for `restore`, which finds no
     entry left after a crash."""
+    if session_id.startswith(agents.CODEX_PREFIX):
+        return session_id
     with procs.snapshot():
         entries = claude.live_sessions(known_config_dirs())
     job = next(
@@ -106,7 +113,7 @@ def address(session_id: str) -> str | None:
     whatever its config dir: the socket Claude Code listens on, named after its
     pid. Claude Code addresses a session by its id only within its own config dir."""
     found = next((s for s in live() if s.session_id == session_id), None)
-    if found is None:
+    if found is None or found.agent != "claude":
         return None
     runtime = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
     socket = Path(runtime) / "cc-socks" / f"{found.pid}.sock"

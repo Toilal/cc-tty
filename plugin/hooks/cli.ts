@@ -7,6 +7,7 @@ import type { Session } from './session'
 
 export type TabSession = {
   session_id: string
+  agent?: string
   pid: number
   cwd: string
   name: string | null

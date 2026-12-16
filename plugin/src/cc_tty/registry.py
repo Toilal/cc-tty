@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cc_tty import __version__, claude, procs, state
+from cc_tty import __version__, agents, claude, procs, state
 
 # The one SessionEnd reason that leaves a session restorable: "other" covers signals
 # (SIGHUP, SIGTERM), until Ghostty turns out to have outlived it
@@ -73,6 +73,8 @@ class SessionRecord:
     start_source: str | None = None
     other: dict[str, Any] = field(default_factory=dict, repr=False)
 
+    agent: agents.Agent = "claude"
+
     @property
     def running(self) -> bool:
         return (
@@ -91,6 +93,7 @@ class SessionRecord:
         return self.ended_at or self.lost_at
 
     def save(self) -> None:
+        agents.native_id(self.agent, self.session_id)
         state.write_json(_path(self.session_id), state.as_data(self), indent=2)
 
     @classmethod
@@ -106,11 +109,11 @@ class SessionRecord:
             return None
         try:
             record = cls(**state.record_arguments(cls, data))
-        except TypeError as error:
+            agents.native_id(record.agent, record.session_id)
+            if path.stem != record.session_id:
+                raise ValueError("session id does not match file name")
+        except (TypeError, ValueError) as error:
             state.rejected(path, str(error))
-            return None
-        if not state.is_id(record.session_id):
-            state.rejected(path, f"not an id: {record.session_id!r}")
             return None
         return record
 
@@ -119,6 +122,13 @@ def get(session_id: str) -> SessionRecord | None:
     if not state.is_id(session_id):
         return None
     return SessionRecord.load(_path(session_id))
+
+
+def allows_claude_fallback(session_id: str) -> bool:
+    """A missing hook permits fallback. A rejected record must stay rejected."""
+    if not state.is_id(session_id) or session_id.startswith(agents.CODEX_PREFIX):
+        return False
+    return not _path(session_id).exists() or get(session_id) is not None
 
 
 def _update(
@@ -178,7 +188,11 @@ def _config_dirs_path() -> Path:
 
 
 def _config_dirs_of(records: list[SessionRecord]) -> list[str]:
-    return list(dict.fromkeys(r.config_dir for r in records if r.config_dir))
+    return list(
+        dict.fromkeys(
+            r.config_dir for r in records if r.agent == "claude" and r.config_dir
+        )
+    )
 
 
 def _indexed(dirs: Any) -> list[str] | None:
@@ -235,7 +249,11 @@ def own_record() -> SessionRecord | None:
     claude_pid = procs.find_claude_pid()
     if claude_pid is None:
         return None
-    mine = [r for r in all_records() if r.claude_pid == claude_pid and r.running]
+    mine = [
+        r
+        for r in all_records()
+        if r.agent == "claude" and r.claude_pid == claude_pid and r.running
+    ]
     return max(mine, key=lambda r: r.started_at, default=None)
 
 
@@ -284,6 +302,7 @@ def record_turn(hook_input: dict[str, Any]) -> None:
     session_id = hook_input.get("session_id")
     if not session_id:
         return
+    agents.native_id("claude", session_id)
     record = get(session_id)
     if record is None:
         record_start(hook_input)
@@ -376,6 +395,7 @@ def mark_closed(
     def close(record: SessionRecord | None) -> SessionRecord:
         record = record or SessionRecord(
             session_id=session_id,
+            agent="codex" if session_id.startswith(agents.CODEX_PREFIX) else "claude",
             cwd=cwd,
             config_dir=config_dir,
             claude_pid=claude_pid,

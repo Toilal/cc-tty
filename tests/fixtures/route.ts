@@ -5,6 +5,7 @@ export default {
   "sessions": [
     {
       "session_id": "api-id",
+      "agent": "claude",
       "pid": 4242,
       "cwd": "/work/api",
       "name": "api",
