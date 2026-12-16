@@ -9,6 +9,7 @@ record is either:
 
 - `command`: a command of the user's (`open-tab --run`, `split --run`), restarted as
   is by `restore`;
+- `codex`: a local Codex session. Its launcher consumes the prompt once.
 - `claude`: a Claude session. The launcher follows which session runs in the tab
   (its id changes on `/clear`), so `restore` resumes that conversation, even on an
   account whose Claude Code does not run cc-tty's hooks. Its first prompt, a
@@ -42,7 +43,7 @@ from cc_tty import agents, claude, procs, registry, selfcmd, state
 TITLE_PREFIX = "▶ "
 EXITED = "exited"
 INTERRUPTED = "signal"
-Kind = Literal["command", "claude"]
+Kind = Literal["command", "claude", "codex"]
 # How long a tab `restore` reopens may take to start: until then, what it brings
 # back is no longer to restore.
 RESTORE_START_SECONDS = 60.0
@@ -100,7 +101,7 @@ class RunRecord:
     @property
     def key(self) -> str:
         """Its id in layout snapshots: a Claude tab's is its session's."""
-        if self.kind == "claude" and self.session_id:
+        if self.kind != "command" and self.session_id:
             return self.session_id
         return f"run:{self.run_id}"
 
@@ -227,14 +228,14 @@ def _from_data(data: Any, path: Path) -> RunRecord | None:
         state.rejected(path, f"not an id: {record.run_id!r}")
         return None
     if (
-        record.kind not in ("claude", "command")
+        record.kind not in ("claude", "command", "codex")
         or data.get("agent", record.kind) != record.kind
     ):
         state.rejected(path, "unknown or inconsistent run agent")
         return None
-    if record.kind == "claude" and record.session_id is not None:
+    if record.kind != "command" and record.session_id is not None:
         try:
-            agents.native_id("claude", record.session_id)
+            agents.native_id(record.kind, record.session_id)
         except ValueError as error:
             state.rejected(path, str(error))
             return None
@@ -355,6 +356,8 @@ def mark_closed(record: RunRecord) -> None:
     record.ended_at, record.end_reason = time.time(), registry.CLOSED
 
     def close(found: RunRecord) -> bool:
+        if found.kind == "codex":
+            found.prompt = None
         found.ended_at, found.end_reason = record.ended_at, record.end_reason
         return True
 
@@ -406,6 +409,8 @@ def command_env(record: RunRecord, base: Mapping[str, str]) -> dict[str, str]:
     """The environment of the record's command: `base`, the launcher's, with what
     the record adds."""
     env = {**base, RUN_ID_ENV: record.run_id}
+    if record.kind == "codex" and record.config_dir:
+        env["CODEX_HOME"] = record.config_dir
     if record.handed_over_by:
         env[HANDED_OVER_BY_ENV] = record.handed_over_by
     if record.account:

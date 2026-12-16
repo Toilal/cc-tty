@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -294,7 +295,12 @@ def run(args: argparse.Namespace) -> int:
     pid = os.getpid()
     proc_start, terminal = procs.proc_start(pid), procs.terminal_of(pid)
 
+    prompt: str | None = None
+
     def started_here(record: runs.RunRecord) -> bool:
+        nonlocal prompt
+        if record.kind == "codex":
+            prompt, record.prompt = record.prompt, None
         record.pid, record.proc_start = pid, proc_start
         record.terminal_id = os.environ.get("GHOSTTY_SURFACE_ID")
         record.terminal_pid, record.terminal_start = terminal or (None, None)
@@ -312,7 +318,16 @@ def run(args: argparse.Namespace) -> int:
         os.chdir(record.cwd)
     except OSError as error:
         print(f"cc-tty: {error}", file=sys.stderr)
-    argv, relayed = command_argv(shell, record.command_line)
+        if record.kind == "codex":
+            runs.end(run_id, runs.EXITED)
+            return 1
+    if record.kind == "codex":
+        argv = shlex.split(record.command)
+        if prompt is not None:
+            argv.extend(["--", prompt])
+        relayed: dict[str, str] = {}
+    else:
+        argv, relayed = command_argv(shell, record.command_line)
     child = subprocess.Popen(
         argv, env={**runs.command_env(record, os.environ), **relayed}
     )
@@ -324,7 +339,7 @@ def run(args: argparse.Namespace) -> int:
         ).start()
     code = child.wait()
     runs.end(run_id, runs.EXITED)
-    if record.kind == "claude" and code == 0:
+    if record.kind != "command" and code == 0:
         # Claude was quit (`/exit`): its tab goes with it.
         return 0
     # Over, nothing left to restore: the tab becomes a plain shell, so a command's

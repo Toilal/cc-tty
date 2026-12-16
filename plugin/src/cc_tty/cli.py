@@ -107,7 +107,7 @@ def _add_selection_arguments(parser: argparse.ArgumentParser) -> None:
 
 def _add_tab_content_arguments(parser: argparse.ArgumentParser) -> None:
     what = parser.add_mutually_exclusive_group()
-    what.add_argument("--prompt", help="first prompt of the new Claude session")
+    what.add_argument("--prompt", help="first prompt of the new session")
     what.add_argument(
         "--run",
         metavar="COMMAND",
@@ -241,6 +241,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_tab_content_arguments(open_tab)
     open_tab.add_argument(
+        "--agent", choices=("claude", "codex"), help="session agent (default: claude)"
+    )
+    open_tab.add_argument(
         "--window", action="store_true", help="open it in a new window"
     )
     open_tab.add_argument(
@@ -287,6 +290,12 @@ def build_parser() -> argparse.ArgumentParser:
         "open-tabs",
         "open the tabs of a JSON plan, each with its panes, one after another",
         "open_tabs",
+    )
+    open_tabs.add_argument(
+        "--agent",
+        choices=("claude", "codex"),
+        default="claude",
+        help="default agent for session tabs",
     )
     open_tabs.add_argument("plan", help="the plan's JSON file, or - for stdin")
     open_tabs.add_argument(

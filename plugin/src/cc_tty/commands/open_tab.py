@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shlex
 import sys
 import time
@@ -9,11 +10,28 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from cc_tty import delegate, locks, registry, runs, sessions, terminals
+from cc_tty import agents, delegate, locks, registry, runs, sessions, terminals
 
 TAB_START_TIMEOUT = 15.0
 # Under the mod's 60 s limit on a cc-tty command, above a split's own lock.
 OPENING_LOCK_TIMEOUT = 45.0
+
+
+def codex_tab(
+    directory: Path, name: str | None, prompt: str | None, save: bool
+) -> runs.RunRecord:
+    if prompt and "\x00" in prompt:
+        raise PlanError("a Codex prompt cannot contain NUL")
+    home = os.environ.get("CODEX_HOME") or str(Path.home() / ".codex")
+    return runs.create(
+        "codex",
+        directory,
+        shlex.join(agents.launch("codex")),
+        name,
+        config_dir=str(Path(home).absolute()),
+        save=save,
+        prompt=prompt,
+    )
 
 
 def new_tab_record(args: argparse.Namespace) -> runs.RunRecord | None:
@@ -24,6 +42,9 @@ def new_tab_record(args: argparse.Namespace) -> runs.RunRecord | None:
         return None
     # A dry run records nothing: no tab will run it.
     save = not args.dry_run
+    agent = getattr(args, "agent", None)
+    if agent and args.run is not None:
+        raise PlanError("--agent and --run exclude each other")
     if args.run:
         return runs.create(
             "command",
@@ -36,6 +57,10 @@ def new_tab_record(args: argparse.Namespace) -> runs.RunRecord | None:
     handed_over_by = getattr(args, "handed_over_by", None)
     live = sessions.live()
     name = args.name or delegate.session_name_for(directory, handed_over_by, live)
+    if agent == "codex":
+        if handed_over_by is not None:
+            raise PlanError("--handed-over-by requires Claude Code")
+        return codex_tab(directory, name, args.prompt, save)
     parent = delegate.opener(live, handed_over_by)
     remote_control = parent is not None and parent.remote_control
     return runs.create(
@@ -50,6 +75,8 @@ def new_tab_record(args: argparse.Namespace) -> runs.RunRecord | None:
 
 
 def describe(record: runs.RunRecord) -> str:
+    if record.kind == "codex":
+        return f"Codex '{record.name}' in {record.cwd}"
     what = "Claude" if record.kind == "claude" else f"`{record.command}`"
     return f"{what} '{record.name}' in {record.cwd}"
 
@@ -235,7 +262,10 @@ def open_planned(
 def print_plans(plans: list[TabPlan]) -> None:
     for plan in plans:
         for record in plan.records:
-            print(f"cd {shlex.quote(record.cwd)} && {record.command_line}")
+            line = record.command_line
+            if record.kind == "codex" and record.prompt:
+                line = record.command + " -- '[prompt omitted]'"
+            print(f"cd {shlex.quote(record.cwd)} && {line}")
 
 
 def drivable(terminal: terminals.Backend) -> bool:
@@ -253,10 +283,10 @@ def run(args: argparse.Namespace) -> int:
     try:
         specs = pane_specs(args)
         plan_panes(specs, ".", save=False)
-    except PlanError as error:
+        record = new_tab_record(args)
+    except (PlanError, OSError) as error:
         print(f"cc-tty: {error}", file=sys.stderr)
         return 1
-    record = new_tab_record(args)
     if record is None:
         return 1
     plan = TabPlan(record, plan_panes(specs, record.cwd, save=not args.dry_run))

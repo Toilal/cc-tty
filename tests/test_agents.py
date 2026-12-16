@@ -80,7 +80,7 @@ def test_codex_double_receives_native_id(tmp_path, monkeypatch):
     fake.write_text('#!/bin/sh\necho "$@"\n')
     fake.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path))
-    assert agents.launch("codex", "api", True) == [str(fake)]
+    assert agents.launch("codex", "api", True) == [str(fake), "--no-daemon"]
     args = agents.resume("codex", agents.reference("codex", ID))
     assert subprocess.check_output(args, text=True) == f"resume {ID}\n"
 

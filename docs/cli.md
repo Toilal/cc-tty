@@ -131,8 +131,22 @@ cc-tty open-tab /work/api --prompt "fix the login test"   # new tab, session "ap
 cc-tty open-tab /work/api --name api-review      # ... named api-review
 cc-tty open-tab /work/api --dry-run              # print the tab's command only
 cc-tty open-tab /work/api --run "npm run dev"    # a tab running a command
+cc-tty open-tab /work/api --agent codex --prompt "fix the login test"
 cc-tty open-tab /work/api --window               # ... in a new window
 ```
+
+Sessions default to Claude Code. Choose `--agent codex` to launch Codex CLI
+(tested with 0.172.0). cc-tty finds `codex` on your `PATH` before opening the tab
+and keeps your `CODEX_HOME` (default `~/.codex`). It uses `codex --no-daemon` so
+the session's hooks belong to that tab. Use the same flag when starting Codex
+by hand. A new conversation can start its hooks on the first turn.
+
+Use `--prompt=--example` for a prompt starting with a dash. The launcher passes it
+as one argument after `--` and clears it from the private run record at startup.
+A tab that never starts can retain its pending prompt until cleanup. `--dry-run`
+shows the command with the Codex prompt omitted and records nothing. Codex tabs
+ignore Claude account pins and Remote Control. `--handed-over-by` is for Claude.
+Omit `--agent` with `--run`.
 
 With panes, `open-tab` returns once the tab and all its panes are open:
 
@@ -165,6 +179,7 @@ repository, a worktree of it included, it takes the repository's name alone.
 
 ```sh
 cc-tty open-tabs plan.json             # several tabs from a JSON plan (- for stdin)
+cc-tty open-tabs plan.json --agent codex  # default for session tabs
 cc-tty open-tabs plan.json --dry-run   # print the commands only
 ```
 
@@ -179,6 +194,11 @@ window:
              {"run": "npm test -- --watch", "name": "web-tests", "direction": "down"}]}
 ]
 ```
+
+Set `"agent": "codex"` or `"agent": "claude"` on a session tab to override
+the plan default. Command tabs ignore the plan default and cannot set their
+own agent. An invalid agent or missing Codex executable stops the entire plan
+before any tab opens.
 
 A tab takes `dir` (default `.`), and optionally `name`, `prompt` or `run`, as
 `open-tab` does; a pane takes `run`, and optionally `name`, `direction` and `beside`
