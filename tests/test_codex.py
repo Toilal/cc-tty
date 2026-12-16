@@ -206,3 +206,51 @@ def test_doctor_keeps_claude_options_and_ignores_codex_for_the_mod(tui, monkeypa
         "ok",
         "warn",
     )
+
+
+def test_ps_hides_only_the_launcher_of_a_live_codex(tui, monkeypatch, capsys):
+    from cc_tty import runs
+
+    thread = str(uuid4())
+    tui[321] = procs.ProcInfo(210, "codex", "started")
+    for pid in (210, 211):
+        tui[pid] = procs.ProcInfo(123, "launcher", "earlier")
+        run = runs.create("command", "/repo", "codex --no-daemon", name=f"task{pid}")
+        run.pid = pid
+        run.terminal_id = "bc00"
+        run.save()
+        if pid == 210:
+            monkeypatch.setenv(runs.RUN_ID_ENV, run.run_id)
+    hook(monkeypatch, thread)
+    assert main(["ps", "--json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert [row["kind"] for row in rows] == ["codex", "command"]
+    assert rows[-1]["pid"] == 211
+    hook(monkeypatch, thread, "SessionEnd")
+    assert main(["ps", "--json"]) == 0
+    assert {row["pid"] for row in json.loads(capsys.readouterr().out)} == {210, 211}
+
+
+def test_launched_codex_keeps_tab_name_and_thread(tui, monkeypatch):
+    from cc_tty import runs
+
+    thread = str(uuid4())
+    tui[321] = procs.ProcInfo(210, "codex", "started")
+    tui[210] = procs.ProcInfo(123, "launcher", "earlier")
+    run = runs.create(
+        "codex", "/repo", "codex --no-daemon", name="chosen", prompt="task"
+    )
+    run.pid = 210
+    run.terminal_id = "bc00"
+    run.save()
+    monkeypatch.setenv(runs.RUN_ID_ENV, run.run_id)
+    monkeypatch.setattr(
+        procs,
+        "environ_var",
+        lambda pid, key: run.run_id if key == runs.RUN_ID_ENV else None,
+    )
+    hook(monkeypatch, thread)
+    assert run.reload().session_id == "codex_" + thread
+    assert run.reload().prompt is None
+    assert sessions.find("chosen") == sessions.live()
+    assert sessions.find("chosen")[0].session_id == "codex_" + thread

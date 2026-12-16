@@ -107,7 +107,7 @@ def record(payload: dict[str, Any]) -> None:
             run = runs.get(run_id)
             if (
                 run
-                and str(run.kind) == "codex"
+                and run.kind == "codex"
                 and run.running
                 and run.terminal_id == surface
                 and run.pid in procs.tab_processes(pid)
@@ -119,3 +119,11 @@ def record(payload: dict[str, Any]) -> None:
 
     with procs.snapshot():
         state.update(_index(), change)
+
+
+def tab_name(pid: int, key: str) -> str | None:
+    run_id = procs.environ_var(pid, runs.RUN_ID_ENV)
+    run = runs.get(run_id) if run_id else None
+    if run and run.kind == "codex" and run.session_id == key and run.running:
+        return run.name
+    return None

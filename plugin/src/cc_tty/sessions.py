@@ -75,7 +75,8 @@ def live() -> list[Session]:
                 session_id=record.session_id,
                 pid=record.claude_pid,
                 cwd=record.cwd,
-                name=f"codex-{repos.name_for(Path(record.cwd))}",
+                name=codex.tab_name(record.claude_pid, record.session_id)
+                or f"codex-{repos.name_for(Path(record.cwd))}",
                 account=None,
                 config_dir=record.config_dir,
                 repo=str(root) if root else None,

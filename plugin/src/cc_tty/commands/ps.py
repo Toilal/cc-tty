@@ -26,7 +26,20 @@ def _state(session: sessions.Session) -> str | None:
 def run(args: argparse.Namespace) -> int:
     found: list[tuple[sessions.Session, str]] = [(s, s.agent) for s in sessions.live()]
     if not args.account:
-        found += [(as_session(r), "command") for r in runs.live("command")]
+        # A shell command can itself start an interactive Codex. Its
+        # launcher and the session then select the same physical tab.
+        with procs.snapshot():
+            launchers = {
+                (pid, s.terminal_id)
+                for s, kind in found
+                if kind == "codex"
+                for pid in procs.tab_processes(s.pid)
+            }
+        found += [
+            (as_session(r), "command")
+            for r in runs.live("command")
+            if (r.pid, r.terminal_id) not in launchers
+        ]
     if args.repo:
         root = repos.repo_root(args.repo)
         found = [(s, k) for s, k in found if root and s.repo == str(root)]
