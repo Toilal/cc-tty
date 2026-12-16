@@ -221,6 +221,7 @@ def _codex() -> list[Check]:
                 hook.get("type") == "command"
                 and hook.get("command") == "cc-tty hook codex"
                 for group in events[event]
+                if group.get("matcher") in (None, "", "*", ".*")
                 for hook in group["hooks"]
             )
             for event in ("SessionStart", "SessionEnd")

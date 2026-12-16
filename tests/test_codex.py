@@ -177,3 +177,14 @@ def test_interactive_arguments_may_name_commands(tui, monkeypatch, args):
     monkeypatch.setattr(procs, "_codex_args", lambda pid: ["--no-daemon", *args])
     hook(monkeypatch, str(uuid4()))
     assert len(sessions.live()) == 1
+
+
+def test_doctor_rejects_filtered_registration(tui):
+    codex.home().mkdir(exist_ok=True)
+    hook = {"type": "command", "command": "cc-tty hook codex"}
+    events = {
+        "SessionStart": [{"matcher": "resume", "hooks": [hook]}],
+        "SessionEnd": [{"hooks": [hook]}],
+    }
+    (codex.home() / "hooks.json").write_text(json.dumps({"hooks": events}))
+    assert doctor._codex()[0].status == doctor.WARN
