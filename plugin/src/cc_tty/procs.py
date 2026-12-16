@@ -448,13 +448,7 @@ def codex_tui() -> tuple[int, str] | None:
         if not process:
             break
         if process.comm == "codex":
-            args = _codex_args(pid)
-            # A prompt after -- is literal, even if it reads "exec".
-            options = args[: args.index("--")] if "--" in args else args
-            if "--no-daemon" not in options or any(
-                word in {"exec", "e", "app-server", "review", "exec-server"}
-                for word in options
-            ):
+            if not _interactive_codex(_codex_args(pid)):
                 return None
             return pid, process.start
         pid = process.parent
@@ -471,3 +465,48 @@ def has_ancestor(target: int) -> bool:
             break
         pid = parent
     return False
+
+
+def _interactive_codex(args: list[str]) -> bool:
+    # Only the first positional argument can be a subcommand. On macOS
+    # ps also splits a quoted prompt into separate words.
+    values = {
+        "-c",
+        "--config",
+        "--enable",
+        "--disable",
+        "--remote",
+        "--remote-auth-token-env",
+        "-i",
+        "--image",
+        "-m",
+        "--model",
+        "--local-provider",
+        "-p",
+        "--profile",
+        "-s",
+        "--sandbox",
+        "-C",
+        "--cd",
+        "--add-dir",
+        "-a",
+        "--ask-for-approval",
+    }
+    words = iter(args)
+    local = False
+    for word in words:
+        if word == "--":
+            break
+        if word in values:
+            next(words, None)
+        elif word == "--no-daemon":
+            local = True
+        elif not word.startswith("-"):
+            return local and word not in {
+                "exec",
+                "e",
+                "app-server",
+                "review",
+                "exec-server",
+            }
+    return local
