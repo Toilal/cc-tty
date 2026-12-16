@@ -83,3 +83,27 @@ def test_codex_double_receives_native_id(tmp_path, monkeypatch):
     assert agents.launch("codex", "api", True) == [str(fake)]
     args = agents.resume("codex", agents.reference("codex", ID))
     assert subprocess.check_output(args, text=True) == f"resume {ID}\n"
+
+
+@pytest.mark.parametrize("event", ["close", "start", "turn", "save"])
+@pytest.mark.parametrize("agent", [None, "claude", "future"])
+def test_writes_preserve_unknown_agent_records(event, agent):
+    if agent:
+        path = _write({"agent": agent, "extra": 7})
+        before = path.read_bytes()
+    if event == "close":
+        registry.mark_closed(ID, "/repo", None, None)
+    elif event == "save":
+        registry.SessionRecord(ID, "/repo").save()
+    elif event == "turn":
+        registry.record_turn({"session_id": ID, "cwd": "/repo"})
+    else:
+        registry.record_start({"session_id": ID, "cwd": "/repo"})
+    if agent == "future":
+        assert path.read_bytes() == before
+        assert registry.get(ID) is None
+        assert not restore.from_registry(0, closed=True)
+    else:
+        assert registry.get(ID).agent == "claude"
+        if agent:
+            assert registry.get(ID).other["extra"] == 7

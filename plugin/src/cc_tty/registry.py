@@ -92,9 +92,15 @@ class SessionRecord:
         """When it ended, as recorded: by its end hook, else once found gone."""
         return self.ended_at or self.lost_at
 
-    def save(self) -> None:
+    def save(self) -> bool:
         agents.native_id(self.agent, self.session_id)
-        state.write_json(_path(self.session_id), state.as_data(self), indent=2)
+
+        def replace(current: SessionRecord | None) -> SessionRecord:
+            if current is not None:
+                self.other = {**current.other, **self.other}
+            return self
+
+        return _update(self.session_id, replace) is not None
 
     @classmethod
     def load(cls, path: Path) -> SessionRecord | None:
@@ -142,6 +148,10 @@ def _update(
 
     def apply(data: Any) -> Any:
         record = SessionRecord.from_data(data, path)
+        # A rejected record still belongs to its writer. Only a missing one
+        # can be created by a hook or by closing an unrecorded session.
+        if record is None and data is not None:
+            return None
         changed = change(record)
         after[0] = changed or record
         return None if changed is None else state.as_data(changed)
@@ -277,7 +287,8 @@ def record_start(hook_input: dict[str, Any]) -> SessionRecord | None:
         plugin_version=__version__,
         start_source=hook_input.get("source"),
     )
-    record.save()
+    if not record.save():
+        return None
     if record.config_dir:
         _index_config_dirs(record.config_dir)
     return record
@@ -389,7 +400,7 @@ def settle_closed_tabs(min_age: float = SETTLE_DELAY_SECONDS) -> None:
 
 def mark_closed(
     session_id: str, cwd: str, config_dir: str | None, claude_pid: int | None
-) -> SessionRecord:
+) -> SessionRecord | None:
     """Record a session as deliberately closed, before its process is signalled."""
 
     def close(record: SessionRecord | None) -> SessionRecord:
@@ -405,9 +416,7 @@ def mark_closed(
         record.end_reason = CLOSED
         return record
 
-    closed = _update(session_id, close)
-    assert closed is not None
-    return closed
+    return _update(session_id, close)
 
 
 def prune(max_age_seconds: float) -> int:
