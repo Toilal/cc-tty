@@ -56,8 +56,12 @@ def launch(
     else:
         # Ghostty can launch the tab with a different PATH. Resolve the npm
         # entry point's interpreter here as well as the script itself.
-        with Path(args[0]).open("rb") as stream:
-            npm = stream.readline(64).split() == [b"#!/usr/bin/env", b"node"]
+        try:
+            with Path(args[0]).open("rb") as stream:
+                npm = stream.readline(64).split() == [b"#!/usr/bin/env", b"node"]
+        except PermissionError:
+            # Native executables can be execute-only.
+            npm = False
         if npm:
             node = shutil.which("node")
             if not node:
