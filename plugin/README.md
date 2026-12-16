@@ -11,7 +11,7 @@ terminal crashes, they all come back.
 [Ghostty](https://ghostty.org) is the reference terminal, and today the only one
 supported, on Linux and macOS: the terminal is driven through one backend per terminal
 and platform, open to others. *An unofficial plugin, not affiliated with the Ghostty
-project.* Claude Code only.
+project.* The plugin runs inside Claude Code. It can also open a new Codex CLI tab.
 
 Install it from Claude Code:
 
@@ -34,7 +34,7 @@ to the ones asking you something. Then ask Claude, in plain words:
 - *"run the dev server in a pane on the right"*: a pane beside this session, where you
   watch the server while Claude goes on;
 - *"fix the login form in ../web"*: Claude asks whether to hand the work over to the
-  session open on that repository, a new tab, or keep it here;
+  Claude session open on that repository, a new Claude or Codex tab, or keep it here;
 - *"which session is waiting for me?"*, *"go to the api tab"*;
 - *"my computer crashed, restore my sessions"*: every interrupted session reopened in
   its window and tab order, each on its own account.
@@ -49,7 +49,7 @@ panes need. Options are set with `/plugin configure`:
 
 ## What it runs, reads and stores
 
-Everything stays on your machine: cc-tty makes no network request of its own. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else.
+cc-tty makes no network request of its own. The Claude or Codex session you choose handles the task as a prompt and may send it to its configured provider. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else.
 
 - **Hooks.** `SessionStart`, `Stop` and `SessionEnd` run
   `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty hook …`, which records the session
@@ -90,7 +90,7 @@ Everything stays on your machine: cc-tty makes no network request of its own. Wi
   - shows the band of the sessions under the prompt (or above it, `band` at `above`);
   - keeps your last prompt in memory, to hand it over to the Claude session you pick
     (`$.session.send`, local; to a session of another Claude account, through that
-    session's socket in `$XDG_RUNTIME_DIR/cc-socks/`); a task handed to a new tab is
+    session's socket in `$XDG_RUNTIME_DIR/cc-socks/`); a task handed to a new Claude or Codex tab is
     that tab's first prompt, written to its record (see below);
   - tells whether the prompt box holds a draft, to call off an automatic switch and
     let the keypad's digits type: from the box's edits, and one read of the box as
@@ -128,9 +128,11 @@ Everything stays on your machine: cc-tty makes no network request of its own. Wi
   Support/cc-tty/` on macOS, `$XDG_STATE_HOME/cc-tty/` when that is set.
   A session's record also keeps the plugin's options, its version and the path of
   the transcript. A tab's record holds the command the tab runs, and the first prompt
-  of a Claude tab (`--prompt`, a task handed over) until its session has taken it;
-  that prompt is passed on `claude`'s command line, which other users of the machine
-  can see with `ps`. The watcher keeps a log of its last 200 decisions
+  of a Claude tab or a Codex tab, including a task handed over. Claude's prompt is
+  cleared when the session takes it. The launcher clears the Codex prompt before
+  starting Codex. If the launcher never starts, the record can retain the prompt
+  until cleanup. Other users of the machine may see prompts in the command lines
+  of `cc-tty`, `claude` or `codex` with `ps`. The watcher keeps a log of its last 200 decisions
   (`events.log`), and files it could not read are noted in `rejected.log`. Records
   are deleted 14 days after their session or tab ended, and only the last 50 layout
   snapshots are kept. Python writes its bytecode cache (`__pycache__`) into the
@@ -138,7 +140,8 @@ Everything stays on your machine: cc-tty makes no network request of its own. Wi
 - **What it runs:** `ghostty` and `gdbus` on Linux, and `bash` on a script it writes
   to its state directory, run as a new window's first tab to open the others;
   `osascript`, `ioreg` (idle time), `ps` and `sysctl` (boot time) on macOS; `claude`
-  to start or resume sessions in the tabs it opens, each tab's command through your
+  to start or resume Claude sessions, `codex --no-daemon` for a new Codex tab
+  (with Node for npm installations), and shell commands through your
   login shell (`$SHELL -l`). Once a command tab's command ends, its shell starts with
   rc files cc-tty writes to its state directory (bash `--rcfile`, zsh `ZDOTDIR`),
   which load yours, put the command in the history and keep the tab's title (`■

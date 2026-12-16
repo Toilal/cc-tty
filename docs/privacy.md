@@ -1,11 +1,10 @@
 # Privacy
 
 cc-tty (the `cc-tty` plugin for Claude Code, and the `cc-tty` command) collects
-no data. It makes no network request of its own: nothing it reads or stores leaves
-your machine, and nobody, its author included, receives anything from it. It has no
-account, no analytics and no telemetry.
+no telemetry and makes no network request of its own. When you hand over a task,
+the receiving agent can send it to its configured model provider.
 
-One exception, which you can turn off: with the `classify_answers` option on (the
+With the `classify_answers` option on (the
 default), as each turn ends, cc-tty asks Claude Code
 for one small model call (haiku) on the end of that turn's answer, to tell whether it
 leaves something to you. That text goes through the session's own Claude Code client
@@ -42,9 +41,10 @@ Linux, `~/Library/Application Support/cc-tty/` on macOS,
 - a record of each Claude session (its id, directory, Claude config directory,
   terminal tab, how it ended, the plugin's options and version), deleted 14 days after
   the session ended;
-- a record of each tab cc-tty opens (the command it runs and, for a new Claude
-  session, its first prompt until the session has taken it), deleted 14 days after
-  the tab closed;
+- a record of each tab cc-tty opens, deleted 14 days after the tab closed. It
+  contains the command and any first prompt until Claude takes it or the launcher
+  reads it to start Codex. If the launcher never starts, the prompt can remain
+  until cleanup. Other local users may see prompts in process arguments with `ps`.
 - snapshots of the terminal's windows and tab titles, to reopen tabs in their places: the
   last 50 are kept;
 - the log of the automatic switches (its last 200 entries) and a note of any of its
@@ -52,9 +52,9 @@ Linux, `~/Library/Application Support/cc-tty/` on macOS,
 
 ## What it shares
 
-Nothing, with anyone. A task you hand over to another Claude session goes to that
+A task you hand over to another Claude session goes to that
 session, on this machine, through Claude Code's own local delivery; a task handed to
-a new tab is that tab's first prompt.
+a new Claude or Codex tab is that tab's first prompt.
 
 ## Deleting it all
 
