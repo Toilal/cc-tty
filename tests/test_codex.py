@@ -385,3 +385,28 @@ def test_macos_codex_argv(tui, monkeypatch, argv, expected):
 )
 def test_codex_global_options(args, expected):
     assert procs._interactive_codex(args) == expected
+
+
+@pytest.mark.parametrize("event", ["old-end", "new-end", "reused", "switch"])
+def test_resume_keeps_another_live_owner(tui, monkeypatch, event):
+    thread = str(uuid4())
+    hook(monkeypatch, thread)
+    tui[322] = procs.ProcInfo(123, "codex", "new")
+    monkeypatch.setattr(procs.os, "getppid", lambda: 322)
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "bc01")
+    hook(monkeypatch, thread, source="resume")
+    assert [s.pid for s in sessions.live()] == [322]
+    if event == "reused":
+        tui[322] = procs.ProcInfo(123, "codex", "reused")
+    elif event == "switch":
+        hook(monkeypatch, str(uuid4()), source="resume")
+    else:
+        if event == "old-end":
+            monkeypatch.setattr(procs.os, "getppid", lambda: 321)
+        hook(monkeypatch, thread, "SessionEnd", reason="other")
+    [owner] = sessions.find("codex_" + thread)
+    assert (owner.pid, owner.terminal_id) == (
+        (322, "bc01") if event == "old-end" else (321, "bc00")
+    )
+    if event != "reused":
+        assert registry.get(owner.session_id).claude_pid == owner.pid
