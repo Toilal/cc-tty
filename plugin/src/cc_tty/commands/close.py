@@ -26,7 +26,9 @@ def run(args: argparse.Namespace) -> int:
     session = one_session(args.session)
     if session is None:
         return 1
-    if session.pid == procs.find_claude_pid():
+    if session.pid == procs.find_claude_pid() or (
+        session.agent == "codex" and procs.has_ancestor(session.pid)
+    ):
         print("cc-tty: refusing to close the session running this command.")
         return 1
 

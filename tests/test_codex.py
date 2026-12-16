@@ -138,3 +138,15 @@ def test_doctor_checks_both_commands(tui, monkeypatch):
         ]
         (codex.home() / "hooks.json").write_text(json.dumps({"hooks": hooks}))
         assert doctor._codex()[0].status == status
+
+
+@pytest.mark.parametrize("options", [[], ["--keep-shell"]])
+def test_codex_cannot_close_its_own_tab(tui, monkeypatch, options):
+    thread = str(uuid4())
+    hook(monkeypatch, thread)
+    monkeypatch.setattr(
+        terminals, "backend", lambda: pytest.fail("closed own terminal")
+    )
+    monkeypatch.setattr("os.kill", lambda *a: pytest.fail("signalled self"))
+    assert main(["close", "codex_" + thread, *options]) == 1
+    assert len(sessions.live()) == 1
