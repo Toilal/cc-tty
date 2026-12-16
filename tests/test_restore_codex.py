@@ -203,7 +203,7 @@ def test_manual_resume_binds_old_command(thread, monkeypatch, capsys, reason):
     )
     assert registry.get(KEY).terminal_id == "0xdead"
     main(["restore", "--all", "--dry-run"])
-    assert "-- old" not in capsys.readouterr().out
+    assert ("-- old" in capsys.readouterr().out) == (reason == "missing")
     assert runs.get(run.run_id).session_id == (None if reason == "missing" else KEY)
 
 
@@ -237,7 +237,8 @@ def test_generic_tab_does_not_replace_recorded_thread(thread, capsys):
 
 
 def test_command_association_survives_resume(thread, capsys):
-    _command(thread)
+    run = _command(thread)
+    runs.bind_command(runs.get(run.run_id), KEY)
     main(["restore", "--all", "--dry-run"])
     assert UUID in capsys.readouterr().out
     thread.terminal_id = "0xdead"
@@ -328,6 +329,7 @@ def test_command_binding_does_not_overwrite_newer_thread(thread):
 
 def test_codex_exec_is_an_ordinary_command(thread, capsys):
     run = _command(thread)
+    run.terminal_id = "another"
     run.command = "codex --no-daemon exec test"
     run.save()
     main(["restore", "--all", "--dry-run"])
@@ -349,18 +351,24 @@ def test_untracked_legacy_command(thread, command, suppressed, capsys):
     run = _command(thread)
     run.command = command
     run.save()
-    (registry.sessions_dir() / f"{KEY}.json").unlink()
+    if not suppressed:
+        (registry.sessions_dir() / f"{KEY}.json").unlink()
     main(["restore", "--all", "--dry-run"])
     output = capsys.readouterr()
     assert (command not in output.out) == suppressed
-    assert ("missing Codex session ID" in output.err) == suppressed
+    assert (UUID in output.out) == suppressed
     assert runs.get(run.run_id).session_id is None
 
 
-def test_hook_binds_command_for_next_restore(thread, monkeypatch):
+@pytest.mark.parametrize("late", [True, False])
+def test_hook_binds_command_for_next_restore(thread, monkeypatch, late):
+    (registry.sessions_dir() / f"{KEY}.json").unlink()
     run = _command(thread)
     run.pid = os.getpid()
     run.command = "some-wrapper"
+    if late:
+        run.ended_at = time.time()
+        run.end_reason = runs.INTERRUPTED
     run.save()
     monkeypatch.setenv(runs.RUN_ID_ENV, run.run_id)
     monkeypatch.setenv("GHOSTTY_SURFACE_ID", thread.terminal_id)
@@ -463,8 +471,8 @@ def test_dead_terminal_waiting_for_reaping(tmp_path, monkeypatch):
         ("env -u CODEX_HOME", False),
     ],
 )
-def test_env_option_operands(cmd, local):
-    assert runs.codex_command(runs.create("command", "/tmp", cmd, save=False)) is local
+def test_env_option_operands(thread, capsys, cmd, local):
+    test_legacy_recovery_uses_recorded_identity(thread, cmd, local, capsys)
 
 
 @pytest.mark.parametrize(
@@ -482,8 +490,8 @@ def test_env_option_operands(cmd, local):
         ("echo 'a;b' && codex --no-daemon", True),
     ],
 )
-def test_shell_boundaries(cmd, local):
-    assert runs.codex_command(runs.create("command", "/tmp", cmd, save=False)) is local
+def test_shell_boundaries(thread, capsys, cmd, local):
+    test_legacy_recovery_uses_recorded_identity(thread, cmd, local, capsys)
 
 
 @pytest.mark.parametrize("flag", ["-S", "--split-string ", "--split-string=", "-S "])
@@ -496,9 +504,10 @@ def test_shell_boundaries(cmd, local):
         ("echo codex --no-daemon", False),
     ],
 )
-def test_env_split_string(flag, spec, expected):
-    tab = runs.create("command", "/tmp", f"env {flag}'{spec}'", save=False)
-    assert runs.codex_command(tab) is expected
+def test_env_split_string(thread, capsys, flag, spec, expected):
+    test_legacy_recovery_uses_recorded_identity(
+        thread, f"env {flag}'{spec}'", expected, capsys
+    )
 
 
 @pytest.mark.parametrize(
@@ -521,11 +530,12 @@ def test_env_preview(thread, cmd, capsys):
     out = capsys.readouterr().out
     assert UUID in out
     assert "old-prompt" not in out
+    runs.bind_command(runs.get(run.run_id), KEY)
     (registry.sessions_dir() / f"{KEY}.json").unlink()
     main(["restore", "--all", "--dry-run"])
     res = capsys.readouterr()
     assert "old-prompt" not in res.out
-    assert "missing Codex session ID" in res.err
+    assert "missing Codex thread record" in res.err
 
 
 @pytest.mark.parametrize(
@@ -550,6 +560,42 @@ def test_env_preview(thread, cmd, capsys):
         ("echo '<<END'\ncodex --no-daemon\nEND", True),
     ],
 )
-def test_comments_and_here_documents(cmd, expected):
-    tab = runs.create("command", "/tmp", cmd, save=False)
-    assert runs.codex_command(tab) is expected
+def test_comments_and_here_documents(thread, capsys, cmd, expected):
+    test_legacy_recovery_uses_recorded_identity(thread, cmd, expected, capsys)
+
+
+@pytest.mark.parametrize(
+    ("cmd", "launch"),
+    [
+        ("cat <<EOF\nprefix\\\nEOF\ncodex --no-daemon\nEOF\ntail example.log", False),
+        ("cat <<'EOF'\nprefix\\\nEOF\ncodex --no-daemon", True),
+        ("echo $((1 << 2))\ncodex --no-daemon old-prompt", True),
+        ("echo ready\\;#tag; codex --no-daemon old-prompt", True),
+        ('cat <<"\\$"\nhello\n$\ncodex --no-daemon old-prompt', True),
+        ("env -S 'A=x#y codex --no-daemon old-prompt'", True),
+    ],
+)
+def test_legacy_recovery_uses_recorded_identity(thread, cmd, launch, capsys):
+    run = _command(thread)
+    run.command = cmd
+    run.save()
+    if not launch:
+        (registry.sessions_dir() / f"{KEY}.json").unlink()
+    main(["restore", "--all", "--dry-run"])
+    out = capsys.readouterr().out
+    assert (cmd in out) != launch
+    assert (UUID in out) == launch
+
+
+def test_command_alias_selects_thread_and_respects_close(thread, capsys):
+    run = _command(thread)
+    runs.bind_command(run, KEY)
+    main(["restore", run.key, "--dry-run"])
+    out = capsys.readouterr().out
+    assert UUID in out
+    assert "-- old" not in out
+    runs.mark_closed(run)
+    main(["restore", "--all", "--dry-run"])
+    assert UUID not in capsys.readouterr().out
+    main(["restore", "--closed", "--dry-run"])
+    assert UUID in capsys.readouterr().out
