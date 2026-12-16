@@ -181,7 +181,7 @@ def _command_history(
 ) -> tuple[registry.SessionRecord, runs.RunRecord | None]:
     """Only a unique confirmed host gives a thread a command alias.
     A possible host's close can still rule out automatic crash recovery.
-    Apply that evidence only to this selection, never to the saved thread.
+    Selection alone never writes that evidence to the saved thread.
     """
     possible = [
         tab
@@ -207,6 +207,25 @@ def _command_history(
                 record, ended_at=closed.ended_at, end_reason=closed.end_reason
             )
     return record, command
+
+
+def preserve_close(previous: runs.RunRecord) -> None:
+    """An explicit command retry will reuse the run key and erase its old
+    terminal data. Preserve only closes already inferred for inactive threads.
+    """
+    live = {r.session_id for r in codex.live()}
+    tabs = runs.all_records()
+    for thread in registry.all_records():
+        if (
+            thread.end_reason
+            or not runs.codex_overlap(previous, thread)
+            or thread.running
+            or thread.session_id in live
+        ):
+            continue
+        selected, _ = _command_history(tabs, thread)
+        if selected.end_reason in registry.CLOSED_END_REASONS:
+            registry.keep_close(thread, selected)
 
 
 def from_registry(
