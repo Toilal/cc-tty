@@ -952,3 +952,44 @@ def test_tied_bindings(thread, closed_count, complete):
     (candidate,) = restore.from_registry(0, closed=bool(closed_count))
     assert candidate.session_id == KEY
     assert candidate.run_id is None
+
+
+@pytest.mark.parametrize("missing", ["pid", "start"])
+@pytest.mark.parametrize("closed", [True, False])
+@pytest.mark.parametrize("failure", ["error", "expired"])
+def test_failed_retry_keeps_process_evidence(
+    thread, monkeypatch, missing, closed, failure
+):
+    from dataclasses import replace
+
+    from cc_tty import restore, terminals
+
+    other = replace(
+        thread, session_id="codex_other", terminal_start="987", terminal_pid=DEAD + 1
+    )
+    other.save()
+    tab = _command(thread)
+    if missing == "pid":
+        tab.terminal_pid = None
+    else:
+        tab.terminal_start = None
+    tab.end_reason = registry.CLOSED if closed else runs.INTERRUPTED
+    tab.ended_at = time.time()
+    tab.save()
+
+    def launch(*args):
+        if failure == "error":
+            raise terminals.Error("test failure")
+
+    terminal = SimpleNamespace(available=lambda: True, open_tabs=launch)
+    monkeypatch.setattr("cc_tty.terminals.backend", lambda: terminal)
+    flags = ["--closed"] if closed else []
+    assert main(["restore", *flags, tab.key, "--target", "new-window"]) == (
+        1 if failure == "error" else 0
+    )
+    monkeypatch.setattr(runs, "RESTORE_START_SECONDS", 0)
+    assert other.session_id in {c.session_id for c in restore.from_registry(0)}
+    assert other.session_id not in {
+        c.session_id for c in restore.from_registry(0, closed=True)
+    }
+    assert not runs.codex_overlap(runs.get(tab.run_id), other)

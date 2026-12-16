@@ -165,6 +165,10 @@ class RunRecord:
             self.ended_at, self.end_reason = self.interrupted_at(), INTERRUPTED
         self.pid = self.proc_start = self.lost_at = None
         # The Ghostty it ran under no longer tells whether its tab was closed.
+        # A surface without its owner could match an unrelated Codex thread.
+        # The launcher records all three again when the new tab actually starts.
+        if self.kind == "command":
+            self.terminal_id = None
         self.terminal_pid = self.terminal_start = None
         self.restored_at = time.time()
 
