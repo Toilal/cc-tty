@@ -171,4 +171,18 @@ def test_generic_tab_does_not_replace_recorded_thread(thread, capsys):
     main(["restore", "--dry-run"])
     out = capsys.readouterr().out
     assert UUID in out
-    assert "old" not in out
+    assert "-- old" not in out
+
+
+def test_command_association_survives_resume(thread, capsys):
+    run = runs.create("command", thread.cwd, "codex --no-daemon -- old")
+    run.pid = DEAD
+    run.terminal_id = thread.terminal_id
+    run.save()
+    main(["restore", "--all", "--dry-run"])
+    assert UUID in capsys.readouterr().out
+    thread.terminal_id = "0xdead"
+    thread.claude_pid = os.getpid()
+    thread.save()
+    main(["restore", "--all", "--dry-run"])
+    assert "-- old" not in capsys.readouterr().out

@@ -119,12 +119,15 @@ def record(payload: dict[str, Any]) -> None:
             run = runs.get(run_id)
             if (
                 run
-                and run.kind == "codex"
+                and run.kind in ("codex", "command")
                 and run.running
                 and run.terminal_id == surface
                 and run.pid in procs.tab_processes(pid)
             ):
-                runs.follow(run_id, key, session.config_dir, prompt_taken=True)
+                if run.kind == "command":
+                    runs.bind_command(run, key)
+                else:
+                    runs.follow(run_id, key, session.config_dir, prompt_taken=True)
         return [state.as_data(r) for r in [*remaining, session]]
 
     with procs.snapshot():
