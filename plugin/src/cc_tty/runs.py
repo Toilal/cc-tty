@@ -80,6 +80,7 @@ class RunRecord:
     handed_over_by: str | None = None
     # When its launcher went, for one found gone with no end recorded.
     lost_at: float | None = None
+    ambiguous_exit: bool = False
     # When `restore` last reopened its tab.
     restored_at: float | None = None
     # The first prompt of a Claude tab, until its session has taken it.
@@ -321,6 +322,12 @@ def note_lost(run_id: str, lost_at: float | None) -> None:
     def lose(record: RunRecord) -> bool:
         if record.ended_at is not None or (record.lost_at is None) == (lost_at is None):
             return False
+        if record.kind == "codex":
+            record.ambiguous_exit = lost_at is not None and (
+                not record.terminal_pid
+                or not record.terminal_start
+                or procs.is_alive(record.terminal_pid, record.terminal_start)
+            )
         record.lost_at = lost_at
         return True
 

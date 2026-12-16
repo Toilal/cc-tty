@@ -171,7 +171,7 @@ def _before_first_turn(
         ended_at=launch.ended_at,
         lost_at=launch.lost_at,
         end_reason=reason,
-        ambiguous_exit=False,
+        ambiguous_exit=launch.ambiguous_exit,
     )
 
 
