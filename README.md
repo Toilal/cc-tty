@@ -133,7 +133,9 @@ tabs, so cc-tty tracks only a local interactive process with this flag.
 Send a first prompt to trigger session registration. From another tab try
 `cc-tty ps`, then `cc-tty focus codex-api` for a repository named `api`.
 On macOS, use Ghostty 1.4+ to identify a Codex tab by its terminal device.
-`cc-tty doctor` checks the two entries in the user file.
+`cc-tty doctor` checks the two entries in the user file. Use unfiltered hooks
+or exact event names. The check cannot verify arbitrary Rust regular expressions,
+other configuration sources or trust decisions.
 
 If two local processes resume the same conversation, its ID selects the
 most recently attached live process. When that process exits, the other

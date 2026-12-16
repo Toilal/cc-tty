@@ -314,13 +314,17 @@ def test_codex_mixed_tabs_and_pid_reuse(tui, monkeypatch):
     ("starts", "end", "result"),
     [
         ([".*"], "^other$", doctor.OK),
-        (["(", "startup|resume"], "other", doctor.OK),
+        (["*"], "", doctor.OK),
+        ([""], "*", doctor.OK),
+        (["a{,2}"], "other", doctor.WARN),
+        (["[a&&z]|^(resume|fork|compact|clear)$"], "other", doctor.WARN),
+        (["(", "startup|resume|clear|compact|fork"], "other", doctor.OK),
         (["start|sum"], "other", doctor.WARN),
         (["(?=startup|resume)"], "other", doctor.WARN),
         (["a{4294967296}"], "other", doctor.WARN),
         ([], "other", doctor.WARN),
-        (["^startup$", "^resume$"], "^other$", doctor.OK),
-        (["startup|resume"], "^other$", doctor.OK),
+        (["^startup$", "^resume$", "clear|compact|fork"], "^other$", doctor.OK),
+        (["startup|resume"], "^other$", doctor.WARN),
         ([".*"], "never", doctor.WARN),
         (["("], "other", doctor.WARN),
         (["^startup$"], ".*", doctor.WARN),
@@ -410,3 +414,26 @@ def test_resume_keeps_another_live_owner(tui, monkeypatch, event):
     )
     if event != "reused":
         assert registry.get(owner.session_id).claude_pid == owner.pid
+
+
+@pytest.mark.parametrize("missing", ["startup", "resume", "fork", "clear", "compact"])
+def test_any_missing_start_source(tui, missing):
+    starts = {"startup", "resume", "fork", "clear", "compact"}
+    test_hook_matchers(
+        tui, ["|".join(sorted(starts - {missing}))], "other", doctor.WARN
+    )
+
+
+@pytest.mark.parametrize("extra", [{"command": "unrelated"}, {"timeout": "bad"}])
+def test_doctor_checks_the_actual_matching_handler(tui, extra):
+    codex.home().mkdir(exist_ok=True)
+    hook = {"type": "command", "command": "cc-tty hook codex"}
+    events = {
+        "SessionStart": [
+            {"hooks": [{**hook, **extra}]},
+            {"matcher": "resume", "hooks": [hook]},
+        ],
+        "SessionEnd": [{"hooks": [hook]}],
+    }
+    (codex.home() / "hooks.json").write_text(json.dumps({"hooks": events}))
+    assert doctor._codex()[0].status == doctor.WARN

@@ -210,20 +210,21 @@ def _claude() -> list[Check]:
 
 
 def _codex_matches(pattern: object, value: str) -> bool:
-    # Codex 0.172 treats plain alternatives as exact values. For regular
-    # expressions, verify only the common subset of Rust and Python syntax.
-    if pattern in (None, "", "*"):
+    # Do not evaluate user regex with Python. Rust and Python disagree on
+    # syntax and semantics. Verify universal, exact and anchored names only.
+    if pattern in (None, "", "*", ".*", "^.*$"):
         return True
     if not isinstance(pattern, str):
         return False
     if re.fullmatch(r"[a-zA-Z0-9_|]+", pattern):
         return value in pattern.split("|")
-    if "(?" in pattern or "\\" in pattern:
-        return False
-    try:
-        return re.search(pattern, value) is not None
-    except (re.error, OverflowError, RecursionError):
-        return False
+    if pattern.startswith("^") and pattern.endswith("$"):
+        inner = pattern[1:-1]
+        if inner.startswith("(") and inner.endswith(")"):
+            inner = inner[1:-1]
+        if re.fullmatch(r"[a-zA-Z0-9_|]+", inner):
+            return value in inner.split("|")
+    return False
 
 
 def _codex() -> list[Check]:
@@ -233,6 +234,15 @@ def _codex() -> list[Check]:
     label = "Codex hooks"
     try:
         events = json.loads(path.read_text())["hooks"]
+        # A malformed timeout invalidates the entire user file.
+        for groups in events.values():
+            for group in groups:
+                for hook in group["hooks"]:
+                    if "timeout" in hook and (
+                        type(hook["timeout"]) is not int
+                        or not 0 <= hook["timeout"] < 2**64
+                    ):
+                        raise ValueError("invalid timeout")
         if all(
             any(
                 hook.get("type") == "command"
@@ -241,11 +251,11 @@ def _codex() -> list[Check]:
                 if _codex_matches(group.get("matcher"), value)
                 for hook in group["hooks"]
             )
-            for event, value in (
-                ("SessionStart", "startup"),
-                ("SessionStart", "resume"),
-                ("SessionEnd", "other"),
-            )
+            for event, values in {
+                "SessionStart": ("startup", "resume", "fork", "compact", "clear"),
+                "SessionEnd": ("other",),
+            }.items()
+            for value in values
         ):
             return [
                 Check(
