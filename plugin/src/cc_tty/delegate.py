@@ -19,6 +19,7 @@ class Route:
     temporary: bool = False
     # Where a new session on the repository starts (`repos.session_directory`).
     directory: str | None = None
+    codex_open: bool = False
 
 
 def route(path: str) -> Route:
@@ -27,15 +28,12 @@ def route(path: str) -> Route:
     if root is None:
         return Route(root=None, sessions=[])
     own_pid = procs.find_claude_pid()
-    found = [
-        s
-        for s in sessions.live()
-        if s.agent == "claude" and s.repo == str(root) and s.pid != own_pid
-    ]
+    found = [s for s in sessions.live() if s.repo == str(root) and s.pid != own_pid]
     directory = repos.session_directory(path) or root
     return Route(
         root=str(root),
-        sessions=found,
+        sessions=[s for s in found if s.agent == "claude"],
+        codex_open=any(s.agent == "codex" for s in found),
         temporary=repos.is_temporary(directory),
         directory=str(directory),
     )
