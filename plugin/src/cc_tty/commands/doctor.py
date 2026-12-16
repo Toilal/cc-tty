@@ -341,7 +341,7 @@ def _tabs(live: list[sessions.Session]) -> Check:
     """Whether tab titles lead to sessions: the tab order, the session that has the
     keyboard, the visited mark and the layout `restore` follows all come from it."""
     label = "tabs"
-    drawn = [s for s in live if s.agent == "claude" and s.in_supported_terminal]
+    drawn = [s for s in live if s.in_supported_terminal]
     if not drawn:
         return Check(OK, label, "no session in the terminal to match")
     titles = terminals.backend().layout()
@@ -416,8 +416,8 @@ def _cli() -> Check:
 
 def checks() -> list[Check]:
     platform = _macos() if sys.platform == "darwin" else _linux()
-    live = sessions.live()
-    records = registry.all_records()
+    live = [s for s in sessions.live() if s.agent == "claude"]
+    records = [r for r in registry.all_records() if r.agent == "claude"]
     options = _options(records)
     drawn = [s for s in live if s.in_supported_terminal]
     watching = watcher.is_watching()
