@@ -37,6 +37,9 @@ def _record_for(candidate: restore.Candidate) -> runs.RunRecord:
     def reopen(record: runs.RunRecord) -> bool:
         if record.kind == "claude" and record.prompt is not None:
             record.session_id = record.config_dir = None
+        elif candidate.manual_only:
+            # Reopening clears the old terminal identity before the tab starts.
+            record.ambiguous_exit = True
         elif record.kind == "claude":
             record.command = restore.resume_claude_command(candidate)
             record.session_id = candidate.resumes

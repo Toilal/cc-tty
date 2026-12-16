@@ -246,9 +246,13 @@ the latest Codex thread. A fresh tab may have no ID until its first turn.
 For reliable recovery use `--agent codex`. For `--run`, the hook links the
 thread to the launcher when it can verify the process ancestry. On older
 installations cc-tty checks for a recorded thread in the same Ghostty
-process and surface during the command's lifetime. Without that evidence,
-`--run` is an ordinary shell command and may run again, including its initial
-arguments. Check `restore --dry-run` before restoring older command tabs.
+process and surface during the command's lifetime. When the surface and lifetime match
+but process data is incomplete, automatic restore skips the ambiguous
+command and prints its full `run:…` key. Inspect it with
+`cc-tty restore --dry-run run:…`. To run that original command again,
+including its arguments, select the full key with `cc-tty restore run:…`.
+Use `--closed` as well for a deliberately closed command.
+An untracked shell tab with no recorded overlap remains an ordinary command.
 
 A resumed conversation can also take until the next prompt to appear in
 `ps`. Its live launcher prevents a second restore in the meantime.

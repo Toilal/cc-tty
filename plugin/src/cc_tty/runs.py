@@ -268,28 +268,50 @@ def update(run_id: str, change: Callable[[RunRecord], bool]) -> RunRecord | None
     return after[0]
 
 
-def hosted_codex(tab: RunRecord, thread: registry.SessionRecord) -> bool:
-    """Older hooks did not link the run to the thread. Require the same
-    Ghostty process, surface and overlapping lifetimes. A lost_at estimate
-    may predate the first prompt, so only an observed exit rules out a match."""
+def codex_overlap(tab: RunRecord, thread: registry.SessionRecord) -> bool:
+    """Same surface and overlapping lifetimes, with no conflicting process data.
+
+    A lost_at estimate may predate the first prompt. Only an observed exit
+    rules out an overlap. Partial identities cannot establish ownership.
+    """
     return bool(
         tab.kind == "command"
         and thread.agent == "codex"
         and tab.terminal_id
         and tab.terminal_id == thread.terminal_id
-        and tab.terminal_pid
-        and tab.terminal_pid == thread.terminal_pid
-        and tab.terminal_start
-        and tab.terminal_start == thread.terminal_start
+        and (
+            not tab.terminal_pid
+            or not thread.terminal_pid
+            or tab.terminal_pid == thread.terminal_pid
+        )
+        and (
+            not tab.terminal_start
+            or not thread.terminal_start
+            or tab.terminal_start == thread.terminal_start
+        )
         and (tab.restored_at or tab.created_at) <= thread.started_at
         and (tab.ended_at is None or thread.started_at <= tab.ended_at)
     )
 
 
-def bind_command(tab: RunRecord, key: str) -> None:
+def hosted_codex(tab: RunRecord, thread: registry.SessionRecord) -> bool:
+    """Require a complete process identity to bind a thread to a launcher."""
+    return bool(
+        tab.terminal_pid
+        and thread.terminal_pid
+        and tab.terminal_start
+        and thread.terminal_start
+        and codex_overlap(tab, thread)
+    )
+
+
+def bind_command(tab: RunRecord, key: str | None) -> None:
     def attach(record: RunRecord) -> bool:
         if record.kind != "command" or record != tab:
             return False
+        # A thread moving away erases its previous surface. Keep uncertainty
+        # across that move without assigning the command to the thread.
+        record.ambiguous_exit = key is None
         record.session_id = key
         return True
 

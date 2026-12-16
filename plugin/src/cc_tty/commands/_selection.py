@@ -19,17 +19,17 @@ def candidates(args: argparse.Namespace) -> list[restore.Candidate]:
     restore.settle(min_age=0)
     if args.closed:
         found = restore.merge(
-            restore.from_runs(since, closed=True),
+            restore.from_runs(since, closed=True, explicit=args.sessions),
             restore.from_registry(since, closed=True),
         )
     elif args.scan:
         found = restore.merge(
-            restore.from_runs(since),
+            restore.from_runs(since, explicit=args.sessions),
             restore.from_transcripts(since, restore.scan_config_dirs(args.config_dir)),
         )
     else:
         found = restore.merge(
-            restore.from_runs(since),
+            restore.from_runs(since, explicit=args.sessions),
             restore.from_registry(since, explicit=args.sessions),
         )
     found = restore.filter_account(restore.follow_parked(found), args.account)
