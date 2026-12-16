@@ -261,7 +261,7 @@ def test_a_script_starts_nothing_when_ghostty_is_not_running(name: str) -> None:
 
 
 def test_opening_tabs_launches_ghostty() -> None:
-    assert len(SCRIPTS) == 9
+    assert len(SCRIPTS) == 10
     assert macos.NOT_RUNNING_GUARD not in SCRIPTS["OPEN_TABS"]
 
 
