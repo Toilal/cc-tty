@@ -319,7 +319,7 @@ def run(args: argparse.Namespace) -> int:
     except OSError as error:
         print(f"cc-tty: {error}", file=sys.stderr)
         if record.kind == "codex":
-            runs.end(run_id, runs.EXITED)
+            runs.end(run_id, runs.FAILED)
             return 1
     if record.kind == "codex":
         argv = shlex.split(record.command)
@@ -328,9 +328,16 @@ def run(args: argparse.Namespace) -> int:
         relayed: dict[str, str] = {}
     else:
         argv, relayed = command_argv(shell, record.command_line)
-    child = subprocess.Popen(
-        argv, env={**runs.command_env(record, os.environ), **relayed}
-    )
+    try:
+        child = subprocess.Popen(
+            argv, env={**runs.command_env(record, os.environ), **relayed}
+        )
+    except OSError as error:
+        if record.kind != "codex":
+            raise
+        runs.end(run_id, runs.FAILED)
+        print(f"cc-tty: {error}", file=sys.stderr)
+        return 1
     started.append(child)
 
     if record.kind == "claude":
@@ -338,7 +345,7 @@ def run(args: argparse.Namespace) -> int:
             target=_follow_claude, args=(record, child), daemon=True
         ).start()
     code = child.wait()
-    runs.end(run_id, runs.EXITED)
+    runs.end(run_id, runs.FAILED if record.kind == "codex" and code else runs.EXITED)
     if record.kind != "command" and code == 0:
         # Claude was quit (`/exit`): its tab goes with it.
         return 0

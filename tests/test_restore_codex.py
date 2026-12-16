@@ -374,3 +374,34 @@ def test_hook_binds_command_for_next_restore(thread, monkeypatch):
         {"hook_event_name": "SessionStart", "session_id": UUID, "cwd": thread.cwd}
     )
     assert runs.get(run.run_id).session_id == KEY
+
+
+@pytest.mark.parametrize("reason", ["nonzero", "cwd", "binary", "success"])
+def test_failed_codex_launch_preserves_thread(thread, reason, capsys, monkeypatch):
+    from cc_tty.commands import exec_run
+
+    run = runs.create(
+        "codex", thread.cwd, "codex --no-daemon resume " + UUID, session_id=KEY
+    )
+    run.reopen()
+    run.save()
+
+    def spawn(*args, **kwargs):
+        if reason == "binary":
+            raise FileNotFoundError("missing codex")
+        return SimpleNamespace(wait=lambda: 0 if reason == "success" else 1)
+
+    def chdir(path):
+        if reason == "cwd":
+            raise FileNotFoundError("missing cwd")
+
+    monkeypatch.setattr(exec_run.signal, "signal", lambda *a: None)
+    monkeypatch.setattr(exec_run.os, "chdir", chdir)
+    monkeypatch.setattr(exec_run.os, "execvp", lambda *a: None)
+    monkeypatch.setattr(procs, "terminal_of", lambda pid: (DEAD, "123"))
+    with monkeypatch.context() as m:
+        m.setattr(exec_run.subprocess, "Popen", spawn)
+        exec_run.run(SimpleNamespace(run_id=run.run_id))
+    capsys.readouterr()
+    main(["restore", "--all", "--dry-run"])
+    assert (UUID in capsys.readouterr().out) == (reason != "success")

@@ -185,7 +185,7 @@ def from_registry(
     launches = {
         r.session_id: r
         for r in sorted(runs.all_records(), key=lambda r: r.created_at)
-        if r.kind == "codex" and r.session_id and r.pid
+        if r.kind == "codex" and r.session_id and r.pid and r.end_reason != runs.FAILED
     }
 
     being_restored = _being_restored()

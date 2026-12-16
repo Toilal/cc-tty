@@ -42,6 +42,7 @@ from cc_tty import agents, claude, procs, registry, selfcmd, state
 
 TITLE_PREFIX = "▶ "
 EXITED = "exited"
+FAILED = "failed"
 INTERRUPTED = "signal"
 Kind = Literal["command", "claude", "codex"]
 # How long a tab `restore` reopens may take to start: until then, what it brings
