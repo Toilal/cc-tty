@@ -169,7 +169,7 @@ def test_codex_name_is_not_a_terminal_title(tui, monkeypatch):
     "args",
     [
         ["-C", "review"],
-        ["please", "review", "this"],
+        ["please review this"],
         ["-m", "exec", "resume"],
         ["--", "exec"],
     ],
@@ -335,3 +335,53 @@ def test_hook_matchers(tui, starts, end, result):
     }
     (codex.home() / "hooks.json").write_text(json.dumps({"hooks": events}))
     assert doctor._codex()[0].status == result
+
+
+REAL_ARGS = procs._codex_args
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["--no-daemon", "review this change"], True),
+        (["--no-daemon", "review", "change"], False),
+        (["--no-daemon", "exec", "change"], False),
+        (["--no-daemon", "-C", "repo path", "exec", "change"], False),
+        (["--no-daemon", "-C", "review", "--", "task"], True),
+        ([], False),
+    ],
+)
+def test_macos_codex_argv(tui, monkeypatch, argv, expected):
+    import struct
+
+    monkeypatch.setattr(procs, "_codex_args", REAL_ARGS)
+
+    args = ["/path with spaces/codex", *argv]
+    raw = (
+        struct.pack("i", len(args))
+        + b"/codex\0\0"
+        + b"\0".join(a.encode() for a in args)
+        + b"\0OTHER=--no-daemon\0"
+        if argv
+        else b""
+    )
+    monkeypatch.setattr(procs, "LINUX", False)
+    monkeypatch.setattr(procs, "_ps_command", lambda pid: " ".join(["codex", *argv]))
+    monkeypatch.setattr(procs, "_darwin_procargs", lambda pid: raw, raising=False)
+    assert bool(procs.codex_tui()) == expected
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["review this change", "--no-daemon"], True),
+        (["resume", "--no-daemon"], True),
+        (["fork", "--no-daemon"], True),
+        (["--no-daemon", "-i", "first.png", "review", "--", "check this"], True),
+        (["--no-daemon", "please", "review", "this"], False),
+        (["--no-daemon", "please", "exec"], False),
+        (["--no-daemon", "doctor"], False),
+    ],
+)
+def test_codex_global_options(args, expected):
+    assert procs._interactive_codex(args) == expected
