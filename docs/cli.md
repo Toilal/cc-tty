@@ -37,7 +37,7 @@ or a permission to answer) or `done` (its turn is over), `-` for a session that 
 reported none since the plugin loaded in it, and for command tabs. WHERE is the
 repository, and the directory inside it.
 
-Codex sessions have names like `codex-api` and IDs starting with `codex_`. Use the full ID from `ps --json` if a name or prefix matches several tabs.
+Codex sessions keep the name chosen by `open-tab` or `open-tabs`. Sessions started by hand have names like `codex-api` and IDs starting with `codex_`. Use the full ID from `ps --json` if a name or prefix matches several tabs.
 
 ### `focus`
 
