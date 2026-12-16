@@ -777,3 +777,45 @@ def test_watcher_refreshes_the_selected_codex_owner(tui, monkeypatch):
     hook(monkeypatch, thread, source="resume")
     hook(monkeypatch, thread, "PermissionRequest", turn_id="two")
     assert watching.observe(101).waiting[0].session.pid == 322
+
+
+def test_next_does_not_visit_a_stale_owner(tui, monkeypatch):
+    thread = str(uuid4())
+    key = "codex_" + thread
+    hook(monkeypatch, thread)
+    stale = sessions.live()
+    tui[322] = procs.ProcInfo(123, "codex", "new")
+    monkeypatch.setattr(procs.os, "getppid", lambda: 322)
+    hook(monkeypatch, thread, source="resume")
+    hook(monkeypatch, thread, "PermissionRequest", turn_id="turn")
+    monkeypatch.setattr(procs.os, "getppid", lambda: 1)
+    monkeypatch.setattr(sessions, "live", lambda: stale)
+    targets = []
+    monkeypatch.setattr(
+        terminals,
+        "backend",
+        lambda: SimpleNamespace(focus=lambda s: targets.append(s.pid) or True),
+    )
+    assert main(["next"]) == 0
+    assert not targets
+    assert not attention.recorded(key).served
+
+
+def test_next_visit_does_not_consume_a_replacement_owner(tui, monkeypatch):
+    thread = str(uuid4())
+    key = "codex_" + thread
+    hook(monkeypatch, thread)
+    hook(monkeypatch, thread, "PermissionRequest", turn_id="one")
+    monkeypatch.setattr(procs.os, "getppid", lambda: 1)
+
+    def visit(tab):
+        assert tab.pid == 321
+        tui[322] = procs.ProcInfo(123, "codex", "new")
+        monkeypatch.setattr(procs.os, "getppid", lambda: 322)
+        hook(monkeypatch, thread, source="resume")
+        hook(monkeypatch, thread, "PermissionRequest", turn_id="two")
+        return True
+
+    monkeypatch.setattr(terminals, "backend", lambda: SimpleNamespace(focus=visit))
+    assert main(["next"]) == 0
+    assert not attention.recorded(key).served

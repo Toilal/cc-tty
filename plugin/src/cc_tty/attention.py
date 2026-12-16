@@ -145,7 +145,8 @@ def mark_served(
     is still that one, so that a state recorded since is left for the user."""
     if not state.is_id(session_id):
         return
-    path = _path(session_id)
+    # The thread may have moved while its tab was being focused.
+    path = _path(session_id, seen.other.get("codex_pid") if seen else None)
 
     def serve(data: Any) -> Any:
         found = _parse(path, data)
