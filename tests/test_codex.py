@@ -119,7 +119,9 @@ def test_same_repository_and_native_id(tui, monkeypatch, isolated_home):
     hook(monkeypatch, thread)
     assert [s.agent for s in sessions.find(thread)] == ["claude"]
     assert [s.agent for s in sessions.find("codex_" + thread)] == ["codex"]
-    assert [s.agent for s in delegate.route(str(repo)).sessions] == ["claude"]
+    route = delegate.route(str(repo))
+    assert [s.agent for s in route.sessions] == ["claude"]
+    assert route.codex_open
 
 
 def test_unreadable_event_does_not_replace_a_live_thread(tui, monkeypatch):

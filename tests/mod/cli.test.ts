@@ -55,8 +55,8 @@ test('the question offers the sessions open when it is asked', async ($, on) => 
 
   expect(routes(w)).toEqual([API, API])
   expect(w.asked.map(q => q.options)).toEqual([
-    ['Keep working here', 'Open a new tab'],
-    ['Keep working here', 'Send to an open tab', 'Open a new tab'],
+    ['Keep working here', 'Open a new tab', 'Open a new Codex tab'],
+    ['Keep working here', 'Send to an open tab', 'Open a new tab', 'Open a new Codex tab'],
   ])
 })
 

@@ -188,15 +188,19 @@ server` once the command runs again.
 ### 🧭 One repository, one session
 
 Ask Claude for work in another repository and cc-tty steps in before anything is
-touched, offering a hand-over: the task sent to that repository's Claude session.
+touched, asking where the task should go.
 
 > This is work on **api**, outside **web**, with this task: … Where should it be done?
-> **Keep working here** · **Send to an open tab** · **Open a new tab**
+> **Keep working here** · **Send to an open tab** · **Open a new tab** · **Open a new Codex tab**
 
 Send the task to the Claude tab already open on that repository and it comes to the
-front (the one already working on a task with this session offered first), or start a fresh session in a new tab, named after both (`web > api`; `api` alone when they share the repository): it keeps
+front (the one already working on a task with this session offered first), or start a fresh Claude session in a new tab, named after both (`web > api`; `api` alone when they share the repository): it keeps
 the session that sent it posted, at each important step and once done. Keep working here and it stops asking about
 that repository until an hour goes by without this session touching it. Your sessions stay focused, and so do their contexts.
+
+Choose **Open a new Codex tab** to start Codex CLI in the displayed directory with the task.
+Follow its progress there. Existing Codex tabs cannot confirm receipt, and Codex does not report back to Claude.
+
 The `hand_over` plugin option asks only in a supported terminal (`terminal`) or never
 (`here`).
 
@@ -299,7 +303,7 @@ opening it.
 
 ## What it runs, reads and stores
 
-Everything stays on your machine: cc-tty makes no network request of its own. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else. Every hook, tool, process, file and signal it uses is listed in
+cc-tty makes no network request of its own. The Claude or Codex session you choose handles the task as a prompt and may send it to its configured provider. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else. Every hook, tool, process, file and signal it uses is listed in
 [the plugin's README](https://github.com/Toilal/cc-tty/blob/main/plugin/README.md#what-it-runs-reads-and-stores):
 what the hooks and the mod do, what the watcher reads, what it stores and for how
 long, the programs it runs and what it changes.

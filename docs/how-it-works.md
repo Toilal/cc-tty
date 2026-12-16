@@ -16,7 +16,7 @@ cc-tty is made of four parts, named the same way throughout these pages:
 The **band** is the list of your sessions that each session shows by its prompt;
 **walking** it is going from session to session with its keys; a **switch** is the
 watcher bringing a waiting session's tab to the front by itself; the **hand-over**
-is sending a task to the Claude session of the repository it is about.
+is sending a task to Claude or Codex on the repository it is about.
 
 ## Remembering sessions
 
@@ -485,11 +485,19 @@ depending on what runs:
   Remote Control on, the new one starts with it too, under its name
   (`'--remote-control=web > api'`).
 
+- **Open a new Codex tab** starts Codex CLI in the directory shown, with the
+  approved task as its initial prompt. Even when Claude suggests Codex first
+  (`where: "codex-tab"`), you must confirm. An existing Codex tab on that
+  repository is mentioned separately. Queueing a message cannot confirm receipt
+  there, so cc-tty offers only a new Codex tab. If launch fails, cc-tty asks
+  Claude to check with you before proceeding. Ghostty can open a tab even when
+  Codex fails to start. Check the task in that tab and follow its progress there.
+
 An answer typed in your own words instead of a choice, to this question as to the
 others the mod asks, refuses the tool call that raised it and gives Claude your words:
 nothing is handed over, started or remembered, and Claude acts on what you wrote.
 
-Either way, the task ends with how to keep the session that handed it over posted: the
+For a Claude recipient, the task ends with how to keep the session that handed it over posted: the
 `report_back` tool, with that session's id, a status and a short report, at each
 important step (`progress`), when it needs a decision there (`needs-decision`) and once
 done (`done`). The tool delivers each report there (`$.session.send`), as a message:

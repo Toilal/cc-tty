@@ -80,6 +80,7 @@ type Answer = string | undefined
 export type Setup = {
   /** The Claude sessions open on the other repository. */
   sessions?: TabSession[]
+  codexOpen?: boolean
   /** Repositories in a temporary directory. */
   temporary?: boolean
   /** Where a new session on the other repository starts, when not at its root. */
@@ -197,6 +198,7 @@ export function world(on: On, setup: Setup = {}): World {
     const route = {
       ...ROUTE,
       root,
+      codex_open: root === API && setup.codexOpen,
       sessions: root === API ? (setup.sessions ?? []) : [],
       temporary: setup.temporary ?? false,
       directory: root === API && setup.directory ? setup.directory : root,
