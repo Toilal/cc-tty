@@ -105,10 +105,9 @@ def codex_event(
         previous = _parse(path, data)
         item = Attention(value)
         if previous:
+            # Another Stop hook can continue this turn after completion.
             same = previous.other.get("turn_id") == turn
-            if same and (
-                previous.state == value or previous.state in ("", DONE) or new_turn
-            ):
+            if same and (previous.state == value or previous.state == "" or new_turn):
                 return None
             if not same and not new_turn and previous.other.get("turn_id"):
                 return None

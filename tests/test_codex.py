@@ -661,3 +661,28 @@ def test_ambiguous_events_cannot_queue_or_start_switches(tui, monkeypatch):
     assert starts == []
     hook(monkeypatch, thread, "PermissionRequest", turn_id="turn")
     assert starts == [True]
+
+
+@pytest.mark.parametrize(
+    ("event", "turn", "expected"),
+    [
+        ("PermissionRequest", "one", "waiting"),
+        ("PostToolUse", "one", "working"),
+        ("Interrupt", "one", ""),
+        ("Stop", "one", "done"),
+        ("PermissionRequest", "old", "done"),
+        ("UserPromptSubmit", "two", "working"),
+    ],
+)
+def test_codex_continuation_after_stop(tui, monkeypatch, event, turn, expected):
+    thread = str(uuid4())
+    key = "codex_" + thread
+    hook(monkeypatch, thread)
+    hook(monkeypatch, thread, "UserPromptSubmit", turn_id="one")
+    hook(monkeypatch, thread, "Stop", turn_id="one")
+    attention.mark_served(key)
+    hook(monkeypatch, thread, event, turn_id=turn)
+    item = attention.recorded(key)
+    assert item.state == expected
+    if expected == "done":
+        assert item.served
