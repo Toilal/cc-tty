@@ -294,6 +294,16 @@ class Watcher:
         began = time.monotonic()
         live = self.live(now)
         states = attention.all_recorded()
+        # A thread can move between terminals during the live-list cache
+        # interval. Refresh before showing or focusing its new request.
+        if any(
+            s.agent == "codex"
+            and (item := states.get(s.session_id))
+            and item.other.get("codex_pid", s.pid) != s.pid
+            for s in live
+        ):
+            self._live, self._live_at = sessions.live(), now
+            live = self._live
         alive = {s.session_id for s in live}
         answering = files.read_answering() is not None
         # The user's input matters only to automatic switches and to the move that
