@@ -164,12 +164,10 @@ class RunRecord:
         if self.end_reason is None and self.pid is not None:
             self.ended_at, self.end_reason = self.interrupted_at(), INTERRUPTED
         self.pid = self.proc_start = self.lost_at = None
-        # The Ghostty it ran under no longer tells whether its tab was closed.
-        # A surface without its owner could match an unrelated Codex thread.
-        # The launcher records all three again when the new tab actually starts.
-        if self.kind == "command":
-            self.terminal_id = None
-        self.terminal_pid = self.terminal_start = None
+        # Keep a command's old surface and process together until exec-run
+        # replaces them. Claude deduplicates by surface, Codex checks both.
+        if self.kind != "command" or not self.terminal_id:
+            self.terminal_pid = self.terminal_start = None
         self.restored_at = time.time()
 
     def save(self) -> None:
