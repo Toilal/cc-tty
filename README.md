@@ -122,6 +122,11 @@ already use.
 {
   "hooks": {
     "SessionStart": [{"hooks": [{"type": "command", "command": "cc-tty hook codex"}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "cc-tty hook codex"}]}],
+    "PermissionRequest": [{"hooks": [{"type": "command", "command": "cc-tty hook codex"}]}],
+    "PostToolUse": [{"hooks": [{"type": "command", "command": "cc-tty hook codex"}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "cc-tty hook codex"}]}],
+    "Interrupt": [{"hooks": [{"type": "command", "command": "cc-tty hook codex"}]}],
     "SessionEnd": [{"hooks": [{"type": "command", "command": "cc-tty hook codex"}]}]
   }
 }
@@ -135,7 +140,7 @@ Send a first prompt to trigger session registration. From another tab try
 On macOS, use Ghostty 1.4+ to identify a Codex tab by its terminal device.
 When Codex is running on Ghostty 1.3 for macOS, closing a Claude session
 stops just its process because a title alone cannot identify its tab safely.
-`cc-tty doctor` checks the two entries in the user file. Use unfiltered hooks
+`cc-tty doctor` checks the two lifecycle entries in the user file. Use unfiltered hooks
 or exact event names. The check cannot verify arbitrary Rust regular expressions,
 other configuration sources or trust decisions.
 
@@ -144,9 +149,11 @@ most recently attached live process. When that process exits, the other
 one remains selectable.
 
 cc-tty stores the thread ID, working directory, Codex home, transcript path,
-process and terminal identifiers and lifecycle metadata in its local state.
+process and terminal identifiers, turn ID and activity in its local state.
+The [activity hooks](docs/band.md#codex-activity) only observe events and
+never give an approval decision.
 It discards the rest of the event. To turn tracking off, close the sessions
-and remove only the two cc-tty entries. Existing records stay on disk.
+and remove only the cc-tty entries. Existing records stay on disk.
 
 ## Features
 

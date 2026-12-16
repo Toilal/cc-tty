@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import io
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
-from cc_tty import codex, delegate, procs, registry, sessions, terminals
+from cc_tty import attention, codex, delegate, procs, registry, sessions, terminals
 from cc_tty.cli import main
 from cc_tty.commands import doctor
+from cc_tty.waiting import roster
 from tests.test_delegate import _write_live_session
 
 
@@ -556,3 +558,106 @@ def test_doctor_optional_timeout(tui, extra, result):
     ]
     (codex.home() / "hooks.json").write_text(json.dumps({"hooks": events}))
     assert doctor._codex()[0].status == result
+
+
+def test_activity_is_scoped_to_the_current_codex_turn(tui, monkeypatch, capsys):
+    thread = str(uuid4())
+    key = "codex_" + thread
+    unrelated = attention.record(thread, attention.WAITING)
+    hook(monkeypatch, thread)
+    hook(monkeypatch, thread, "UserPromptSubmit", turn_id="first")
+    assert main(["ps", "--json"]) == 0
+    [entry] = json.loads(capsys.readouterr().out)
+    assert entry["state"] == "working"
+    assert attention.recorded(thread) == unrelated
+    assert attention.recorded(key).auto_switch == "off"
+    attention.set_options(key, "questions", 7)
+    hook(monkeypatch, thread, "PermissionRequest", turn_id="first")
+    hook(monkeypatch, thread, "UserPromptSubmit", turn_id="second")
+    hook(monkeypatch, thread, "PermissionRequest", turn_id="first")
+    hook(monkeypatch, thread, "Stop", turn_id="first")
+    item = attention.recorded(key)
+    assert (item.state, item.auto_switch, item.delay) == ("working", "questions", 7)
+    assert "secret" not in repr(item.other)
+
+
+def test_next_visits_codex_permission_before_completed_claude(tui, monkeypatch, capsys):
+    thread = str(uuid4())
+    key = "codex_" + thread
+    hook(monkeypatch, thread)
+    hook(monkeypatch, thread, "UserPromptSubmit", turn_id="turn")
+    hook(monkeypatch, thread, "PermissionRequest", turn_id="turn")
+    assert capsys.readouterr().out == ""
+    [tab] = sessions.live()
+    claude = replace(tab, session_id=thread, pid=777, name="api", agent="claude")
+    attention.record(thread, attention.DONE)
+    monkeypatch.setattr(sessions, "live", lambda: [claude, tab])
+    monkeypatch.setattr(procs.os, "getppid", lambda: 1)
+    targets = []
+    monkeypatch.setattr(
+        terminals,
+        "backend",
+        lambda: SimpleNamespace(focus=lambda s: targets.append(s.session_id) or True),
+    )
+    assert main(["waiting"]) == 0
+    assert "[Codex] codex-api: waits" in capsys.readouterr().out
+    roster.write_roster(roster.roster(sessions.live(), attention.all_recorded()))
+    assert (
+        json.loads(roster.roster_path().read_text())[0]["name"] == "[Codex] codex-api"
+    )
+    assert main(["next"]) == 0
+    assert targets == [key]
+    monkeypatch.setattr(procs.os, "getppid", lambda: 321)
+    hook(monkeypatch, thread, "PermissionRequest", turn_id="turn")
+    assert attention.recorded(key).served
+    assert main(["next"]) == 0
+    assert targets == [key, thread]
+
+
+@pytest.mark.parametrize(
+    ("event", "expected"),
+    [
+        ("PostToolUse", "working"),
+        ("Interrupt", ""),
+        ("UserPromptSubmit", "working"),
+        ("Stop", "done"),
+        ("SessionEnd", None),
+        ("die", None),
+    ],
+)
+def test_codex_permission_clears(tui, monkeypatch, event, expected):
+    thread = str(uuid4())
+    key = "codex_" + thread
+    hook(monkeypatch, thread)
+    hook(monkeypatch, thread, "PermissionRequest", turn_id="one")
+    assert attention.recorded(key).state == "waiting"
+    if event == "die":
+        tui.pop(321)
+    else:
+        hook(
+            monkeypatch,
+            thread,
+            event,
+            turn_id="two" if event == "UserPromptSubmit" else "one",
+        )
+    item = attention.recorded(key)
+    assert (item.state if item else None) == expected
+    queued = roster.queue(sessions.live(), attention.all_recorded())
+    assert [entry.state for entry in queued] == (["done"] if event == "Stop" else [])
+
+
+def test_ambiguous_events_cannot_queue_or_start_switches(tui, monkeypatch):
+    thread = str(uuid4())
+    hook(monkeypatch, thread)
+    starts = []
+    monkeypatch.setattr(
+        "cc_tty.waiting.watcher.ensure_watching", lambda: starts.append(True)
+    )
+    hook(monkeypatch, thread, "Notification", turn_id="turn")
+    hook(monkeypatch, thread, "PermissionRequest")
+    hook(monkeypatch, thread, "PermissionRequest", turn_id="turn", agent_id="child")
+    hook(monkeypatch, str(uuid4()), "PermissionRequest", turn_id="turn")
+    assert attention.all_recorded() == {}
+    assert starts == []
+    hook(monkeypatch, thread, "PermissionRequest", turn_id="turn")
+    assert starts == [True]

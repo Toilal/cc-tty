@@ -2277,3 +2277,19 @@ def test_a_lone_input_stays_one_where_the_idle_time_is_read_once_a_tick(
     pending = files.read_pending()
     assert pending is not None
     assert pending.announced_at == T0 + 3
+
+
+def test_codex_completion_during_approval_countdown(
+    desktop: Desktop, live: list[sessions.Session]
+) -> None:
+    live[1].agent = "codex"
+    _record("api", attention.WORKING, at=0)
+    _record("web", attention.WAITING, at=1)
+    attention.set_options("id-web", "questions")
+    watching = _watcher(desktop)
+    _run(watching, desktop, [(0, 8)])
+    assert files.read_pending() is not None
+    attention.record("id-web", attention.DONE, auto_switch="questions")
+    _run(watching, desktop, [(6, 14)])
+    assert files.read_pending() is None
+    assert desktop.focused_sessions == []

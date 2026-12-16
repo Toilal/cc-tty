@@ -535,7 +535,12 @@ def _follow(seen: Seen, pending: files.Pending) -> Decision:
     if pending.to_session not in seen.by_id:
         return Decision(call_off="target gone")
     still_waits = pending.kind in (files.HOME, files.RETURN) or any(
-        e.session.session_id == pending.to_session for e in seen.waiting
+        e.session.session_id == pending.to_session
+        and (
+            e.session.agent != "codex"
+            or attention.applies(e.state, seen.states[e.session.session_id].auto_switch)
+        )
+        for e in seen.waiting
     )
     if not still_waits:
         return Decision(call_off="target no longer waits")
