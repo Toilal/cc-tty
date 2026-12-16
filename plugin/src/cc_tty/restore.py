@@ -524,14 +524,20 @@ def from_runs(since: float, closed: bool = False) -> list[Candidate]:
     # A --run command can itself have started an interactive Codex session.
     # Never replay that command in place of its recorded conversation.
     codex_tabs = {
-        r.terminal_id
+        r.terminal_id: r.session_id
         for r in sessions_recorded.values()
         if r.agent == "codex" and r.terminal_id
     }
     candidates = []
     for record in records:
-        if record.kind == "command" and record.terminal_id in codex_tabs:
-            continue
+        if record.kind == "command":
+            if record.session_id and record.session_id.startswith(agents.CODEX_PREFIX):
+                continue
+            if record.terminal_id and (key := codex_tabs.get(record.terminal_id)):
+                # Older hooks didn't save this link. Keep it even after a
+                # resumed session overwrites its surface in the registry.
+                runs.bind_command(record, key)
+                continue
         interrupted_at = record.interrupted_at()
         gone_at = record.gone_at
         if record.kind == "claude" and record.session_id:

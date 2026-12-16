@@ -265,6 +265,16 @@ def update(run_id: str, change: Callable[[RunRecord], bool]) -> RunRecord | None
     return after[0]
 
 
+def bind_command(tab: RunRecord, key: str) -> None:
+    def attach(record: RunRecord) -> bool:
+        if record.kind != "command" or record.terminal_id != tab.terminal_id:
+            return False
+        record.session_id = key
+        return True
+
+    update(tab.run_id, attach)
+
+
 def follow(
     run_id: str, session_id: str, config_dir: str | None, prompt_taken: bool = False
 ) -> RunRecord | None:
