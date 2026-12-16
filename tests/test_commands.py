@@ -1397,3 +1397,44 @@ def test_codex_rejects_conflicting_options(
         assert main(["open-tab", "--agent", "codex", option, "value"]) == 1
     assert not fake_backend.calls
     assert not runs.all_records()
+
+
+@pytest.mark.spawns
+def test_codex_npm_runtime_survives_terminal_path_change(
+    isolated_home: Path,
+    fake_backend: FakeBackend,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.test_runs import _launch
+
+    node = isolated_home / "node"
+    node.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > result\n')
+    node.chmod(0o700)
+    codex = isolated_home / "codex"
+    codex.write_text("#!/usr/bin/env node\n")
+    codex.chmod(0o700)
+    monkeypatch.setenv("PATH", str(isolated_home))
+    assert main(["open-tab", str(isolated_home), "--agent", "codex"]) == 0
+    (record,) = runs.all_records()
+    monkeypatch.setenv("PATH", "/missing")
+    assert _launch(record).wait(timeout=10) == 0
+    assert (isolated_home / "result").read_text().splitlines() == [
+        str(codex),
+        "--no-daemon",
+    ]
+
+
+def test_codex_npm_requires_node_before_opening(
+    isolated_home: Path,
+    fake_backend: FakeBackend,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    codex = isolated_home / "codex"
+    codex.write_text("#!/usr/bin/env node\n")
+    codex.chmod(0o700)
+    monkeypatch.setenv("PATH", str(isolated_home))
+    assert main(["open-tab", "--agent", "codex"]) == 1
+    assert "node" in capsys.readouterr().err
+    assert not fake_backend.calls
+    assert not runs.all_records()
