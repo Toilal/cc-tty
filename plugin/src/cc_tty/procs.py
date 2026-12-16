@@ -459,3 +459,15 @@ def codex_tui() -> tuple[int, str] | None:
             return pid, process.start
         pid = process.parent
     return None
+
+
+def has_ancestor(target: int) -> bool:
+    pid = os.getppid()
+    while pid > 1:
+        if pid == target:
+            return True
+        parent = _parent_pid(pid)
+        if not parent:
+            break
+        pid = parent
+    return False
