@@ -424,7 +424,16 @@ class MacOSBackend:
         device = procs.tty_of(session.pid)
         if not device:
             return None
-        listing = osascript(LIST_TERMINAL_TTYS)
+        try:
+            listing = osascript(LIST_TERMINAL_TTYS)
+        except Unresponsive:
+            raise
+        except Error:
+            # Ghostty 1.3 has no tty property. Retain the original
+            # Claude resolver there, never infer a Codex tab from its title.
+            if session.agent == "codex":
+                raise
+            return find_terminal(self.terminals(), session)
         ids = [
             row.partition("\t")[0]
             for row in listing.splitlines()
