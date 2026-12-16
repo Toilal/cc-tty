@@ -76,4 +76,6 @@ def launch(
 
 def resume(agent: Agent, session_id: str) -> list[str]:
     native = native_id(agent, session_id)
-    return [executable(agent), "--resume" if agent == "claude" else "resume", native]
+    if agent == "codex":
+        return [*launch(agent), "resume", native]
+    return [executable(agent), "--resume", native]

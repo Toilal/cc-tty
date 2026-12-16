@@ -1,16 +1,19 @@
-"""Find interrupted Claude Code sessions and build the commands that resume them."""
+"""Find interrupted agent sessions and build the commands that resume them."""
 
 from __future__ import annotations
 
+import json
 import shlex
+import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
+from uuid import UUID
 
-from cc_tty import agents, claude, locks, procs, registry, repos, runs, sessions
+from cc_tty import agents, claude, codex, locks, procs, registry, repos, runs, sessions
 
 BATCH_WINDOW_SECONDS = 120
 IDLE_FOR_SUMMARY_SECONDS = 3600
@@ -30,10 +33,11 @@ class Candidate:
     surface: str | None = None
     # The conversation the tab resumes, when Claude moved its own to a background job.
     resume_id: str | None = None
+    agent: runs.Kind = "claude"
 
     @property
     def account(self) -> str | None:
-        return claude.account_email(self.config_dir)
+        return None if self.agent == "codex" else claude.account_email(self.config_dir)
 
     @property
     def resumes(self) -> str:
@@ -88,20 +92,109 @@ def _tab_of(record: registry.SessionRecord) -> str | None:
 def _being_restored() -> set[str]:
     """What the tabs `restore` reopened a moment ago bring back, their launchers
     not started yet."""
-    awaited = [r for r in runs.all_records() if r.awaited]
+    awaited = [
+        r for r in runs.all_records() if r.awaited or (r.kind == "codex" and r.running)
+    ]
     return {r.key for r in awaited} | {r.session_id for r in awaited if r.session_id}
 
 
-def from_registry(since: float, closed: bool = False) -> list[Candidate]:
+def _codex_rollout(record: registry.SessionRecord) -> bool:
+    """Check the recorded thread, without scanning other conversations."""
+    if not record.config_dir or not record.transcript_path:
+        return False
+    try:
+        native = agents.native_id("codex", record.session_id)
+        if str(UUID(native)) != native:
+            return False
+        path = Path(record.transcript_path).resolve(strict=True)
+        home = Path(record.config_dir)
+        if (
+            not home.is_absolute()
+            or not path.is_relative_to(home / "sessions")
+            or not path.name.startswith("rollout-")
+            or not path.name.endswith(f"-{native}.jsonl")
+            or not path.is_file()
+        ):
+            return False
+        with path.open("rb") as stream:
+            meta = json.loads(stream.readline(8 * 1024 * 1024))
+        return bool(
+            isinstance(meta, dict)
+            and meta.get("type") == "session_meta"
+            and isinstance(meta.get("payload"), dict)
+            and meta["payload"].get("id") == native
+        )
+    except (OSError, ValueError, RuntimeError, TypeError):
+        return False
+
+
+def available(candidate: Candidate) -> bool:
+    # Validate after batch selection. Missing files must never silently select
+    # a different crash, or cancel the healthy members of an explicit batch.
+    if candidate.agent != "codex":
+        return True
+    record = registry.get(candidate.session_id)
+    if record and record.config_dir == candidate.config_dir and _codex_rollout(record):
+        return True
+    print(
+        f"skipped {candidate.session_id}: no matching Codex rollout "
+        "in the original CODEX_HOME",
+        file=sys.stderr,
+    )
+    return False
+
+
+def _before_first_turn(
+    record: registry.SessionRecord,
+    launch: runs.RunRecord | None,
+) -> registry.SessionRecord:
+    """Codex can defer SessionStart until the first prompt after resume.
+    If the launcher ended before then, its tab supersedes the old crash."""
+    if (
+        launch is None
+        or launch.created_at < record.started_at
+        or not launch.pid
+        or not launch.restored_at
+        or record.end_reason == "resume"
+    ):
+        return record
+    reason = launch.end_reason
+    if reason == runs.EXITED:
+        reason = registry.CLOSED
+    elif reason == runs.INTERRUPTED:
+        reason = registry.SIGNALLED
+    return replace(
+        record,
+        terminal_pid=launch.terminal_pid,
+        terminal_start=launch.terminal_start,
+        terminal_id=launch.terminal_id,
+        ended_at=launch.ended_at,
+        lost_at=launch.lost_at,
+        end_reason=reason,
+        ambiguous_exit=False,
+    )
+
+
+def from_registry(
+    since: float, closed: bool = False, *, explicit: bool = False
+) -> list[Candidate]:
     """Sessions the hooks recorded as interrupted, or as closed with `closed`."""
     records = registry.all_records()
     live = claude.live_session_ids(_known_config_dirs(records))
+    live.update(r.session_id for r in codex.live())
+    launches = {
+        r.session_id: r
+        for r in sorted(runs.all_records(), key=lambda r: r.created_at)
+        if r.kind == "codex" and r.session_id
+    }
+
     being_restored = _being_restored()
     candidates = []
     for record in records:
+        launch = launches.get(record.session_id)
+        record = _before_first_turn(record, launch)
         if (
-            record.agent != "claude"
-            or record.running
+            record.running
             or record.session_id in live
             or record.session_id in being_restored
             or not _registry_pick(record, closed)
@@ -110,18 +203,34 @@ def from_registry(since: float, closed: bool = False) -> list[Candidate]:
         gone_at = record.gone_at
         if gone_at is not None and gone_at < since:
             continue
+        if record.agent == "codex":
+            if (
+                not closed
+                and not explicit
+                and (
+                    record.ambiguous_exit
+                    or not record.terminal_pid
+                    or not record.terminal_start
+                    or procs.is_alive(record.terminal_pid, record.terminal_start)
+                )
+            ):
+                continue
         transcript, written_at = _transcript_of(record)
         # Gone with no end recorded, and not dated yet (`date_lost`): its last sign.
         interrupted_at = gone_at or written_at or record.started_at
         if interrupted_at < since:
             continue
+        title = launch.name if launch else None
+        if record.agent == "claude" and transcript:
+            title = claude.transcript_title(transcript)
         candidates.append(
             Candidate(
+                agent=record.agent,
                 session_id=record.session_id,
                 cwd=record.cwd,
                 config_dir=record.config_dir,
                 interrupted_at=interrupted_at,
-                title=claude.transcript_title(transcript) if transcript else None,
+                title=title,
                 surface=_tab_of(record),
             )
         )
@@ -275,6 +384,7 @@ def date_lost() -> None:
             session_records = registry.all_records()
             tabs = runs.all_records()
             live = claude.live_session_ids(_known_config_dirs(session_records))
+            live.update(r.session_id for r in codex.live())
             lost = [*_lost_sessions(session_records, live), *_lost_tabs(tabs)]
             if not lost:
                 return
@@ -395,15 +505,33 @@ def from_runs(since: float, closed: bool = False) -> list[Candidate]:
     again after the tab ended. With no record of it (no hook of cc-tty's ran),
     an interrupted tab is dated by what its session wrote after it ended: one
     end is seen from both sides moments apart at most."""
-    records = [
-        r
-        for r in runs.all_records()
-        if not r.running and not r.awaited and _run_pick(r, closed)
-    ]
+    records = []
+    for r in runs.all_records():
+        if r.running or r.awaited:
+            continue
+        if (
+            r.kind == "codex"
+            and not r.session_id
+            and r.interrupted
+            and not closed
+            and r.interrupted_at() >= since
+        ):
+            print(f"skipped {r.key}: missing Codex session ID", file=sys.stderr)
+        if _run_pick(r, closed):
+            records.append(r)
     sessions_recorded = {r.session_id: r for r in registry.all_records()}
     live = claude.live_session_ids(_known_config_dirs(sessions_recorded.values()))
+    # A --run command can itself have started an interactive Codex session.
+    # Never replay that command in place of its recorded conversation.
+    codex_tabs = {
+        r.terminal_id
+        for r in sessions_recorded.values()
+        if r.agent == "codex" and r.terminal_id
+    }
     candidates = []
     for record in records:
+        if record.kind == "command" and record.terminal_id in codex_tabs:
+            continue
         interrupted_at = record.interrupted_at()
         gone_at = record.gone_at
         if record.kind == "claude" and record.session_id:
@@ -425,6 +553,7 @@ def from_runs(since: float, closed: bool = False) -> list[Candidate]:
         candidates.append(
             Candidate(
                 session_id=record.key,
+                agent=record.kind,
                 cwd=record.cwd,
                 config_dir=record.config_dir,
                 interrupted_at=interrupted_at,
@@ -491,6 +620,11 @@ def resume_claude_command(candidate: Candidate) -> str:
 
 def resume_command(candidate: Candidate) -> str:
     """The resume command as a one-liner to paste into a terminal."""
+    if candidate.agent == "codex":
+        assert candidate.config_dir
+        command = shlex.join(agents.resume("codex", candidate.session_id))
+        home = shlex.quote(candidate.config_dir)
+        return f"cd {shlex.quote(candidate.cwd)} && CODEX_HOME={home} {command}"
     return f"cd {shlex.quote(candidate.cwd)} && {resume_claude_command(candidate)}"
 
 
@@ -504,6 +638,8 @@ class Summary:
 def summary(candidate: Candidate) -> Summary:
     """Where the session stopped; a command tab, which has no transcript, last
     worked when it was interrupted."""
+    if candidate.agent == "codex":
+        return Summary(candidate.interrupted_at)
     transcript = claude.find_transcript(candidate.config_dir, candidate.resumes)
     if transcript is None:
         return Summary(candidate.interrupted_at)

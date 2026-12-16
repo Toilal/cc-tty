@@ -74,6 +74,8 @@ class SessionRecord:
     other: dict[str, Any] = field(default_factory=dict, repr=False)
 
     agent: agents.Agent = "claude"
+    # Preserve the observation even when Ghostty exits later.
+    ambiguous_exit: bool = False
 
     @property
     def running(self) -> bool:
@@ -179,6 +181,12 @@ def note_lost(session_id: str, lost_at: float | None) -> None:
             return None
         if (record.lost_at is None) == (lost_at is None):
             return None
+        if record.agent == "codex":
+            record.ambiguous_exit = lost_at is not None and (
+                not record.terminal_pid
+                or not record.terminal_start
+                or procs.is_alive(record.terminal_pid, record.terminal_start)
+            )
         record.lost_at = lost_at
         return record
 

@@ -83,7 +83,7 @@ def test_codex_double_receives_native_id(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path))
     assert agents.launch("codex", "api", True) == [str(fake), "--no-daemon"]
     args = agents.resume("codex", agents.reference("codex", ID))
-    assert subprocess.check_output(args, text=True) == f"resume {ID}\n"
+    assert subprocess.check_output(args, text=True) == f"--no-daemon resume {ID}\n"
 
 
 @pytest.mark.parametrize("event", ["close", "start", "turn", "save"])

@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from cc_tty import codex, procs, registry, runs
+from cc_tty.cli import main
+
+UUID = "01a27e4e-4326-7991-84a2-91f87359cffc"
+KEY = f"codex_{UUID}"
+DEAD = 2**22 + 1
+
+
+@pytest.fixture
+def thread(isolated_home, monkeypatch):
+    home = isolated_home / "codex home"
+    rollout = home / "sessions" / "2026" / "12" / "16" / f"rollout-now-{UUID}.jsonl"
+    rollout.parent.mkdir(parents=True)
+    rollout.write_text(
+        json.dumps({"type": "session_meta", "payload": {"id": UUID}}) + "\n"
+    )
+    binary = isolated_home / "codex"
+    binary.write_text("#!/bin/sh\n")
+    binary.chmod(0o700)
+    monkeypatch.setenv("PATH", str(isolated_home) + os.pathsep + os.environ["PATH"])
+    repo = isolated_home / "new repo"
+    repo.mkdir()
+    record = registry.SessionRecord(
+        KEY,
+        str(repo),
+        agent="codex",
+        config_dir=str(home),
+        transcript_path=str(rollout),
+        claude_pid=DEAD,
+        terminal_pid=DEAD,
+        terminal_start="123",
+        terminal="ghostty",
+        terminal_id="0xab",
+    )
+    record.save()
+    return record
+
+
+def test_mixed_crash(thread, isolated_home, monkeypatch, capsys):
+    registry.SessionRecord("one", str(isolated_home)).save()
+    run = runs.create(
+        "codex", thread.cwd, "codex -- old", name="work", session_id=KEY, prompt="old"
+    )
+    run.pid = DEAD
+    run.save()
+    main(["list", "--json"])
+    result = json.loads(capsys.readouterr().out)
+    assert sorted(c["agent"] for c in result) == ["claude", "codex"]
+    main(["restore", "--dry-run"])
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2
+    assert any("claude --resume one" in line for line in lines)
+    assert shlex.split(next(line for line in lines if UUID in line)) == [
+        "cd",
+        thread.cwd,
+        "&&",
+        f"CODEX_HOME={thread.config_dir}",
+        str(isolated_home / "codex"),
+        "--no-daemon",
+        "resume",
+        UUID,
+    ]
+    opened = []
+    terminal = SimpleNamespace(
+        available=lambda: True, open_tabs=lambda cmds, target: opened.extend(cmds)
+    )
+    monkeypatch.setattr("cc_tty.terminals.backend", lambda: terminal)
+    for _ in range(2):
+        assert main(["restore", "--target", "new-window"]) == 0
+    assert len(opened) == 2
+    restored = {r.kind: r for r in runs.all_records() if r.awaited}
+    assert restored["claude"].cwd == str(isolated_home)
+    tab = restored["codex"]
+    assert tab.session_id == KEY
+    assert tab.cwd == thread.cwd
+    assert tab.name == "work"
+    assert runs.command_env(tab, {})["CODEX_HOME"] == thread.config_dir
+    assert shlex.split(tab.command)[1:] == ["--no-daemon", "resume", UUID]
+    assert tab.prompt is None
+
+
+@pytest.mark.parametrize(
+    "reason", ["closed", "running", "other-owner", "unknown", "terminal"]
+)
+def test_skips_live_closed_or_uncertain(thread, reason, capsys, monkeypatch):
+    if reason == "closed":
+        thread.ended_at = time.time()
+        thread.end_reason = registry.CLOSED
+    elif reason == "running":
+        thread.claude_pid = os.getpid()
+    elif reason == "other-owner":
+        monkeypatch.setattr(codex, "live", lambda: [thread])
+    elif reason == "unknown":
+        thread.terminal_pid = None
+    else:
+        thread.terminal_pid = os.getpid()
+        thread.terminal_start = procs.proc_start(os.getpid())
+    thread.save()
+    main(["restore", "--all", "--dry-run"])
+    assert UUID not in capsys.readouterr().out
+    if reason == "closed":
+        main(["restore", "--closed", "--dry-run"])
+        assert UUID in capsys.readouterr().out
+    elif reason in ("terminal", "unknown"):
+        main(["restore", KEY, "--dry-run"])
+        assert UUID in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "missing", ["rollout", "home", "metadata", "binary", "id", "invalid"]
+)
+def test_unavailable_thread_never_replays_prompt(
+    thread, missing, isolated_home, capsys, monkeypatch
+):
+    registry.SessionRecord("one", str(isolated_home)).save()
+    if missing == "rollout":
+        Path(thread.transcript_path).unlink()
+    if missing == "home":
+        thread.config_dir = str(isolated_home)
+    if missing == "metadata":
+        Path(thread.transcript_path).write_text(
+            '{"type":"session_meta","payload":{"id":"other"}}'
+        )
+    if missing == "binary":
+        monkeypatch.setenv("PATH", str(isolated_home / "missing"))
+    if missing == "invalid":
+        Path(thread.transcript_path).write_text("oops")
+    thread.save()
+    if missing == "id":
+        (registry.sessions_dir() / f"{KEY}.json").unlink()
+        run = runs.create("codex", thread.cwd, "codex -- old", prompt="old")
+        run.pid = DEAD
+        run.save()
+    assert main(["restore", "--target", "print"]) == 0
+    output = capsys.readouterr()
+    assert "skipped" in output.err
+    assert "claude --resume one" in output.out
+    assert len(output.out.splitlines()) == 1
+
+
+def test_resumed_launcher_before_first_turn(thread, capsys):
+    run = runs.create("codex", thread.cwd, "codex", session_id=KEY)
+    run.restored_at = time.time() - 3600
+    run.pid = os.getpid()
+    run.save()
+    main(["restore", "--all", "--dry-run"])
+    assert UUID not in capsys.readouterr().out
+    runs.end(run.run_id, runs.EXITED)
+    main(["restore", "--dry-run"])
+    assert UUID not in capsys.readouterr().out
+    main(["restore", "--closed", "--dry-run"])
+    assert UUID in capsys.readouterr().out
+
+
+def test_generic_tab_does_not_replace_recorded_thread(thread, capsys):
+    run = runs.create("command", thread.cwd, "codex --no-daemon -- old")
+    run.pid = DEAD
+    run.terminal_id = thread.terminal_id
+    run.save()
+    main(["restore", "--dry-run"])
+    out = capsys.readouterr().out
+    assert UUID in out
+    assert "old" not in out
