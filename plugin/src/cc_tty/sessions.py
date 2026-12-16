@@ -1,4 +1,4 @@
-"""Running Claude sessions on this machine, across config dirs, with their tab."""
+"""Running interactive sessions on this machine, across config dirs, with their tab."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from cc_tty import agents, claude, procs, registry, repos
+from cc_tty import agents, claude, codex, procs, registry, repos
 
 
 @dataclass
@@ -36,7 +36,7 @@ def known_config_dirs() -> list[str | None]:
 
 
 def live() -> list[Session]:
-    """Interactive sessions held by a running Claude process."""
+    """Interactive Claude Code and Codex sessions."""
     with procs.snapshot():
         entries = claude.live_sessions(known_config_dirs())
         found: dict[str, Session] = {}
@@ -66,6 +66,23 @@ def live() -> list[Session]:
                 started_at=entry.started_at or 0.0,
                 remote_control=entry.remote_control,
                 handed_over_by=procs.environ_var(entry.pid, "CC_TTY_HANDED_OVER_BY"),
+            )
+        for record in codex.live():
+            if record.claude_pid is None:
+                continue
+            root = repos.repo_root(record.cwd)
+            found[record.session_id] = Session(
+                session_id=record.session_id,
+                pid=record.claude_pid,
+                cwd=record.cwd,
+                name=f"codex-{repos.name_for(Path(record.cwd))}",
+                account=None,
+                config_dir=record.config_dir,
+                repo=str(root) if root else None,
+                terminal_id=record.terminal_id,
+                in_supported_terminal=True,
+                started_at=record.started_at,
+                agent="codex",
             )
     return sorted(found.values(), key=lambda s: (s.repo or s.cwd, s.name or ""))
 

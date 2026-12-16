@@ -111,6 +111,35 @@ uv tool upgrade cc-tty                    # or: pipx upgrade cc-tty
    when `XDG_STATE_HOME` is set. The `?` of the include line makes it optional:
    Ghostty ignores it once the file is gone.
 
+### Optional Codex CLI tracking
+
+Install the shell CLI above and make sure `cc-tty` is on your PATH. For local
+Codex CLI (tested with 0.172.0), merge these entries into
+`$CODEX_HOME/hooks.json` (normally `~/.codex/hooks.json`). Keep any hooks you
+already use.
+
+```json
+{
+  "hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "command": "cc-tty hook codex"}]}],
+    "SessionEnd": [{"hooks": [{"type": "command", "command": "cc-tty hook codex"}]}]
+  }
+}
+```
+
+In Ghostty run `codex --no-daemon` (or `codex --no-daemon resume`) and review
+and trust these commands when Codex asks. A shared server can serve several
+tabs, so cc-tty tracks only a local interactive process with this flag.
+Send a first prompt to trigger session registration. From another tab try
+`cc-tty ps`, then `cc-tty focus codex-api` for a repository named `api`.
+On macOS, Ghostty needs a unique title or directory to identify a tab.
+`cc-tty doctor` checks the two entries in the user file.
+
+cc-tty stores the thread ID, working directory, Codex home, transcript path,
+process and terminal identifiers and lifecycle metadata in its local state.
+It discards the rest of the event. To turn tracking off, close the sessions
+and remove only the two cc-tty entries. Existing records stay on disk.
+
 ## Features
 
 ### 🪟 Tabs, panes and dev servers from one prompt

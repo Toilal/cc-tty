@@ -421,3 +421,41 @@ def tty_of(pid: int) -> str | None:
     if not name or name.strip("?") == "":
         return None
     return name if name.startswith("/dev/") else f"/dev/{name}"
+
+
+def _codex_args(pid: int) -> list[str]:
+    if not LINUX:
+        # ps flattens argv. Only accept the documented leading TUI options.
+        return (_ps_command(pid) or "").split()[1:]
+    try:
+        return (
+            (PROC / str(pid) / "cmdline")
+            .read_bytes()
+            .decode(errors="replace")
+            .rstrip("\0")
+            .split("\0")[1:]
+        )
+    except OSError:
+        return []
+
+
+def codex_tui() -> tuple[int, str] | None:
+    """The nearest Codex must own the TUI. A shared server or nested exec
+    can inherit the same Ghostty environment without owning its tab."""
+    pid = os.getppid()
+    while pid > 1:
+        process = info(pid)
+        if not process:
+            break
+        if process.comm == "codex":
+            args = _codex_args(pid)
+            # A prompt after -- is literal, even if it reads "exec".
+            options = args[: args.index("--")] if "--" in args else args
+            if "--no-daemon" not in options or any(
+                word in {"exec", "e", "app-server", "review", "exec-server"}
+                for word in options
+            ):
+                return None
+            return pid, process.start
+        pid = process.parent
+    return None

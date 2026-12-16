@@ -27,7 +27,11 @@ def route(path: str) -> Route:
     if root is None:
         return Route(root=None, sessions=[])
     own_pid = procs.find_claude_pid()
-    found = [s for s in sessions.live() if s.repo == str(root) and s.pid != own_pid]
+    found = [
+        s
+        for s in sessions.live()
+        if s.agent == "claude" and s.repo == str(root) and s.pid != own_pid
+    ]
     directory = repos.session_directory(path) or root
     return Route(
         root=str(root),
