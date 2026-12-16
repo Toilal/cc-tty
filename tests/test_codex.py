@@ -463,3 +463,36 @@ def test_older_ghostty_keeps_claude_controls(tui, monkeypatch):
     assert backend.focus(other)
     assert backend.close(other, lambda: None)
     assert not backend.focus(session)
+
+
+def test_close_preserves_the_surviving_launcher(tui, monkeypatch):
+    from cc_tty import runs
+    from tests.test_commands import FakeBackend
+
+    monkeypatch.setattr(terminals, "backend", FakeBackend)
+
+    thread = str(uuid4())
+    launchers = {}
+    for pid in (321, 322):
+        tui[pid] = procs.ProcInfo(pid - 100, "codex", "started")
+        tui[pid - 100] = procs.ProcInfo(123, "launcher", "earlier")
+        run = runs.create("codex", "/repo", "codex --no-daemon", name=f"task{pid}")
+        run.pid = pid - 100
+        run.terminal_id = str(pid)
+        run.save()
+        launchers[pid] = run
+        monkeypatch.setattr(procs.os, "getppid", lambda p=pid: p)
+        monkeypatch.setenv("GHOSTTY_SURFACE_ID", run.terminal_id)
+        monkeypatch.setenv(runs.RUN_ID_ENV, run.run_id)
+        hook(monkeypatch, thread, source="resume")
+    monkeypatch.setattr(
+        procs,
+        "environ_var",
+        lambda pid, key: launchers[pid].run_id if key == runs.RUN_ID_ENV else None,
+    )
+    monkeypatch.setattr(procs.os, "getppid", lambda: 1)
+    assert main(["close", "codex_" + thread]) == 0
+    assert launchers[321].reload().running
+    assert not launchers[322].reload().running
+    tui[322] = procs.ProcInfo(1, "gone", "reused")
+    assert sessions.find("task321")[0].pid == 321

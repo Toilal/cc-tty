@@ -17,6 +17,10 @@ def _mark_closed(session_id: str, cwd: str, config_dir: str | None, pid: int) ->
     in place."""
     for record in runs.all_records():
         if record.key == session_id and record.running:
+            # Several Codex tabs may have resumed this thread. Only the
+            # launcher enclosing the selected TUI is about to be closed.
+            if record.kind == "codex" and record.pid not in procs.tab_processes(pid):
+                continue
             runs.mark_closed(record)
     if not session_id.startswith("run:"):
         registry.mark_closed(session_id, cwd, config_dir, pid)
