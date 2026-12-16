@@ -235,3 +235,29 @@ def test_failed_reopen_preserves_last_launch(thread, reason, capsys):
     assert ("first" in capsys.readouterr().out) == (reason == runs.INTERRUPTED)
     main(["list", "--closed"])
     assert ("first" in capsys.readouterr().out) == (reason == runs.EXITED)
+
+
+@pytest.mark.parametrize("snapshot", ["command", "thread", "both"])
+def test_codex_layout_uses_command_alias_once(
+    thread, isolated_home, monkeypatch, snapshot
+):
+    from cc_tty import layout
+
+    registry.SessionRecord("one", str(isolated_home)).save()
+    run = runs.create("command", thread.cwd, "codex --no-daemon -- old")
+    run.pid = DEAD
+    run.terminal_id = thread.terminal_id
+    run.save()
+    first = {"command": [run.key], "thread": [KEY], "both": [run.key, KEY]}[snapshot]
+    monkeypatch.setattr(
+        layout, "snapshots", lambda: [layout.Snapshot(time.time(), [first, ["one"]])]
+    )
+    opened = []
+    terminal = SimpleNamespace(
+        available=lambda: True, open_tabs=lambda cmds, target: opened.append(cmds)
+    )
+    monkeypatch.setattr("cc_tty.terminals.backend", lambda: terminal)
+    assert main(["restore", "--target", "new-window"]) == 0
+    assert [len(w) for w in opened] == [1, 1]
+    (tab,) = [r for r in runs.all_records() if r.kind == "codex"]
+    assert tab.run_id in opened[0][0]
