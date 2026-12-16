@@ -484,3 +484,45 @@ def test_env_option_operands(cmd, local):
 )
 def test_shell_boundaries(cmd, local):
     assert runs.codex_command(runs.create("command", "/tmp", cmd, save=False)) is local
+
+
+@pytest.mark.parametrize("flag", ["-S", "--split-string ", "--split-string=", "-S "])
+@pytest.mark.parametrize(
+    ("spec", "expected"),
+    [
+        ("codex --no-daemon old-prompt", True),
+        ("-u HOME codex --no-daemon old-prompt", True),
+        ("codex --no-daemon exec test", False),
+        ("echo codex --no-daemon", False),
+    ],
+)
+def test_env_split_string(flag, spec, expected):
+    tab = runs.create("command", "/tmp", f"env {flag}'{spec}'", save=False)
+    assert runs.codex_command(tab) is expected
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "env -iS'codex --no-daemon old-prompt'",
+        "env --split-string='codex --no-daemon old-prompt'",
+        "env --split-str='codex --no-daemon old-prompt'",
+        "env -vu HOME codex --no-daemon old-prompt",
+        r"env -S 'codex\_--no-daemon\_old-prompt'",
+        "env -S 'A-B=1 codex --no-daemon old-prompt'",
+        "env -S '-- - codex --no-daemon old-prompt'",
+    ],
+)
+def test_env_preview(thread, cmd, capsys):
+    run = _command(thread)
+    run.command = cmd
+    run.save()
+    main(["restore", "--all", "--dry-run"])
+    out = capsys.readouterr().out
+    assert UUID in out
+    assert "old-prompt" not in out
+    (registry.sessions_dir() / f"{KEY}.json").unlink()
+    main(["restore", "--all", "--dry-run"])
+    res = capsys.readouterr()
+    assert "old-prompt" not in res.out
+    assert "missing Codex session ID" in res.err
