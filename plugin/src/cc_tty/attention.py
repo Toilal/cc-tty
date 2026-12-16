@@ -13,14 +13,13 @@ there or not.
 
 from __future__ import annotations
 
-import contextlib
 import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cc_tty import procs, registry, state
+from cc_tty import agents, procs, registry, state
 
 WORKING = "working"
 WAITING = "waiting"
@@ -50,7 +49,17 @@ def _dir() -> Path:
     return registry.state_dir() / "attention"
 
 
-def _path(session_id: str) -> Path:
+def _path(session_id: str, pid: int | None = None) -> Path:
+    if session_id.startswith(agents.CODEX_PREFIX):
+        # The same thread can be attached in several tabs. Each tab
+        # keeps its own turn, visit and switch preferences.
+        if pid is None:
+            from cc_tty import codex
+
+            pid = next(
+                (r.claude_pid for r in codex.live() if r.session_id == session_id), None
+            )
+        return state.record_path(_dir() / "codex", f"{pid}_{session_id}")
     return state.record_path(_dir(), session_id)
 
 
@@ -97,7 +106,7 @@ def codex_event(
 ) -> bool:
     """Observe the registered turn. Preserve per-session switch preferences
     and the queue order of unvisited approvals."""
-    path = _path(key)
+    path = _path(key, pid)
     changed = False
 
     def change(data: Any) -> Any:
@@ -177,9 +186,9 @@ def set_options(
         state.update(path, change)
 
 
-def forget(session_id: str) -> None:
+def forget(session_id: str, pid: int | None = None) -> None:
     if state.is_id(session_id):
-        _path(session_id).unlink(missing_ok=True)
+        _path(session_id, pid).unlink(missing_ok=True)
 
 
 def recorded(session_id: str) -> Attention | None:
@@ -193,13 +202,19 @@ def recorded(session_id: str) -> Attention | None:
 
 def all_recorded() -> dict[str, Attention]:
     found = {}
-    paths = list(_dir().glob("*.json"))
-    # Avoid a separate ps per Codex state in every watcher tick on macOS.
-    check_owners = any(p.stem.startswith("codex_") for p in paths)
-    with procs.snapshot() if check_owners else contextlib.nullcontext():
-        for path in paths:
-            if attention := recorded(path.stem):
-                found[path.stem] = attention
+    for path in _dir().glob("*.json"):
+        if not path.stem.startswith(agents.CODEX_PREFIX) and (
+            item := recorded(path.stem)
+        ):
+            found[path.stem] = item
+    if (_dir() / "codex").is_dir():
+        from cc_tty import codex
+
+        with procs.snapshot():
+            for record in codex.live():
+                path = _path(record.session_id, record.claude_pid)
+                if item := _parse(path, state.read_json(path)):
+                    found[record.session_id] = item
     return found
 
 
@@ -263,7 +278,7 @@ def signal(
 
 def prune(max_age_seconds: float) -> None:
     cutoff = time.time() - max_age_seconds
-    for path in _dir().glob("*.json"):
+    for path in _dir().rglob("*.json"):
         try:
             if path.stat().st_mtime < cutoff:
                 path.unlink()

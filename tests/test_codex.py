@@ -717,3 +717,63 @@ def test_codex_repeated_approval(tui, monkeypatch, visited, second):
     assert not item.served
     assert (item.at == first.at) is (not visited)
     assert "command" not in repr(item.other)
+
+
+@pytest.mark.parametrize("event", ["end", "switch", "die", "progress", "hidden-end"])
+def test_codex_activity_follows_live_owner(tui, monkeypatch, event):
+    thread = str(uuid4())
+    key = "codex_" + thread
+    hook(monkeypatch, thread)
+    hook(monkeypatch, thread, "PermissionRequest", turn_id="one")
+    original = attention.recorded(key)
+    tui[322] = procs.ProcInfo(123, "codex", "new")
+    monkeypatch.setattr(procs.os, "getppid", lambda: 322)
+    hook(monkeypatch, thread, source="resume")
+    assert attention.recorded(key) is None
+    hook(monkeypatch, thread, "UserPromptSubmit", turn_id="two")
+    latest = attention.recorded(key)
+    assert latest.state == "working"
+    if event in {"progress", "hidden-end"}:
+        monkeypatch.setattr(procs.os, "getppid", lambda: 321)
+        hook(
+            monkeypatch,
+            thread,
+            "SessionEnd" if event == "hidden-end" else "PostToolUse",
+            turn_id="one",
+        )
+        assert attention.recorded(key) == latest
+        if event == "hidden-end":
+            return
+        monkeypatch.setattr(procs.os, "getppid", lambda: 322)
+    if event == "die":
+        tui.pop(322)
+    elif event == "switch":
+        hook(monkeypatch, str(uuid4()), source="resume")
+    else:
+        hook(monkeypatch, thread, "SessionEnd")
+    active = attention.recorded(key)
+    assert active is not None
+    assert attention.all_recorded()[key] == active
+    if event == "progress":
+        assert active.state == "working"
+        assert active.other["turn_id"] == "one"
+    else:
+        assert active == original
+        assert [
+            e.session.pid
+            for e in roster.queue(sessions.live(), attention.all_recorded())
+        ] == [321]
+
+
+def test_watcher_refreshes_the_selected_codex_owner(tui, monkeypatch):
+    from cc_tty.waiting import watcher
+
+    thread = str(uuid4())
+    hook(monkeypatch, thread)
+    watching = watcher.Watcher(SimpleNamespace(focused_title=lambda: None))
+    assert watching.live(100)[0].pid == 321
+    tui[322] = procs.ProcInfo(123, "codex", "new")
+    monkeypatch.setattr(procs.os, "getppid", lambda: 322)
+    hook(monkeypatch, thread, source="resume")
+    hook(monkeypatch, thread, "PermissionRequest", turn_id="two")
+    assert watching.observe(101).waiting[0].session.pid == 322

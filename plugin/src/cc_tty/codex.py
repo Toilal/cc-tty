@@ -50,6 +50,7 @@ def live() -> list[registry.SessionRecord]:
 def _retire(
     record: registry.SessionRecord, reason: str, remaining: list[registry.SessionRecord]
 ) -> None:
+    attention.forget(record.session_id, record.claude_pid)
     for other in reversed(remaining):
         if other.session_id == record.session_id:
             other.save()
@@ -57,7 +58,6 @@ def _retire(
     record.ended_at = time.time()
     record.end_reason = reason
     record.save()
-    attention.forget(record.session_id)
 
 
 _ACTIVITY = {
@@ -69,13 +69,23 @@ _ACTIVITY = {
 }
 
 
-def _activity(key: str, pid: int, start: str, event: str, turn: object) -> None:
+def _activity(
+    key: str, pid: int, start: str, event: str, turn: object, selected: bool
+) -> None:
     from cc_tty.waiting import roster, watcher
 
     if not isinstance(turn, str) or not turn:
         return
-    if attention.codex_event(
-        key, pid, start, turn, _ACTIVITY[event], new_turn=event == "UserPromptSubmit"
+    if (
+        attention.codex_event(
+            key,
+            pid,
+            start,
+            turn,
+            _ACTIVITY[event],
+            new_turn=event == "UserPromptSubmit",
+        )
+        and selected
     ):
         roster.note_state(key, _ACTIVITY[event])
         watcher.ensure_watching()
@@ -112,18 +122,18 @@ def record(payload: dict[str, Any]) -> None:
         owner_pid = next(
             (r.claude_pid for r in reversed(active) if r.session_id == key), None
         )
-        if event in _ACTIVITY:
-            if owner_pid == pid:
-                _activity(key, pid, start, event, payload.get("turn_id"))
-            return None
         current = next((r for r in active if r.claude_pid == pid), None)
+        if event in _ACTIVITY:
+            if current and current.session_id == key:
+                _activity(
+                    key, pid, start, event, payload.get("turn_id"), owner_pid == pid
+                )
+            return None
         remaining = [r for r in active if r is not current]
         if event == "SessionEnd":
             # A late end for the old thread cannot close its replacement.
             if not current or current.session_id != key:
                 return None
-            if owner_pid == pid:
-                attention.forget(key)
             _retire(current, registry.CLOSED, remaining)
             return [state.as_data(r) for r in remaining]
 
@@ -147,8 +157,8 @@ def record(payload: dict[str, Any]) -> None:
             session.transcript_path = session.transcript_path or current.transcript_path
         if not session.save():
             return None
-        if owner_pid != pid:
-            attention.forget(key)
+        if not current or current.session_id != key:
+            attention.forget(key, pid)
         if current and current.session_id != key:
             _retire(current, "resume", remaining)
         if run_id := os.getenv(runs.RUN_ID_ENV):
