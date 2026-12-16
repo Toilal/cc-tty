@@ -188,3 +188,21 @@ def test_doctor_rejects_filtered_registration(tui):
     }
     (codex.home() / "hooks.json").write_text(json.dumps({"hooks": events}))
     assert doctor._codex()[0].status == doctor.WARN
+
+
+def test_doctor_keeps_claude_options_and_ignores_codex_for_the_mod(tui, monkeypatch):
+    registry.SessionRecord(
+        "claude-id", "/repo", started_at=2, plugin_options={"auto_switch": "on"}
+    ).save()
+    hook(monkeypatch, str(uuid4()))
+    for check in ("_linux", "_macos", "_claude"):
+        monkeypatch.setattr(doctor, check, list)
+    monkeypatch.setattr(doctor.idle, "seconds", lambda: None)
+    monkeypatch.setattr(doctor.watcher, "is_watching", lambda: False)
+    monkeypatch.setattr(doctor, "_cli", lambda: doctor.Check("ok", "cli"))
+    checks = {c.label: c.status for c in doctor.checks()}
+    assert (checks["mod"], checks["watcher"], checks["idle time"]) == (
+        "ok",
+        "ok",
+        "warn",
+    )
