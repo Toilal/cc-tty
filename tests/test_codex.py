@@ -437,3 +437,29 @@ def test_doctor_checks_the_actual_matching_handler(tui, extra):
     }
     (codex.home() / "hooks.json").write_text(json.dumps({"hooks": events}))
     assert doctor._codex()[0].status == doctor.WARN
+
+
+def test_older_ghostty_keeps_claude_controls(tui, monkeypatch):
+    from dataclasses import replace
+
+    from cc_tty.terminals.ghostty import macos
+
+    hook(monkeypatch, str(uuid4()))
+    [session] = sessions.live()
+    other = replace(session, pid=234, agent="claude", name="api", session_id="other")
+    backend = macos.MacOSBackend()
+    monkeypatch.setattr(procs, "tty_of", lambda pid: f"/dev/{pid}")
+    monkeypatch.setattr(
+        backend, "terminals", lambda: [macos.Terminal("1", "api", session.cwd)]
+    )
+
+    def apple(script, *args):
+        if script == macos.LIST_TERMINAL_TTYS:
+            raise macos.Error("unsupported property")
+        assert args[1] == "1"
+        return "ok"
+
+    monkeypatch.setattr(macos, "osascript", apple)
+    assert backend.focus(other)
+    assert backend.close(other, lambda: None)
+    assert not backend.focus(session)
