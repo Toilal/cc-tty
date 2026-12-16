@@ -308,3 +308,30 @@ def test_codex_mixed_tabs_and_pid_reuse(tui, monkeypatch):
     assert backend._target(session).id == "2"
     tui[321] = procs.ProcInfo(1, "other", "reused")
     assert backend._target(session) is None
+
+
+@pytest.mark.parametrize(
+    ("starts", "end", "result"),
+    [
+        ([".*"], "^other$", doctor.OK),
+        (["(", "startup|resume"], "other", doctor.OK),
+        (["start|sum"], "other", doctor.WARN),
+        (["(?=startup|resume)"], "other", doctor.WARN),
+        (["a{4294967296}"], "other", doctor.WARN),
+        ([], "other", doctor.WARN),
+        (["^startup$", "^resume$"], "^other$", doctor.OK),
+        (["startup|resume"], "^other$", doctor.OK),
+        ([".*"], "never", doctor.WARN),
+        (["("], "other", doctor.WARN),
+        (["^startup$"], ".*", doctor.WARN),
+    ],
+)
+def test_hook_matchers(tui, starts, end, result):
+    codex.home().mkdir(exist_ok=True)
+    hook = {"type": "command", "command": "cc-tty hook codex"}
+    events = {
+        "SessionStart": [{"matcher": pattern, "hooks": [hook]} for pattern in starts],
+        "SessionEnd": [{"matcher": end, "hooks": [hook]}],
+    }
+    (codex.home() / "hooks.json").write_text(json.dumps({"hooks": events}))
+    assert doctor._codex()[0].status == result
