@@ -600,3 +600,39 @@ def test_command_alias_selects_thread_and_respects_close(thread, capsys):
     assert UUID not in capsys.readouterr().out
     main(["restore", "--closed", "--dry-run"])
     assert UUID in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("order", ["single", "old-first", "old-last", "legacy"])
+def test_current_command_close_and_alias(thread, capsys, monkeypatch, order):
+    run = _command(thread)
+    if order != "legacy":
+        runs.bind_command(run, KEY)
+    runs.mark_closed(run)
+    tabs = [runs.get(run.run_id)]
+    if order.startswith("old"):
+        other = _command(thread)
+        other.session_id = KEY
+        other.terminal_id = "0xdead"
+        tabs.insert(0 if order == "old-first" else 1, other)
+    monkeypatch.setattr(runs, "all_records", lambda: tabs)
+    main(["restore", "--all", "--dry-run"])
+    assert UUID not in capsys.readouterr().out
+    main(["restore", "--closed", run.key, "--dry-run"])
+    assert UUID in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "reason", ["different-thread", "ambiguous", "different-surface"]
+)
+def test_unrelated_close_never_closes_thread(thread, capsys, reason):
+    run = _command(thread)
+    if reason == "different-thread":
+        runs.bind_command(run, "codex_other")
+    elif reason == "different-surface":
+        run.terminal_id = "0xdead"
+        run.save()
+    else:
+        _command(thread)
+    runs.mark_closed(run)
+    main(["restore", "--all", "--dry-run"])
+    assert UUID in capsys.readouterr().out
