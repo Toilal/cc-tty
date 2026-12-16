@@ -9,7 +9,7 @@ const EDIT = { tool: 'Edit', file_path: `${API}/a.py`, old_string: 'a', new_stri
 const IN_WORDS = 'No, do not touch that repository'
 const MINUTE = 60_000
 
-const handOver = (where?: 'new-tab' | 'open-tab', prompt = TASK) => ({
+const handOver = (where?: 'new-tab' | 'open-tab' | 'codex-tab', prompt = TASK) => ({
   tool: HAND_OVER,
   repo_path: API,
   prompt,
@@ -24,7 +24,7 @@ test('to a new tab, open-tab runs once with the task as one argument', async ($,
   expect(r.result).toBe(
     `Handed over to a new terminal tab on ${API}. Do not do that work here: that session reports back here as it goes.`,
   )
-  expect(w.asked.map(q => q.options)).toEqual([['Keep working here', 'Open a new tab']])
+  expect(w.asked.map(q => q.options)).toEqual([['Keep working here', 'Open a new tab', 'Open a new Codex tab']])
   expect(opened(w)).toHaveLength(1)
   const [command] = opened(w)
   expect(command).toHaveLength(4)
@@ -172,7 +172,7 @@ test('undelivered: no focus, and the user is asked again, told which tab and why
 
   expect(opened(w)).toEqual([])
   expect(w.asked[1]?.question).toBe('api (api) could not be reached (gone). Where should the work on api be done?')
-  expect(w.asked[1]?.options).toEqual(['Keep working here', 'Open a new tab'])
+  expect(w.asked[1]?.options).toEqual(['Keep working here', 'Open a new tab', 'Open a new Codex tab'])
   expect(r.result).toBe(
     'The user wants this done here, in this session. Go ahead with it. ' +
       'The task could not be delivered to the open Claude tab "api (api)" (gone).',
@@ -235,9 +235,9 @@ test('an unreachable tab leaves the others to pick from', async ($, on) => {
 
   expect(w.sent.map(s => s.to)).toEqual(['api-id', 'api2-id'])
   expect(w.asked.map(q => q.options)).toEqual([
-    ['Keep working here', 'Send to an open tab', 'Open a new tab'],
+    ['Keep working here', 'Send to an open tab', 'Open a new tab', 'Open a new Codex tab'],
     ['api (api)', 'api2 (api)'],
-    ['Keep working here', 'Send to an open tab', 'Open a new tab'],
+    ['Keep working here', 'Send to an open tab', 'Open a new tab', 'Open a new Codex tab'],
   ])
   expect(opened(w)).toEqual([['focus', 'api2-id']])
   expect(r.result).toStartWith(
@@ -310,7 +310,7 @@ test('with no socket either, the tab is unreachable for the reason its id gave',
 
 const FROM_PLUGIN = { kind: 'peer', plugin: 'cc-tty' } as const
 const HOUR = 60 * 60 * 1000
-const TABS = ['Keep working here', 'Send to an open tab', 'Open a new tab']
+const TABS = ['Keep working here', 'Send to an open tab', 'Open a new tab', 'Open a new Codex tab']
 const WORKED = 'Already worked on a task with this session. '
 
 /** The tab question's options, as asked after "Send to an open tab". */
@@ -486,4 +486,63 @@ test('"Send to an open tab" says the one tab open is linked', async ($, on) => {
     'The Claude session open on api (api (api), which already worked on a task with this session) gets the task, ' +
       'and its tab comes to the front.',
   )
+})
+
+const CODEX = 'Open a new Codex tab'
+
+test('mixed agents show the Claude recipient and the Codex destination before sending', async ($, on) => {
+  const w = world(on, { sessions: [tab('api')], codexOpen: true, answers: ['Keep working here'] })
+  await $.tool.call(handOver())
+  expect(w.asked[0]?.options).toEqual(TABS)
+  expect(w.asked[0]?.descriptions[1]).toContain('Claude session open on api')
+  expect(w.asked[0]?.descriptions[3]).toContain(`Start Codex CLI in ${API}`)
+  expect(w.asked[0]?.descriptions[3]).toContain('cannot confirm delivery')
+  expect(w.sent).toEqual([])
+})
+
+test('Codex gets the approved task once in the chosen worktree without report instructions', async ($, on) => {
+  const directory = '/work/api feature'
+  const w = world(on, { directory, codexOpen: true, answers: [CODEX] })
+  const prompt = '--test "quoted" $(echo hi)\nsecond line'
+  const r = await $.tool.call(handOver('codex-tab', prompt))
+  expect(w.asked[0]?.options[0]).toBe(CODEX)
+  expect(w.asked[0]?.descriptions[0]).toContain(directory)
+  expect(w.asked[0]?.question).toContain(prompt)
+  expect(opened(w)).toEqual([['open-tab', directory, '--agent', 'codex', `--prompt=${HEADING}\n\n${prompt}`]])
+  expect(w.sent).toEqual([])
+  expect(r.result).toContain('No reports will arrive here')
+})
+
+test('dismissing the suggested Codex tab sends nothing', async ($, on) => {
+  const w = world(on, { sessions: [tab('api')], codexOpen: true, answers: [undefined] })
+  await $.tool.call(handOver('codex-tab'))
+  expect(opened(w)).toEqual([])
+  expect(w.sent).toEqual([])
+})
+
+test('an existing Codex tab explains the limit and never triggers automatic delivery', async ($, on) => {
+  const w = world(on, { codexOpen: true, answers: [IN_WORDS] })
+  const r = await $.tool.call(handOver('open-tab'))
+  expect(w.asked[0]?.options).not.toContain('Send to an open tab')
+  expect(w.asked[0]?.descriptions[2]).toContain('cannot confirm delivery')
+  expect(r.deny).toContain(IN_WORDS)
+  expect(opened(w)).toEqual([])
+  expect(w.sent).toEqual([])
+})
+
+test('a failed Codex launch denies the hand-over without repeating the task', async ($, on) => {
+  const w = world(on, { answers: [CODEX], failing: ['open-tab'] })
+  const r = await $.tool.call(handOver())
+  expect(r.deny).toContain('check Codex CLI')
+  expect(r.deny).not.toContain(TASK)
+  expect(opened(w)).toHaveLength(1)
+  expect(w.sent).toEqual([])
+})
+
+test('the guard stops the edit after a Codex hand-over and promises no reports', async ($, on) => {
+  const w = world(on, { answers: [CODEX] })
+  const r = await $.tool.call(EDIT)
+  expect(r.deny).toContain('No reports will arrive here')
+  expect(w.passed).toEqual([])
+  expect(opened(w)).toHaveLength(1)
 })

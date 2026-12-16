@@ -2,6 +2,7 @@
 // What follows `export default` is JSON: tests/test_contract.py reads it too.
 export default {
   "root": "/work/api",
+  "codex_open": false,
   "sessions": [
     {
       "session_id": "api-id",
