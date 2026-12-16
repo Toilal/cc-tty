@@ -5,7 +5,7 @@ import json
 import sys
 import time
 
-from cc_tty import attention, layout, registry, restore, runs, state
+from cc_tty import agents, attention, layout, registry, restore, runs, state
 
 RECORD_RETENTION_SECONDS = 14 * 24 * 3600
 # A new tab changes the layout: snapshot it sooner than after a turn.
@@ -40,6 +40,8 @@ def run(args: argparse.Namespace) -> int:
     try:
         hook_input = json.loads(sys.stdin.read() or "{}")
         session_id = hook_input.get("session_id")
+        if session_id:
+            agents.native_id("claude", session_id)
         if args.event == "session-start":
             registry.record_start(hook_input)
             registry.prune(RECORD_RETENTION_SECONDS)

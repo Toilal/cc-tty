@@ -704,3 +704,12 @@ Ghostty on Linux has no AppleScript; verified on Ghostty 1.4 (GTK):
 
 New tabs run Claude by its path: claude-switch's wrapper when installed, else the
 `claude` the current session runs, since a login shell may find another one.
+
+## Session identifiers
+
+Session records identify their agent. Existing Claude Code records keep their file
+names and identifiers, including when the agent field is missing. The `codex_`
+prefix is reserved for Codex session keys, so a matching conversation ID cannot
+overwrite a Claude Code record. Only the native ID goes to the agent. cc-tty skips
+records with unknown agents or conflicting keys and logs them in `rejected.log`
+in the state directory.

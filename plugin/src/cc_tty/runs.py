@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from cc_tty import claude, procs, registry, selfcmd, state
+from cc_tty import agents, claude, procs, registry, selfcmd, state
 
 TITLE_PREFIX = "▶ "
 EXITED = "exited"
@@ -226,6 +226,18 @@ def _from_data(data: Any, path: Path) -> RunRecord | None:
     if not state.is_id(record.run_id):
         state.rejected(path, f"not an id: {record.run_id!r}")
         return None
+    if (
+        record.kind not in ("claude", "command")
+        or data.get("agent", record.kind) != record.kind
+    ):
+        state.rejected(path, "unknown or inconsistent run agent")
+        return None
+    if record.kind == "claude" and record.session_id is not None:
+        try:
+            agents.native_id("claude", record.session_id)
+        except ValueError as error:
+            state.rejected(path, str(error))
+            return None
     return record
 
 

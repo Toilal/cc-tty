@@ -1,0 +1,60 @@
+"""Agent-native commands and the keys shared by registry, layout and watcher."""
+
+from __future__ import annotations
+
+import shutil
+from typing import Literal
+
+from cc_tty import claude, state
+
+Agent = Literal["claude", "codex"]
+# Claude's existing keys stay addressable in snapshots and open terminals.
+CODEX_PREFIX = "codex_"
+
+
+def reference(agent: Agent, native: str) -> str:
+    key = CODEX_PREFIX + native if agent == "codex" else native
+    native_id(agent, key)
+    return key
+
+
+def native_id(agent: Agent, session_id: str) -> str:
+    if agent not in ("claude", "codex"):
+        raise ValueError(f"unknown agent: {agent!r}")
+    if not state.is_id(session_id):
+        raise state.InvalidId(f"not an id: {session_id!r}")
+    if (agent == "codex") != session_id.startswith(CODEX_PREFIX):
+        raise ValueError(f"session {session_id!r} does not belong to {agent}")
+    native = session_id.removeprefix(CODEX_PREFIX)
+    if not native:
+        raise ValueError("empty Codex session id")
+    return native
+
+
+def executable(agent: Agent) -> str:
+    if agent == "claude":
+        return claude.executable()
+    if agent == "codex":
+        path = shutil.which("codex")
+        if not path:
+            raise FileNotFoundError("Install Codex CLI and put codex on PATH")
+        return path
+    raise ValueError(f"unknown agent: {agent!r}")
+
+
+def launch(
+    agent: Agent, name: str | None = None, remote_control: bool = False
+) -> list[str]:
+    args = [executable(agent)]
+    if agent == "claude":
+        if name:
+            args += ["--name", name]
+        if remote_control:
+            # The optional value may start with a dash.
+            args.append(f"--remote-control={name}" if name else "--remote-control")
+    return args
+
+
+def resume(agent: Agent, session_id: str) -> list[str]:
+    native = native_id(agent, session_id)
+    return [executable(agent), "--resume" if agent == "claude" else "resume", native]

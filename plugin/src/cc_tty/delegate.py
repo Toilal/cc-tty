@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 
-from cc_tty import accounts, claude, procs, registry, repos, sessions
+from cc_tty import accounts, agents, claude, procs, registry, repos, sessions
 
 
 @dataclass
@@ -89,14 +89,7 @@ def claude_command(
 
     It starts on the account `pinned_account` gives.
     """
-    args = [claude.executable()]
-    if name:
-        args += ["--name", name]
-    if remote_control:
-        # Its value is optional: as a word of its own, a name starting with a dash
-        # would be read as another option.
-        args.append(f"--remote-control={name}" if name else "--remote-control")
-    command = shlex.join(args)
+    command = shlex.join(agents.launch("claude", name, remote_control))
     account = pinned_account(directory)
     if account is None:
         return command

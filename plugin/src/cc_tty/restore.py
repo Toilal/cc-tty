@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from cc_tty import claude, locks, procs, registry, repos, runs, sessions
+from cc_tty import agents, claude, locks, procs, registry, repos, runs, sessions
 
 BATCH_WINDOW_SECONDS = 120
 IDLE_FOR_SUMMARY_SECONDS = 3600
@@ -42,7 +42,7 @@ class Candidate:
 
 def _known_config_dirs(records: Iterable[registry.SessionRecord]) -> list[str | None]:
     dirs: list[str | None] = [None, *claude.extra_config_dirs()]
-    dirs += [r.config_dir for r in records if r.config_dir]
+    dirs += [r.config_dir for r in records if r.agent == "claude" and r.config_dir]
     return list(dict.fromkeys(dirs))
 
 
@@ -67,6 +67,8 @@ def _transcript_of(
         path = Path(record.transcript_path)
         if (written_at := _modified(path)) is not None:
             return path, written_at
+    if record.agent != "claude":
+        return None, None
     found = claude.find_transcript(record.config_dir, record.session_id)
     written_at = _modified(found) if found else None
     return (found, written_at) if written_at is not None else (None, None)
@@ -98,7 +100,8 @@ def from_registry(since: float, closed: bool = False) -> list[Candidate]:
     candidates = []
     for record in records:
         if (
-            record.running
+            record.agent != "claude"
+            or record.running
             or record.session_id in live
             or record.session_id in being_restored
             or not _registry_pick(record, closed)
@@ -136,7 +139,7 @@ def from_transcripts(
     candidates = []
     for config_dir in config_dirs:
         for path in claude.recent_transcripts(config_dir, since):
-            if path.stem in skipped:
+            if path.stem in skipped or not registry.allows_claude_fallback(path.stem):
                 continue
             info = claude.read_transcript(path)
             if not info.interactive or not info.cwd:
@@ -402,6 +405,10 @@ def from_runs(since: float, closed: bool = False) -> list[Candidate]:
             if record.session_id in live:
                 continue
             session = sessions_recorded.get(record.session_id)
+            if session is None and not registry.allows_claude_fallback(
+                record.session_id
+            ):
+                continue
             if gone_at is not None:
                 if session is not None and session.started_at > gone_at:
                     continue
@@ -473,7 +480,7 @@ def follow_parked(candidates: list[Candidate]) -> list[Candidate]:
 
 def resume_claude_command(candidate: Candidate) -> str:
     """The shell command resuming the session, run in its directory."""
-    resume = shlex.join([claude.executable(), "--resume", candidate.resumes])
+    resume = shlex.join(agents.resume("claude", candidate.resumes))
     return f"{claude.account_env(candidate.config_dir)} && {resume}"
 
 
