@@ -162,3 +162,18 @@ def test_codex_name_is_not_a_terminal_title(tui, monkeypatch):
     assert macos.find_terminal([other], session) is None
     assert macos.find_terminal([other, real], session) == real
     assert macos.find_terminal([other, real, real], session) is None
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["-C", "review"],
+        ["please", "review", "this"],
+        ["-m", "exec", "resume"],
+        ["--", "exec"],
+    ],
+)
+def test_interactive_arguments_may_name_commands(tui, monkeypatch, args):
+    monkeypatch.setattr(procs, "_codex_args", lambda pid: ["--no-daemon", *args])
+    hook(monkeypatch, str(uuid4()))
+    assert len(sessions.live()) == 1
