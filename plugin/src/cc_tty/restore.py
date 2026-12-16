@@ -370,6 +370,8 @@ def select(candidates: list[Candidate], queries: list[str]) -> list[Candidate]:
 
 
 def _run_pick(record: runs.RunRecord, closed: bool) -> bool:
+    if record.kind == "claude" and not record.session_id and record.prompt is None:
+        return False
     if closed:
         return record.end_reason in registry.CLOSED_END_REASONS
     return record.interrupted
