@@ -212,6 +212,7 @@ def queue(
             session.session_id == leaving_out
             or not session.in_supported_terminal
             or state is None
+            or state.other.get("codex_pid", session.pid) != session.pid
             or state.served
             or state.state not in (attention.WAITING, attention.DONE)
         ):
