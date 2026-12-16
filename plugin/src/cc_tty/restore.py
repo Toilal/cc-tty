@@ -176,20 +176,37 @@ def _before_first_turn(
     )
 
 
-def _hosting_command(
+def _command_history(
     tabs: Iterable[runs.RunRecord], record: registry.SessionRecord
-) -> runs.RunRecord | None:
-    """A thread can move between tabs. Prefer its binding on this surface,
-    falling back to a unique legacy match. Never guess which tab was closed."""
-    matches = [
+) -> tuple[registry.SessionRecord, runs.RunRecord | None]:
+    """Only a unique confirmed host gives a thread a command alias.
+    A possible host's close can still rule out automatic crash recovery.
+    Apply that evidence only to this selection, never to the saved thread.
+    """
+    possible = [
         tab
         for tab in tabs
         if tab.session_id in (None, record.session_id)
-        and runs.hosted_codex(tab, record)
+        and runs.codex_overlap(tab, record)
     ]
-    bound = [tab for tab in matches if tab.session_id]
-    choices = bound or matches
-    return choices[0] if len(choices) == 1 else None
+    confirmed = [tab for tab in possible if runs.hosted_codex(tab, record)]
+    bound = [tab for tab in possible if tab.session_id]
+    choices = [tab for tab in confirmed if tab.session_id] or bound or confirmed
+    command = choices[0] if len(choices) == 1 else None
+    if not record.end_reason:
+        # A saved binding outweighs an inferred host. Multiple unbound
+        # complete matches cannot identify the user's command.
+        evidence = bound or (possible if len(confirmed) <= 1 else [])
+        closed = max(
+            (tab for tab in evidence if tab.end_reason in registry.CLOSED_END_REASONS),
+            key=lambda tab: tab.ended_at or 0,
+            default=None,
+        )
+        if closed:
+            record = replace(
+                record, ended_at=closed.ended_at, end_reason=closed.end_reason
+            )
+    return record, command
 
 
 def from_registry(
@@ -214,15 +231,9 @@ def from_registry(
     candidates = []
     for record in records:
         launch = launches.get(record.session_id)
-        command = _hosting_command(commands.get(record.terminal_id or "", ()), record)
-        if (
-            command
-            and not record.end_reason
-            and command.end_reason in registry.CLOSED_END_REASONS
-        ):
-            record = replace(
-                record, ended_at=command.ended_at, end_reason=command.end_reason
-            )
+        record, command = _command_history(
+            commands.get(record.terminal_id or "", ()), record
+        )
         record = _before_first_turn(record, launch)
         if (
             record.running
@@ -583,9 +594,10 @@ def from_runs(
             )
             if manual_only and record.key not in explicit:
                 if record.interrupted_at() >= since:
+                    option = "--closed " if closed else ""
                     print(
                         f"skipped {record.key}: possible Codex launch. "
-                        f"Inspect with cc-tty restore --dry-run {record.key}",
+                        f"Inspect with cc-tty restore {option}--dry-run {record.key}",
                         file=sys.stderr,
                     )
                 continue
