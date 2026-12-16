@@ -150,3 +150,15 @@ def test_codex_cannot_close_its_own_tab(tui, monkeypatch, options):
     monkeypatch.setattr("os.kill", lambda *a: pytest.fail("signalled self"))
     assert main(["close", "codex_" + thread, *options]) == 1
     assert len(sessions.live()) == 1
+
+
+def test_codex_name_is_not_a_terminal_title(tui, monkeypatch):
+    from cc_tty.terminals.ghostty import macos
+
+    hook(monkeypatch, str(uuid4()))
+    [session] = sessions.live()
+    other = macos.Terminal("1", session.name, "/other")
+    real = macos.Terminal("2", "some task", session.cwd)
+    assert macos.find_terminal([other], session) is None
+    assert macos.find_terminal([other, real], session) == real
+    assert macos.find_terminal([other, real, real], session) is None
