@@ -459,8 +459,17 @@ export async function serveHandOver(
   if (refused !== undefined) return { deny: refused }
   const failed = unreachableNote(unreachable)
   if (!went) return { result: `The user wants this done here, in this session. Go ahead with it.${failed}` }
-  if (codex) return { result: `Handed over to ${went}.${failed} Do not do that work here. Follow progress in Codex. No reports will arrive here.` }
+  if (codex) return { result: codexRequest(went, unreachable) }
   return { result: `Handed over to ${went}.${failed} Do not do that work here: that session reports back here as it goes.` }
+}
+
+/** Ghostty can open a tab even when the process inside exits during startup. */
+function codexRequest(destination: string, unreachable: readonly string[]): string {
+  return (
+    `Requested ${destination}.${unreachableNote(unreachable)} Delivery is unconfirmed. ` +
+    'Ask the user to verify that Codex started the task in that tab. No reports will arrive here. ' +
+    'Do not retry or do the work here without asking the user.'
+  )
 }
 
 export type ReportInput = { session_id: string; status?: unknown; report: string }
@@ -524,11 +533,12 @@ export async function handedOverDenial(
       root,
     }))
     if (refused !== undefined) return refused
+    if (went && codex) return codexRequest(went, unreachable)
     if (went) {
       return (
         `cc-tty: the user handed the work on ${root} over to ${went}, with their last prompt.${unreachableNote(unreachable)} ` +
         `Do not change ${root} from this session; finish only what belongs here and tell the user where the rest went. ` +
-        (codex ? 'Follow progress in Codex. No reports will arrive here.' : 'That session reports back here as it goes.')
+        'That session reports back here as it goes.'
       )
     }
   }
