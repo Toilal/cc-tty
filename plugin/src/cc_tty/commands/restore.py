@@ -136,7 +136,17 @@ def _restore(args: argparse.Namespace) -> int:
                 print(f"    {line}", file=sys.stderr)
 
     # Their windows and tab order, as the last snapshots before the crash had them.
-    windows = layout.arrange(candidates, lambda c: c.session_id)
+    threads = {c.session_id for c in candidates if c.agent == "codex"}
+    aliases = (
+        {
+            r.key: r.session_id
+            for r in runs.all_records()
+            if r.kind == "command" and r.session_id and r.session_id in threads
+        }
+        if threads
+        else {}
+    )
+    windows = layout.arrange(candidates, lambda c: c.session_id, aliases=aliases)
     terminal = terminals.backend()
     target = args.target or "new-window"
     if target != "print" and not terminal.available():

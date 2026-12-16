@@ -139,13 +139,37 @@ def record(titles: list[list[str]], live: list[sessions.Session]) -> Snapshot | 
     return snapshot
 
 
-def arrange(items: Sequence[T], session_id_of: Callable[[T], str]) -> list[list[T]]:
+def _canonical(snapshot: Snapshot, aliases: dict[str, str]) -> Snapshot:
+    """A tab may be known by both its command key and its thread ID."""
+    seen: set[str] = set()
+    windows = []
+    for window in snapshot.windows:
+        group = []
+        for key in window:
+            thread = aliases.get(key, key)
+            if thread not in seen:
+                group.append(thread)
+                seen.add(thread)
+        if group:
+            windows.append(group)
+    return Snapshot(snapshot.taken_at, windows)
+
+
+def arrange(
+    items: Sequence[T],
+    session_id_of: Callable[[T], str],
+    *,
+    aliases: dict[str, str] | None = None,
+) -> list[list[T]]:
     """Group `items` by the window their session was in and order them as its tabs,
     after the snapshot holding most of them (the newest on a tie). Items no snapshot
     knows follow, in their order, in the last group."""
     ids = {session_id_of(item) for item in items}
+    saved = snapshots()
+    if aliases:
+        saved = [_canonical(snapshot, aliases) for snapshot in saved]
     best = max(
-        snapshots(),
+        saved,
         key=lambda s: (len(s.session_ids() & ids), s.taken_at),
         default=None,
     )
