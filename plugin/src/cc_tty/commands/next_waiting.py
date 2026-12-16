@@ -11,7 +11,8 @@ from cc_tty.waiting import roster
 def run(args: argparse.Namespace) -> int:
     """Goes to the first session of the queue other than this one, marking it
     visited as a switch does: the next call goes to the one after."""
-    own_pid = procs.find_claude_pid()
+    tui = procs.codex_tui()
+    own_pid = tui[0] if tui else procs.find_claude_pid()
     live = sessions.live()
     states = attention.all_recorded()
     own = next((s.session_id for s in live if s.pid == own_pid), None)

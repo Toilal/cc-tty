@@ -13,6 +13,7 @@ there or not.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
 from dataclasses import dataclass, field
@@ -61,6 +62,12 @@ def _parse(path: Path, data: Any) -> Attention | None:
     if data is None:
         return None
     try:
+        # A thread can outlive its newest TUI and revert to an older
+        # owner. Never carry the dead process's request to the survivor.
+        if "codex_pid" in data and not procs.is_alive(
+            int(data["codex_pid"]), data["codex_start"]
+        ):
+            return None
         return Attention(
             state=str(data["state"]),
             at=float(data["at"]),
@@ -83,6 +90,39 @@ def record(
     attention = Attention(state, auto_switch=auto_switch, delay=delay)
     _save(session_id, attention)
     return attention
+
+
+def codex_event(
+    key: str, pid: int, start: str, turn: str, value: str, *, new_turn: bool
+) -> bool:
+    """Observe the registered turn. Preserve per-session switch preferences
+    and avoid requeueing an already visited request on duplicate events."""
+    path = _path(key)
+    changed = False
+
+    def change(data: Any) -> Any:
+        nonlocal changed
+        previous = _parse(path, data)
+        item = Attention(value)
+        if previous:
+            same = previous.other.get("turn_id") == turn
+            if same and (
+                previous.state == value or previous.state in ("", DONE) or new_turn
+            ):
+                return None
+            if not same and not new_turn and previous.other.get("turn_id"):
+                return None
+            item.auto_switch = previous.auto_switch
+            item.delay = previous.delay
+            item.other = previous.other
+        item.other.update(codex_pid=pid, codex_start=start, turn_id=turn)
+        # Interruption clears the dot without queuing a completed turn.
+        item.served = not value
+        changed = True
+        return state.as_data(item)
+
+    state.update(path, change)
+    return changed
 
 
 def mark_served(
@@ -149,9 +189,13 @@ def recorded(session_id: str) -> Attention | None:
 
 def all_recorded() -> dict[str, Attention]:
     found = {}
-    for path in _dir().glob("*.json"):
-        if attention := recorded(path.stem):
-            found[path.stem] = attention
+    paths = list(_dir().glob("*.json"))
+    # Avoid a separate ps per Codex state in every watcher tick on macOS.
+    check_owners = any(p.stem.startswith("codex_") for p in paths)
+    with procs.snapshot() if check_owners else contextlib.nullcontext():
+        for path in paths:
+            if attention := recorded(path.stem):
+                found[path.stem] = attention
     return found
 
 
