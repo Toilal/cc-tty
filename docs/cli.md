@@ -137,7 +137,7 @@ cc-tty open-tab /work/api --window               # ... in a new window
 
 Sessions default to Claude Code. Choose `--agent codex` to launch Codex CLI
 (tested with 0.172.0). cc-tty finds `codex` on your `PATH` before opening the tab
-and keeps your `CODEX_HOME` (default `~/.codex`). It uses `codex --no-daemon` so
+and also resolves `node` there for the npm launcher. It keeps your `CODEX_HOME` (default `~/.codex`). It uses `codex --no-daemon` so
 the session's hooks belong to that tab. Use the same flag when starting Codex
 by hand. A new conversation can start its hooks on the first turn.
 
