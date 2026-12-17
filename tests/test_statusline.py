@@ -219,3 +219,25 @@ def test_provider_stdio(sample, tmp_path):
     assert replies[1]["tools"] == [band.TOOL]
     assert "[Codex] web" in replies[2]["contents"][0]["text"]
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    ("matcher", "manual", "expected"),
+    [
+        ("Bash", "cc-tty hook codex", "duplicate"),
+        (".*", "cc-tty hook codex", "duplicate"),
+        ("Bash", "other", "configured"),
+        ("B.sh", "cc-tty hook codex", "unverified"),
+    ],
+)
+def test_filtered_overlap(sample, monkeypatch, matcher, manual, expected):
+    """Only prove uniqueness when every registration is accounted for."""
+    monkeypatch.setattr(doctor.shutil, "which", lambda _: "codex")
+    home = codex.home()
+    home.mkdir(exist_ok=True)
+    plugin = json.loads((PLUGIN / ".codex-plugin/hooks.json").read_text())["hooks"]
+    monkeypatch.setattr(doctor, "_plugin_hooks", lambda: plugin)
+    event = {"matcher": matcher, "hooks": [{"type": "command", "command": manual}]}
+    (home / "hooks.json").write_text(json.dumps({"hooks": {"PostToolUse": [event]}}))
+    [check] = [c for c in doctor._codex() if c.label.endswith("PostToolUse")]
+    assert expected in check.detail

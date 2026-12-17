@@ -275,21 +275,32 @@ def _codex() -> list[Check]:
                             raise ValueError("invalid timeout")
         checks = []
         for event, values in _CODEX_EVENTS.items():
-            counts = [
-                sum(
-                    hook.get("type") == "command" and hook.get("command") == command
-                    for source, command in (
-                        (user, "cc-tty hook codex"),
-                        (plugin, 'python3 "${PLUGIN_ROOT}/scripts/cc-tty" hook codex'),
-                    )
-                    for group in source.get(event, [])
-                    if _codex_matches(group.get("matcher"), value)
-                    for hook in group["hooks"]
+            filters = [
+                group.get("matcher")
+                for source, command in (
+                    (user, "cc-tty hook codex"),
+                    (plugin, 'python3 "${PLUGIN_ROOT}/scripts/cc-tty" hook codex'),
                 )
+                for group in source.get(event, [])
+                for hook in group["hooks"]
+                if hook.get("type") == "command" and hook.get("command") == command
+            ]
+            counts = [
+                sum(_codex_matches(pattern, value) for pattern in filters)
                 for value in values
             ]
+            # Tool names are open-ended. A universal hook overlaps any
+            # literal tool filter. Treat arbitrary regexes as unverified.
             if max(counts) > 1:
                 reason = "duplicate registration"
+            elif values == ("",) and len(filters) > 1 and counts[0]:
+                if any(
+                    isinstance(p, str) and re.fullmatch(r"[a-zA-Z0-9_]+", p)
+                    for p in filters
+                ):
+                    reason = "duplicate registration"
+                else:
+                    reason = "unverified filter overlap"
             elif min(counts) == 0:
                 reason = (
                     "unverified filter or command"
