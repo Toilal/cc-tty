@@ -268,7 +268,7 @@ def test_skill_focus_id(names, monkeypatch, isolated_home, capsys):
         )
         for i, name in enumerate(names)
     ]
-    monkeypatch.setattr(sessions, "live", lambda: pool)
+    monkeypatch.setattr(sessions, "live", lambda **kwargs: pool)
     monkeypatch.setattr(
         terminals,
         "backend",
@@ -279,19 +279,20 @@ def test_skill_focus_id(names, monkeypatch, isolated_home, capsys):
     chosen = json.loads(capsys.readouterr().out)[1]
     from dataclasses import replace
 
-    command = "focus-id" if "focus-id SESSION_ID" in skill else "focus"
+    command = "focus-id"
+    pid = str(chosen["pid"])
     key = chosen["session_id"]
-    assert main([command, key]) == 0
+    assert main([command, key, pid]) == 0
     pool[0] = replace(pool[0], name=key)
-    assert main([command, key]) == 0
+    assert main([command, key, pid]) == 0
     assert targets == ["1", "1"]
     pool.pop()
-    assert main([command, key]) == 1
-    assert main([command, pool[0].session_id[:15]]) == 1
+    assert main([command, key, pid]) == 1
+    assert main([command, pool[0].session_id[:15], str(pool[0].pid)]) == 1
     pool.append(pool[0])
-    assert main([command, pool[0].session_id]) == 1
+    assert main([command, pool[0].session_id, str(pool[0].pid)]) == 1
     assert targets == ["1", "1"]
-    assert "focus-id SESSION_ID" in skill
+    assert "focus-id SESSION_ID PID" in skill
 
 
 @pytest.mark.parametrize(
@@ -346,3 +347,45 @@ def test_countdown_budget(sample, monkeypatch, columns, current, target):
 )
 def test_escape_sequences(name):
     assert band.clean(name) == "api"
+
+
+@pytest.mark.parametrize(
+    ("pids", "expected"),
+    [
+        ([101], 0),
+        ([101, 101], 0),
+        ([101, 102], 1),
+        ([102, 101], 1),
+        ([102], 1),
+        ([], 1),
+    ],
+)
+def test_focus_owners(isolated_home, monkeypatch, capsys, pids, expected):
+    """Only focus a unique owner that still matches the process the user picked."""
+    from types import SimpleNamespace
+
+    from cc_tty import claude, terminals
+    from cc_tty.cli import main
+
+    key = str(uuid4())
+    owners = [101, 102]
+
+    def live(_dirs):
+        return [
+            claude.LiveSession(key, pid, "/api", None, "interactive") for pid in owners
+        ]
+
+    monkeypatch.setattr(claude, "live_sessions", live)
+    targets = []
+    monkeypatch.setattr(
+        terminals,
+        "backend",
+        lambda: SimpleNamespace(focus=lambda s: targets.append(s.pid) or True),
+    )
+    assert main(["ps", "--json"]) == 0
+    [chosen] = json.loads(capsys.readouterr().out)
+    assert chosen["pid"] == 101
+    owners[:] = pids
+    selection = ["focus-id", chosen["session_id"], str(chosen["pid"])]
+    assert main(selection) == expected
+    assert targets == ([] if expected else [101])

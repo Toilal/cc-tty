@@ -10,8 +10,10 @@ from cc_tty.commands.focus import focus
 
 
 def run(args: argparse.Namespace) -> int:
-    matches = [s for s in sessions.live() if s.session_id == args.session]
-    if len(matches) != 1:
+    matches = [
+        s for s in sessions.live(unique_owners=True) if s.session_id == args.session
+    ]
+    if len(matches) != 1 or matches[0].pid != args.pid:
         print(
             "cc-tty: refresh the session list and select one live session",
             file=sys.stderr,
