@@ -48,9 +48,10 @@ def columns() -> int:
 
 # Consume terminal sequences as a whole before dropping stray control bytes.
 _ESCAPES = re.compile(
-    r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
+    r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]?"
     r"|(?:\x1b\]|\x9d).*?(?:\x07|\x1b\\|\x9c|$)"
-    r"|\x1b[ -/]*[@-~]",
+    r"|(?:\x1b[PX^_]|[\x90\x98\x9e\x9f]).*?(?:\x1b\\|\x9c|$)"
+    r"|\x1b[ -/]*(?:[0-~]|$)",
     re.DOTALL,
 )
 
@@ -58,7 +59,10 @@ _ESCAPES = re.compile(
 def clean(value: str) -> str:
     if not isinstance(value, str):
         raise ValueError
-    return "".join(c for c in _ESCAPES.sub("", value[:256]) if c.isprintable()).strip()
+    # Ignore embedded C0 and DEL before parsing, except BEL and ESC which
+    # delimit strings. A new escape may interrupt a partially received CSI.
+    label = re.sub(r"[\x00-\x06\x08-\x1a\x1c-\x1f\x7f]", "", value[:256])
+    return "".join(c for c in _ESCAPES.sub("", label) if c.isprintable()).strip()
 
 
 def width(value: str) -> int:
