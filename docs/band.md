@@ -47,7 +47,7 @@ Each daemon writes to its own files so a late update cannot replace newer data.
 Each hook appends its turn ID, activity and timestamps to a per-thread journal.
 The footer reads new records and replays the journal if an older event arrives late.
 
-Codex footers combine these threads with the local watcher list. Shared threads
+Codex footers append shared threads in thread ID order after the local watcher list. Shared threads
 are view-only and do not appear in Claude's band, navigation or restore. The
 daemon cannot identify the client's terminal, so the footer assumes 60 columns.
 

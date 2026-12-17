@@ -38,17 +38,6 @@ def _turn_path(path: Path, key: str) -> Path:
     return path / f"{digest}.jsonl"
 
 
-def _include(rows: dict[str, Row], item: Row) -> None:
-    """Use the first live display of a thread regardless of refresh order."""
-    key = item["session"]
-    previous = rows.get(key)
-    if previous is None or (item["started"], item["name"]) < (
-        previous["started"],
-        previous["name"],
-    ):
-        rows[key] = item
-
-
 def _recent(home: Path, server: str | None) -> dict[str, Row]:
     """Local footers include peers only while their server is alive."""
     paths = (
@@ -66,7 +55,6 @@ def _recent(home: Path, server: str | None) -> dict[str, Row]:
             not isinstance(key, str)
             or not isinstance(owner, str)
             or not isinstance(item.get("name"), str)
-            or not isinstance(item.get("started"), (float, int))
             or not isinstance(seen, (float, int))
             or not now - EXPIRY < seen <= now
             or index(home, owner) != path.parent
@@ -80,7 +68,8 @@ def _recent(home: Path, server: str | None) -> dict[str, Row]:
                 )
             if not alive[owner]:
                 continue
-        _include(rows, item)
+        if key not in rows or item["name"] < rows[key]["name"]:
+            rows[key] = item
     return rows
 
 
@@ -204,29 +193,27 @@ def presence(home: Path, thread: Row | None, server: str | None = None) -> list[
         # another display's refresh, even after the state lock times out.
         target = _turn_path(path, key).with_suffix(f".{os.getpid()}.json")
 
-        def change(data: Any) -> Row:
+        def change(_data: Any) -> Row:
             now = time.time()
-            started = data.get("started") if isinstance(data, dict) else None
             return {
                 "session": key,
                 "name": f"[Codex] {name}",
                 "seen": now,
                 "server": server,
-                "started": started if isinstance(started, (int, float)) else now,
             }
 
         try:
             current = state.update(target, change)
         except OSError:
-            current = change(state.read_json(target))
+            current = change(None)
         rows = _recent(home, server)
-        _include(rows, current)
+        rows.setdefault(key, current)
     else:
         rows = _recent(home, None)
     peers = []
-    for key, item in sorted(
-        rows.items(), key=lambda pair: (pair[1]["started"], pair[1]["name"], pair[0])
-    ):
+    # Refresh and expiry belong to displays. Thread IDs remain stable when
+    # another display takes over, so neighbours and dots stay in place.
+    for key, item in sorted(rows.items()):
         path = _turn_path(index(home, item["server"]), key)
         turn = _activity(path)
         peers.append(

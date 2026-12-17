@@ -423,8 +423,11 @@ def shared(monkeypatch, isolated_home):
     monkeypatch.setattr(band.procs, "is_alive", alive)
     monkeypatch.setenv("CODEX_HOME", str(isolated_home / "shared"))
     return [
-        {"id": str(uuid4()), "workspace": {"cwd": "/private/" + name}}
-        for name in ("alpha", "beta")
+        {
+            "id": f"00000000-0000-4000-8000-{i:012}",
+            "workspace": {"cwd": "/private/" + name},
+        }
+        for i, name in enumerate(("alpha", "beta"), 1)
     ]
 
 
@@ -536,11 +539,17 @@ def test_shared_failed_write(shared, monkeypatch):
     clock = [100.0]
     monkeypatch.setattr(time, "time", lambda: clock[0])
     shared_read(a)
-    shared_read(b)
 
     def failed(*args):
         raise OSError
 
+    with monkeypatch.context() as patch:
+        patch.setattr(band.shared_codex.state, "update", failed)
+        body = flatten(shared_read(b))
+        assert "[Codex] alpha" in body
+        assert "[Codex] beta" in body
+        assert body.endswith("○●")
+    shared_read(b)
     monkeypatch.setattr(band.shared_codex.state, "update", failed)
     assert shared_read(a)["type"] == "col"
     clock[0] += 11
@@ -966,7 +975,10 @@ def test_statusline_preserves_codex_home():
 
 def test_shared_order_with_multiple_displays(shared, monkeypatch):
     a, b = shared
-    c = {"id": str(uuid4()), "workspace": {"cwd": "/gamma"}}
+    c = {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "workspace": {"cwd": "/aardvark"},
+    }
     module = band.shared_codex
     server = band.procs.codex_server()
 
@@ -981,15 +993,24 @@ def test_shared_order_with_multiple_displays(shared, monkeypatch):
                 )
             ]
 
-    alpha, beta, gamma = ["[Codex] " + name for name in ("alpha", "beta", "gamma")]
+    alpha, beta, aardvark = [
+        "[Codex] " + name for name in ("alpha", "beta", "aardvark")
+    ]
     assert read(a, 1, 100) == [alpha]
     assert read(b, 2, 101) == [alpha, beta]
     assert read(a, 3, 102) == [alpha, beta]
-    order = [alpha, beta, gamma]
+    order = [alpha, beta, aardvark]
     assert read(c, 4, 103) == order
     assert read(a, 1, 104) == order
     assert read(c, 4, 105) == order
     assert read(a, 3, 106) == order
     assert read(None, 5, 107) == order
     assert read(b, 2, 108) == order
-    assert read(c, 4, 114) == [beta, alpha, gamma]
+    # The first display stalls. Alpha remains visible from the other one.
+    assert read(c, 4, 114) == order
+    assert read(None, 5, 114) == order
+    assert read(a, 1, 115) == order
+    # When all displays expire, returning in reverse order is stable too.
+    assert read(c, 4, 126) == [aardvark]
+    assert read(b, 2, 127) == [beta, aardvark]
+    assert read(a, 3, 128) == order
