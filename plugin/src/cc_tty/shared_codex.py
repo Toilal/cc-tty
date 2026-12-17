@@ -5,25 +5,35 @@ from __future__ import annotations
 import hashlib
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from cc_tty import agents, procs, state
+from cc_tty import agents, locks, procs, state
 
 EXPIRY = 10
 Row = dict[str, Any]
 
 
-def index(home: Path) -> Path:
-    scope = hashlib.sha256(str(home).encode()).hexdigest()
-    return state.state_dir() / "codex" / "shared" / f"{scope}.json"
+def _scope(home: Path) -> Path:
+    return (
+        state.state_dir()
+        / "codex"
+        / "shared"
+        / hashlib.sha256(str(home).encode()).hexdigest()
+    )
 
 
-def _turn_path(home: Path, key: str) -> Path:
-    # Never use a key from the presence file as a path component.
+def index(home: Path, server: str) -> Path:
+    # Each lifetime has separate files, even if a writer from the previous
+    # daemon is paused just before the atomic replacement.
+    return _scope(home) / (hashlib.sha256(server.encode()).hexdigest() + ".json")
+
+
+def _turn_path(path: Path, key: str) -> Path:
     digest = hashlib.sha256(key.encode()).hexdigest()
-    return index(home).with_suffix("") / f"{digest}.json"
+    return path.with_suffix("") / f"{digest}.json"
 
 
 def _recent(data: Any, now: float) -> dict[str, Row]:
@@ -38,20 +48,54 @@ def _recent(data: Any, now: float) -> dict[str, Row]:
     }
 
 
-def _update(path: Path, server: str, change: Callable[[Any], Any]) -> Any:
-    """Recheck the parent under the lock for both hooks and display reads.
+def _local_peers(home: Path) -> dict[str, Row]:
+    """A local client can also display threads from a live shared server."""
+    peers = {}
+    for path in _scope(home).glob("*.json"):
+        rows = _recent(state.read_json(path), time.time())
+        if not rows:
+            continue
+        server = next(iter(rows.values())).get("server")
+        if not isinstance(server, str) or index(home, server) != path:
+            continue
+        pid, _, start = server.partition(":")
+        if pid.isdecimal() and start and procs.is_alive(int(pid), start):
+            peers.update(rows)
+    return peers
 
-    A request queued before a daemon restart can acquire the lock after a
-    replacement already wrote its state. An orphan cannot still have the
-    original app server as its parent.
-    """
 
-    def guarded(data: Any) -> Any:
-        if procs.codex_server() != server:
-            return None
-        return change(data)
+def _update(path: Path, change: Callable[[Any], Any]) -> Any:
+    # The general state lock degrades to unlocked writes under contention.
+    # Require serialization for this file, even when a provider stalls.
+    state.make_dir(path.parent)
+    with locks.exclusive(path.with_suffix(".lock"), state.LOCK_SECONDS):
+        return state.update(path, change)
 
-    return state.update(path, guarded)
+
+def _apply(item: Row, event: Row) -> None:
+    turn = event["turn"]
+    previous = item.get("turn")
+    if previous == turn:
+        if event["new_turn"] or item["state"] in ("", event["state"]):
+            return
+    elif previous:
+        retired = item.get("retired", [])
+        if not event["new_turn"] or turn in retired:
+            return
+        item["retired"] = [*retired, previous]
+    item.update(turn=turn, state=event["state"], since=event["since"])
+
+
+def _fold(data: Any, pending: list[Path]) -> Row:
+    item = data if isinstance(data, dict) else {}
+    for entry in pending:
+        if entry.name <= item.get("processed", ""):
+            continue
+        event = state.read_json(entry)
+        if isinstance(event, dict):
+            _apply(item, event)
+            item["processed"] = entry.name
+    return item
 
 
 def activity(
@@ -60,32 +104,33 @@ def activity(
     """A hook may precede the first read. Only reads grant visibility."""
     if not isinstance(turn, str) or not turn:
         return
+    path = _turn_path(index(home, server), key)
+    event = {"turn": turn, "state": value, "since": time.time(), "new_turn": new_turn}
+    pending: list[Path] = []
 
     def change(data: Any) -> Any:
-        now = time.time()
-        item = data if isinstance(data, dict) else {}
-        if item.get("server") != server:
-            item = {"server": server}
-        previous = item.get("turn")
-        if previous == turn:
-            if new_turn or item["state"] in ("", value):
-                return None
-        elif previous:
-            # A delayed prompt hook must not reactivate a superseded turn.
-            retired = item.get("retired", [])
-            if not new_turn or turn in retired:
-                return None
-            item["retired"] = [*retired, previous]
-        item.update(turn=turn, state=value, since=now)
+        pending.extend(sorted(path.with_suffix(".pending").glob("*.json")))
+        item = _fold(data, pending)
+        _apply(item, event)
         return item
 
-    _update(_turn_path(home, key), server, change)
+    try:
+        _update(path, change)
+    except locks.Held:
+        # Never lose a one-shot approval when a stalled writer outlasts the
+        # hook deadline. Readers can apply it until the next hook folds it in.
+        entry = path.with_suffix(".pending") / f"{time.monotonic_ns():020}.json"
+        state.write_json(entry, event)
+        return
+    for entry in pending:
+        with suppress(OSError):
+            entry.unlink()
 
 
 def presence(home: Path, thread: Row | None, server: str | None = None) -> list[Row]:
     """Refresh the displayed thread or just read peers for a local client."""
-    path = index(home)
     if thread is not None and server:
+        path = index(home, server)
         key = agents.reference("codex", str(UUID(thread["id"])))
         cwd = thread["workspace"]["cwd"]
         if not isinstance(cwd, str) or not cwd:
@@ -95,26 +140,22 @@ def presence(home: Path, thread: Row | None, server: str | None = None) -> list[
         def change(data: Any) -> Any:
             now = time.time()
             rows = _recent(data, now)
-            rows = {sid: r for sid, r in rows.items() if r.get("server") == server}
             rows[key] = {"name": f"[Codex] {name}", "seen": now, "server": server}
             return rows
 
         try:
-            data = _update(path, server, change)
+            data = _update(path, change)
         except OSError:
             data = change(state.read_json(path))
     else:
-        data = state.read_json(path)
+        data = _local_peers(home)
     # Presence can expire during a long approval or laptop sleep. Only a
     # new turn or daemon can supersede activity, regardless of how long the gap was.
     peers = []
     for key, item in _recent(data, time.time()).items():
-        current = state.read_json(_turn_path(home, key))
-        turn = (
-            current
-            if isinstance(current, dict) and current.get("server") == item.get("server")
-            else {}
-        )
+        path = _turn_path(index(home, item["server"]), key)
+        pending = sorted(path.with_suffix(".pending").glob("*.json"))
+        turn = _fold(state.read_json(path), pending)
         peers.append(
             {
                 "session": key,
