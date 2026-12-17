@@ -73,7 +73,10 @@ def presence(home: Path, thread: Row | None) -> list[Row]:
             item.update(name=f"[Codex] {name}", seen=now, updated=now)
             return rows
 
-        data = state.update(path, change)
+        try:
+            data = state.update(path, change)
+        except OSError:
+            data = change(state.read_json(path))
     else:
         data = state.read_json(path)
     now = time.time()
