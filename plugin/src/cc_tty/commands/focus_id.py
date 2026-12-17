@@ -11,7 +11,7 @@ from cc_tty.commands.focus import focus
 
 def run(args: argparse.Namespace) -> int:
     matches = [
-        s for s in sessions.live(unique_owners=True) if s.session_id == args.session
+        s for s in sessions.live(selected_pid=args.pid) if s.session_id == args.session
     ]
     if len(matches) != 1 or matches[0].pid != args.pid:
         print(

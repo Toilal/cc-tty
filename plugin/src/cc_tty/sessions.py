@@ -35,26 +35,22 @@ def known_config_dirs() -> list[str | None]:
     return list(dict.fromkeys(dirs))
 
 
-def live(*, unique_owners: bool = False) -> list[Session]:
+def live(*, selected_pid: int | None = None) -> list[Session]:
     """Interactive Claude Code and Codex sessions."""
     with procs.snapshot():
         entries = claude.live_sessions(known_config_dirs())
         found: dict[str, Session] = {}
-        ambiguous: set[str] = set()
         # Within the snapshot: off Linux it tells each process's start, by which
         # its environment is kept from one call to the next.
         for entry in entries:
-            if entry.session_id.startswith(agents.CODEX_PREFIX) or entry.kind not in (
-                None,
-                "interactive",
+            # Filter before deduplication so reordering two owners of
+            # the same conversation cannot displace the selected process.
+            if (
+                (selected_pid is not None and entry.pid != selected_pid)
+                or entry.session_id.startswith(agents.CODEX_PREFIX)
+                or entry.kind not in (None, "interactive")
+                or entry.session_id in found
             ):
-                continue
-            if entry.session_id in found:
-                # The same process can appear through multiple config paths.
-                # A second PID makes exact tab selection unsafe regardless of
-                # which record happened to be listed first.
-                if unique_owners and found[entry.session_id].pid != entry.pid:
-                    ambiguous.add(entry.session_id)
                 continue
             root = repos.repo_root(entry.cwd) if entry.cwd else None
             surface = procs.environ_var(entry.pid, "GHOSTTY_SURFACE_ID")
@@ -74,10 +70,10 @@ def live(*, unique_owners: bool = False) -> list[Session]:
                 remote_control=entry.remote_control,
                 handed_over_by=procs.environ_var(entry.pid, "CC_TTY_HANDED_OVER_BY"),
             )
-        for key in ambiguous:
-            del found[key]
         for record in codex.live():
-            if record.claude_pid is None:
+            if record.claude_pid is None or (
+                selected_pid is not None and record.claude_pid != selected_pid
+            ):
                 continue
             root = repos.repo_root(record.cwd)
             found[record.session_id] = Session(

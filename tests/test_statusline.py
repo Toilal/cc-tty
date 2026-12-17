@@ -354,14 +354,14 @@ def test_escape_sequences(name):
     [
         ([101], 0),
         ([101, 101], 0),
-        ([101, 102], 1),
-        ([102, 101], 1),
+        ([101, 102], 0),
+        ([102, 101], 0),
         ([102], 1),
         ([], 1),
     ],
 )
 def test_focus_owners(isolated_home, monkeypatch, capsys, pids, expected):
-    """Only focus a unique owner that still matches the process the user picked."""
+    """Match the selected ID and PID before deduplicating by conversation."""
     from types import SimpleNamespace
 
     from cc_tty import claude, terminals
@@ -372,7 +372,10 @@ def test_focus_owners(isolated_home, monkeypatch, capsys, pids, expected):
 
     def live(_dirs):
         return [
-            claude.LiveSession(key, pid, "/api", None, "interactive") for pid in owners
+            claude.LiveSession(
+                key, pid, "/api" if pid == 101 else "/service", None, "interactive"
+            )
+            for pid in owners
         ]
 
     monkeypatch.setattr(claude, "live_sessions", live)
