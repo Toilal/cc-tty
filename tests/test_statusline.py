@@ -513,3 +513,19 @@ def test_shared_single_neighbour_budget(shared, monkeypatch):
     top = shared_read(a)["children"][0]
     assert "[Codex] beta" in flatten(top)
     assert band.width(flatten(top)) <= 54
+
+
+def test_shared_failed_write(shared, monkeypatch):
+    a, b = shared
+    clock = [100.0]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    shared_read(a)
+    shared_read(b)
+
+    def failed(*args):
+        raise OSError
+
+    monkeypatch.setattr(band.shared_codex.state, "update", failed)
+    assert shared_read(a)["type"] == "col"
+    clock[0] += 11
+    assert shared_read(a)["type"] == "row"
