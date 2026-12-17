@@ -38,6 +38,17 @@ def _turn_path(path: Path, key: str) -> Path:
     return path / f"{digest}.jsonl"
 
 
+def _include(rows: dict[str, Row], item: Row) -> None:
+    """Use the first live display of a thread regardless of refresh order."""
+    key = item["session"]
+    previous = rows.get(key)
+    if previous is None or (item["started"], item["name"]) < (
+        previous["started"],
+        previous["name"],
+    ):
+        rows[key] = item
+
+
 def _recent(home: Path, server: str | None) -> dict[str, Row]:
     """Local footers include peers only while their server is alive."""
     paths = (
@@ -69,8 +80,7 @@ def _recent(home: Path, server: str | None) -> dict[str, Row]:
                 )
             if not alive[owner]:
                 continue
-        if key not in rows or rows[key]["seen"] < seen:
-            rows[key] = item
+        _include(rows, item)
     return rows
 
 
@@ -210,7 +220,7 @@ def presence(home: Path, thread: Row | None, server: str | None = None) -> list[
         except OSError:
             current = change(state.read_json(target))
         rows = _recent(home, server)
-        rows[key] = current
+        _include(rows, current)
     else:
         rows = _recent(home, None)
     peers = []

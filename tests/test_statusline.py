@@ -962,3 +962,34 @@ def test_statusline_preserves_codex_home():
     config = json.loads((PLUGIN / ".codex-plugin/mcp.json").read_text())
     server = config["mcpServers"]["cc-tty"]
     assert {"CODEX_HOME", "XDG_STATE_HOME"} <= set(server["env_vars"])
+
+
+def test_shared_order_with_multiple_displays(shared, monkeypatch):
+    a, b = shared
+    c = {"id": str(uuid4()), "workspace": {"cwd": "/gamma"}}
+    module = band.shared_codex
+    server = band.procs.codex_server()
+
+    def read(thread, pid, second):
+        with monkeypatch.context() as patch:
+            patch.setattr(module.os, "getpid", lambda: pid)
+            patch.setattr(time, "time", lambda: second)
+            return [
+                r["name"]
+                for r in module.presence(
+                    codex.home(), thread, server if thread else None
+                )
+            ]
+
+    alpha, beta, gamma = ["[Codex] " + name for name in ("alpha", "beta", "gamma")]
+    assert read(a, 1, 100) == [alpha]
+    assert read(b, 2, 101) == [alpha, beta]
+    assert read(a, 3, 102) == [alpha, beta]
+    order = [alpha, beta, gamma]
+    assert read(c, 4, 103) == order
+    assert read(a, 1, 104) == order
+    assert read(c, 4, 105) == order
+    assert read(a, 3, 106) == order
+    assert read(None, 5, 107) == order
+    assert read(b, 2, 108) == order
+    assert read(c, 4, 114) == [beta, alpha, gamma]
