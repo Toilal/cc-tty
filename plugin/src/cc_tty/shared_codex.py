@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from cc_tty import agents, state
+from cc_tty import agents, procs, state
 
 EXPIRY = 10
 Row = dict[str, Any]
@@ -37,6 +38,22 @@ def _recent(data: Any, now: float) -> dict[str, Row]:
     }
 
 
+def _update(path: Path, server: str, change: Callable[[Any], Any]) -> Any:
+    """Recheck the parent under the lock for both hooks and display reads.
+
+    A request queued before a daemon restart can acquire the lock after a
+    replacement already wrote its state. An orphan cannot still have the
+    original app server as its parent.
+    """
+
+    def guarded(data: Any) -> Any:
+        if procs.codex_server() != server:
+            return None
+        return change(data)
+
+    return state.update(path, guarded)
+
+
 def activity(
     home: Path, key: str, turn: Any, value: str, new_turn: bool, server: str
 ) -> None:
@@ -62,13 +79,13 @@ def activity(
         item.update(turn=turn, state=value, since=now)
         return item
 
-    state.update(_turn_path(home, key), change)
+    _update(_turn_path(home, key), server, change)
 
 
 def presence(home: Path, thread: Row | None, server: str | None = None) -> list[Row]:
     """Refresh the displayed thread or just read peers for a local client."""
     path = index(home)
-    if thread is not None:
+    if thread is not None and server:
         key = agents.reference("codex", str(UUID(thread["id"])))
         cwd = thread["workspace"]["cwd"]
         if not isinstance(cwd, str) or not cwd:
@@ -83,7 +100,7 @@ def presence(home: Path, thread: Row | None, server: str | None = None) -> list[
             return rows
 
         try:
-            data = state.update(path, change)
+            data = _update(path, server, change)
         except OSError:
             data = change(state.read_json(path))
     else:

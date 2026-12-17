@@ -622,3 +622,42 @@ def test_shared_server_restart(shared, monkeypatch, pid, start, gap):
     assert states()[key] == ""
     send("UserPromptSubmit", "next")
     assert states()[key] == "working"
+
+
+@pytest.mark.parametrize("event", ["Stop", "footer"])
+@pytest.mark.parametrize(("pid", "start"), [(456, "new"), (123, "reused")])
+def test_shared_delayed_writer(shared, monkeypatch, event, pid, start):
+    a, b = shared
+
+    def send(event, turn):
+        codex.record({"session_id": a["id"], "hook_event_name": event, "turn_id": turn})
+
+    send("UserPromptSubmit", "first")
+    shared_read(a)
+    update = band.shared_codex.state.update
+
+    def after_restart(path, change):
+        # The old request already captured its parent before waiting on the lock.
+        monkeypatch.setattr(band.shared_codex.state, "update", update)
+        monkeypatch.setattr(
+            band.procs,
+            "_codex_parent",
+            lambda: (pid, start, ["app-server", "--listen", "unix://"]),
+        )
+        send("UserPromptSubmit", "next")
+        send("PermissionRequest", "next")
+        shared_read(a)
+        assert shared_read(b)["type"] == "col"
+        return update(path, change)
+
+    monkeypatch.setattr(band.shared_codex.state, "update", after_restart)
+    if event == "Stop":
+        send(event, "first")
+    else:
+        shared_read(a)
+    assert shared_read(a)["type"] == "col"
+    states = {
+        row["session"]: row["state"]
+        for row in band.shared_codex.presence(codex.home(), None)
+    }
+    assert states["codex_" + a["id"]] == "waiting"
