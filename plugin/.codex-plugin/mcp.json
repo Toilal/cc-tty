@@ -3,7 +3,7 @@
     "cc-tty": {
       "command": "python3",
       "cwd": ".",
-      "env_vars": ["XDG_STATE_HOME"],
+      "env_vars": ["XDG_STATE_HOME", "CODEX_HOME"],
       "args": ["scripts/cc-tty", "statusline"]
     }
   }
