@@ -415,7 +415,7 @@ in any release: do not build on them.
   to wait for a running one to step down);
 - `auto-name`: the name the mod gives a new session (`auto-name --directory DIR`);
 - `statusline`: the local MCP server for the Codex session band;
-- `focus-id`: focus a single exact session ID from the Codex sessions skill;
+- `focus-id`: focus a unique session by exact ID and process ID from the Codex sessions skill;
 - `exec-run`: the launcher of a tab cc-tty opened (`exec-run RUN_ID`);
 - `settle`: recording the tabs closed in a running terminal, run as a tab ends;
 - `snapshot`: the hooks recording where each session's tab is (`snapshot --show`
