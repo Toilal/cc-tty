@@ -86,6 +86,7 @@ major_on_zero = false
 version_variables = [
     "plugin/src/cc_tty/__init__.py:__version__",
     "plugin/.claude-plugin/plugin.json:version",
+    "plugin/.codex-plugin/plugin.json:version",
 ]
 version_toml = ["pyproject.toml:project.version"]
 commit_message = "chore(release): release v{version}"

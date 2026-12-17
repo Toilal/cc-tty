@@ -356,6 +356,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     address.add_argument("session", help="the session's id")
 
+    _add_command(sub, "statusline", "Codex MCP session band", internal=True)
+
     hook = _add_command(sub, "hook", "entry point for Claude Code hooks", internal=True)
     hook.add_argument(
         "event", choices=["codex", "session-start", "session-end", "stop"]

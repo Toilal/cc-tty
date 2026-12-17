@@ -312,6 +312,7 @@ INTERNAL_COMMANDS = {
     "signal": ["working", "--session", "s1"],
     "watch": [],
     "auto-name": ["--directory", "/work/api"],
+    "statusline": [],
     "exec-run": ["r1"],
     "settle": [],
     "snapshot": ["--show"],

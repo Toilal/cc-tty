@@ -414,6 +414,7 @@ in any release: do not build on them.
 - `watch`: the watcher behind the band, started by the mod (`watch --wait SECONDS`
   to wait for a running one to step down);
 - `auto-name`: the name the mod gives a new session (`auto-name --directory DIR`);
+- `statusline`: the local MCP server for the Codex session band;
 - `exec-run`: the launcher of a tab cc-tty opened (`exec-run RUN_ID`);
 - `settle`: recording the tabs closed in a running terminal, run as a tab ends;
 - `snapshot`: the hooks recording where each session's tab is (`snapshot --show`
