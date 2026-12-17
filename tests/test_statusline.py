@@ -956,3 +956,9 @@ def test_shared_stall_identifying_parent(
             for r in band.shared_codex.presence(codex.home(), None)
         }[key] == expected
         band.shared_codex._cursor.cache_clear()
+
+
+def test_statusline_preserves_codex_home():
+    config = json.loads((PLUGIN / ".codex-plugin/mcp.json").read_text())
+    server = config["mcpServers"]["cc-tty"]
+    assert {"CODEX_HOME", "XDG_STATE_HOME"} <= set(server["env_vars"])
