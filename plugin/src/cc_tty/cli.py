@@ -152,6 +152,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     focus = _add_command(sub, "focus", "bring a session's tab to the front")
     _add_session_argument(focus)
+    _add_command(
+        sub, "focus-id", "focus one exact session ID", "focus_id", internal=True
+    ).add_argument("session")
 
     waiting = _add_command(
         sub,

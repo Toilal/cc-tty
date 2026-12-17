@@ -277,9 +277,21 @@ def test_skill_focus_id(names, monkeypatch, isolated_home, capsys):
     assert "ps --json" in skill
     assert main(["ps", "--json"]) == 0
     chosen = json.loads(capsys.readouterr().out)[1]
-    assert "focus SESSION_ID" in skill
-    assert main(["focus", chosen["session_id"]]) == 0
-    assert targets == ["1"]
+    from dataclasses import replace
+
+    command = "focus-id" if "focus-id SESSION_ID" in skill else "focus"
+    key = chosen["session_id"]
+    assert main([command, key]) == 0
+    pool[0] = replace(pool[0], name=key)
+    assert main([command, key]) == 0
+    assert targets == ["1", "1"]
+    pool.pop()
+    assert main([command, key]) == 1
+    assert main([command, pool[0].session_id[:15]]) == 1
+    pool.append(pool[0])
+    assert main([command, pool[0].session_id]) == 1
+    assert targets == ["1", "1"]
+    assert "focus-id SESSION_ID" in skill
 
 
 @pytest.mark.parametrize(

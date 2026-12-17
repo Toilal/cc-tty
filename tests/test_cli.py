@@ -313,6 +313,7 @@ INTERNAL_COMMANDS = {
     "watch": [],
     "auto-name": ["--directory", "/work/api"],
     "statusline": [],
+    "focus-id": ["session"],
     "exec-run": ["r1"],
     "settle": [],
     "snapshot": ["--show"],
