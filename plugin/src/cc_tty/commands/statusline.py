@@ -276,8 +276,9 @@ def respond(method: str, params: Node) -> Node:
     if method == "resources/read" and params.get("uri") == URI:
         snapshot = params.get("_meta", {}).get("com.openai/codex-statusline-state", {})
         try:
+            server = procs.codex_server()
             peers = shared_codex.presence(
-                codex.home(), snapshot["thread"] if procs.codex_server() else None
+                codex.home(), snapshot["thread"] if server else None, server
             )
         except (
             OSError,

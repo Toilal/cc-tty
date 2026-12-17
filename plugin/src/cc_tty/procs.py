@@ -461,10 +461,13 @@ def _codex_args(pid: int) -> list[str]:
         return []
 
 
-def codex_server() -> bool:
+def codex_server() -> str | None:
     """Only providers and hooks launched by the shared Unix app server."""
     parent = _codex_parent()
-    return bool(parent and parent[2][:3] == ["app-server", "--listen", "unix://"])
+    if parent and parent[2][:3] == ["app-server", "--listen", "unix://"]:
+        # Scope turn activity to one daemon lifetime, never a terminal.
+        return f"{parent[0]}:{parent[1]}"
+    return None
 
 
 def codex_tui() -> tuple[int, str] | None:

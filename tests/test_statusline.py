@@ -546,13 +546,21 @@ def test_shared_stalled_approval(shared, monkeypatch, delay):
     key = "codex_" + a["id"]
     shared_read(a)
     for turn in ("one", "two"):
-        band.shared_codex.activity(home, key, turn, "working", True)
-    band.shared_codex.activity(home, key, "two", "waiting", False)
+        band.shared_codex.activity(
+            home, key, turn, "working", True, band.procs.codex_server()
+        )
+    band.shared_codex.activity(
+        home, key, "two", "waiting", False, band.procs.codex_server()
+    )
     clock[0] += delay
     assert shared_read(b)["type"] == "row"
     shared_read(a)
-    band.shared_codex.activity(home, key, "one", "done", False)
-    band.shared_codex.activity(home, key, "one", "working", True)
+    band.shared_codex.activity(
+        home, key, "one", "done", False, band.procs.codex_server()
+    )
+    band.shared_codex.activity(
+        home, key, "one", "working", True, band.procs.codex_server()
+    )
     assert {
         row["session"]: row["state"] for row in band.shared_codex.presence(home, None)
     }[key] == "waiting"
@@ -564,9 +572,53 @@ def test_shared_replayed_prompt(shared):
     home = codex.home()
     key = "codex_" + a["id"]
     for i in range(10):
-        band.shared_codex.activity(home, key, str(i), "working", True)
-    band.shared_codex.activity(home, key, "9", "waiting", False)
-    band.shared_codex.activity(home, key, "9", "working", True)
+        band.shared_codex.activity(
+            home, key, str(i), "working", True, band.procs.codex_server()
+        )
+    band.shared_codex.activity(
+        home, key, "9", "waiting", False, band.procs.codex_server()
+    )
+    band.shared_codex.activity(
+        home, key, "9", "working", True, band.procs.codex_server()
+    )
     assert band.shared_codex.presence(home, None)[0]["state"] == "waiting"
-    band.shared_codex.activity(home, key, "0", "working", True)
+    band.shared_codex.activity(
+        home, key, "0", "working", True, band.procs.codex_server()
+    )
     assert band.shared_codex.presence(home, None)[0]["state"] == "waiting"
+
+
+@pytest.mark.parametrize(("pid", "start"), [(456, "new"), (123, "reused")])
+@pytest.mark.parametrize("gap", [1, 86401])
+def test_shared_server_restart(shared, monkeypatch, pid, start, gap):
+    a, b = shared
+    clock = [100.0]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+
+    def send(event, turn):
+        codex.record({"session_id": a["id"], "hook_event_name": event, "turn_id": turn})
+
+    send("UserPromptSubmit", "first")
+    send("PermissionRequest", "first")
+    shared_read(a)
+    shared_read(b)
+
+    def states():
+        return {
+            r["session"]: r["state"]
+            for r in band.shared_codex.presence(codex.home(), None)
+        }
+
+    key = "codex_" + a["id"]
+    assert states()[key] == "waiting"
+    clock[0] += gap
+    monkeypatch.setattr(
+        band.procs,
+        "_codex_parent",
+        lambda: (pid, start, ["app-server", "--listen", "unix://"]),
+    )
+    shared_read(a)
+    shared_read(b)
+    assert states()[key] == ""
+    send("UserPromptSubmit", "next")
+    assert states()[key] == "working"
