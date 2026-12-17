@@ -43,6 +43,9 @@ retain activity and superseded turn IDs until you clear `codex/shared` in the st
 a long pause cannot hide a pending approval or revive an old turn.
 A daemon restart clears the displayed activity. The server process ID and
 start time distinguish daemon lifetimes and never identify a client tab.
+Each daemon writes to its own files so a late update cannot replace newer data.
+If the activity file is busy, the hook saves its event separately. The footer
+includes pending events until the next successful hook incorporates them.
 
 Codex footers combine these threads with the local watcher list. Shared threads
 are view-only and do not appear in Claude's band, navigation or restore. The

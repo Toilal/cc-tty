@@ -464,7 +464,11 @@ def _codex_args(pid: int) -> list[str]:
 def codex_server() -> str | None:
     """Only providers and hooks launched by the shared Unix app server."""
     parent = _codex_parent()
-    if parent and parent[2][:3] == ["app-server", "--listen", "unix://"]:
+    if (
+        parent
+        and parent[2][:3] == ["app-server", "--listen", "unix://"]
+        and _codex_parent() == parent
+    ):
         # Scope turn activity to one daemon lifetime, never a terminal.
         return f"{parent[0]}:{parent[1]}"
     return None

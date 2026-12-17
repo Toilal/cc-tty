@@ -415,6 +415,12 @@ def shared(monkeypatch, isolated_home):
         "_codex_parent",
         lambda: (123, "server", ["app-server", "--listen", "unix://"]),
     )
+
+    def alive(pid, start):
+        parent = band.procs._codex_parent()
+        return (parent[:2] if parent else (123, "server")) == (pid, start)
+
+    monkeypatch.setattr(band.procs, "is_alive", alive)
     monkeypatch.setenv("CODEX_HOME", str(isolated_home / "shared"))
     return [
         {"id": str(uuid4()), "workspace": {"cwd": "/private/" + name}}
@@ -431,7 +437,12 @@ def test_shared_pair_and_expiry(shared, monkeypatch):
         top, bottom = shared_read(current)["children"]
         assert flatten(top).count(other) == 1
         assert flatten(bottom) == dots
-    assert "private" not in band.shared_codex.index(codex.home()).read_text()
+    assert (
+        "private"
+        not in band.shared_codex.index(
+            codex.home(), band.procs.codex_server()
+        ).read_text()
+    )
     assert codex.live() == []
     clock[0] += 9
     assert shared_read(a)["type"] == "col"
@@ -632,6 +643,7 @@ def test_shared_delayed_writer(shared, monkeypatch, event, pid, start):
     def send(event, turn):
         codex.record({"session_id": a["id"], "hook_event_name": event, "turn_id": turn})
 
+    shared_read({"id": str(uuid4()), "workspace": {"cwd": "/old"}})
     send("UserPromptSubmit", "first")
     shared_read(a)
     update = band.shared_codex.state.update
@@ -660,4 +672,100 @@ def test_shared_delayed_writer(shared, monkeypatch, event, pid, start):
         row["session"]: row["state"]
         for row in band.shared_codex.presence(codex.home(), None)
     }
-    assert states["codex_" + a["id"]] == "waiting"
+    assert states == {"codex_" + a["id"]: "waiting", "codex_" + b["id"]: ""}
+
+
+@pytest.mark.parametrize("event", ["Stop", "footer"])
+def test_shared_delayed_replace(shared, monkeypatch, event):
+    a, b = shared
+
+    def send(event, turn):
+        codex.record({"session_id": a["id"], "hook_event_name": event, "turn_id": turn})
+
+    shared_read({"id": str(uuid4()), "workspace": {"cwd": "/old"}})
+    send("UserPromptSubmit", "first")
+    shared_read(a)
+    state = band.shared_codex.state
+    old_replace = state._replace
+    monkeypatch.setattr(state, "LOCK_SECONDS", 0)
+
+    def after_restart(path, text, **kwargs):
+        # The old writer has passed every check. The new server has outwaited
+        # the file lock and proceeds while the old replacement is pending.
+        monkeypatch.setattr(state, "_replace", old_replace)
+        monkeypatch.setattr(
+            band.procs,
+            "_codex_parent",
+            lambda: (456, "new", ["app-server", "--listen", "unix://"]),
+        )
+        send("UserPromptSubmit", "next")
+        send("PermissionRequest", "next")
+        shared_read(a)
+        assert shared_read(b)["type"] == "col"
+        return old_replace(path, text, **kwargs)
+
+    monkeypatch.setattr(state, "_replace", after_restart)
+    if event == "Stop":
+        send(event, "first")
+    else:
+        shared_read(a)
+    assert shared_read(a)["type"] == "col"
+    states = {
+        row["session"]: row["state"]
+        for row in band.shared_codex.presence(codex.home(), None)
+    }
+    assert states == {"codex_" + a["id"]: "waiting", "codex_" + b["id"]: ""}
+
+
+def test_shared_same_file_contention(shared, monkeypatch):
+    a, b = shared
+    shared_read(a)
+    shared_read(b)
+    module = band.shared_codex
+    monkeypatch.setattr(module.state, "LOCK_SECONDS", 0)
+    path = module.index(codex.home(), band.procs.codex_server())
+    raw = path.read_bytes()
+    with module.locks.exclusive(path.with_suffix(".lock"), 0):
+        assert shared_read(a)["type"] == "col"
+        assert path.read_bytes() == raw
+
+
+def test_shared_reparented_during_identification(monkeypatch):
+    parents = iter([123, 1])
+    monkeypatch.setattr(band.procs.os, "getppid", lambda: next(parents, 1))
+    monkeypatch.setattr(
+        band.procs, "info", lambda pid: band.procs.ProcInfo(1, "codex", "replacement")
+    )
+    monkeypatch.setattr(
+        band.procs, "_codex_args", lambda pid: ["app-server", "--listen", "unix://"]
+    )
+    assert band.procs.codex_server() is None
+
+
+def test_shared_activity_contention(shared, monkeypatch):
+    a, b = shared
+    module = band.shared_codex
+    monkeypatch.setattr(module.state, "LOCK_SECONDS", 0)
+    key = "codex_" + a["id"]
+    server = band.procs.codex_server()
+
+    def send(event):
+        codex.record(
+            {"session_id": a["id"], "turn_id": "turn", "hook_event_name": event}
+        )
+
+    send("UserPromptSubmit")
+    shared_read(a)
+    shared_read(b)
+    path = module._turn_path(module.index(codex.home(), server), key)
+
+    def status():
+        return {r["session"]: r["state"] for r in module.presence(codex.home(), None)}[
+            key
+        ]
+
+    with module.locks.exclusive(path.with_suffix(".lock"), 0):
+        send("PermissionRequest")
+    assert status() == "waiting"
+    send("Stop")
+    assert status() == "done"
