@@ -198,8 +198,9 @@ def band(thread: Node, size: int, labels: list[str], peers: list[Node]) -> list[
     current = fit(names[at], min(32, size - width(timer)))
     top = [text(current, "accent"), text(timer)]
     space = (size - width(current + timer) - 8) // 2
-    if space >= 4 and count == 2:
-        top.append(text("  " + fit(names[1 - at], min(space, 18)) + " ▶"))
+    single = size - width(current + timer) - 4
+    if count == 2 and single >= 4:
+        top.append(text("  " + fit(names[1 - at], single) + " ▶"))
     elif space >= 4:
         top.insert(0, text("◀ " + fit(names[at - 1], min(space, 18)) + "  "))
         top.append(text("  " + fit(names[(at + 1) % count], min(space, 18)) + " ▶"))

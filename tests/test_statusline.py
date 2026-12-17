@@ -503,3 +503,13 @@ def test_invalid_local_roster_keeps_shared_pair(sample, shared, damage):
     a, b = shared
     assert shared_read(a)["type"] == "row"
     assert flatten(shared_read(b)).endswith("○●")
+
+
+def test_shared_single_neighbour_budget(shared, monkeypatch):
+    a, b = shared
+    a["workspace"]["cwd"] = "/src/" + "a" * 32
+    monkeypatch.setattr(band, "columns", lambda: 60)
+    shared_read(b)
+    top = shared_read(a)["children"][0]
+    assert "[Codex] beta" in flatten(top)
+    assert band.width(flatten(top)) <= 54
