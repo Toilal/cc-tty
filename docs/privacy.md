@@ -70,3 +70,12 @@ tell how to remove.
 Questions go to the [issues](https://github.com/Toilal/cc-tty/issues); a security
 problem is reported privately, as the
 [security policy](https://github.com/Toilal/cc-tty/blob/main/SECURITY.md) says.
+
+## Codex footer
+
+Selecting cc-tty in Codex sends a snapshot of the displayed thread to the
+bundled local Python process over MCP standard I/O. It can include account and
+usage data. The provider uses the thread ID and configured display fields,
+reads the local watcher roster and pending switch, and queries terminal size.
+It saves and logs no snapshots, sends no network or model requests and never
+responds to approval prompts. Choose the default status line to stop these reads.

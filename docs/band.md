@@ -52,7 +52,16 @@ switches to completed turns (use the full ID from `ps --json`).
 Use `off` to disable. The watcher still
 needs an identifiable focused session that allows switches. Codex can set
 a title unrelated to its session name, so switching away from it and
-detecting visits by title can be unreliable. Codex has no in-prompt band.
+detecting visits by title can be unreliable. With the Codex plugin, choose **cc-tty** in
+`/statusline` for a read-only band. It replaces the default footer. On the left,
+the provider keeps configured model, reasoning, directory and context percentages
+in order when available. Codex 0.178.0 omits Git branch and pull request number
+from its snapshot. The right side shows neighbours and the current session above
+the working count, pending questions and dots. Short names or counts take over
+as space runs out. Without a matching session and at least one neighbour,
+only available left fields remain. Codex refreshes about once per second.
+Use the sessions skill to navigate. Claude's key bindings are unavailable here.
+If the provider fails, reselect it in `/statusline` or choose **Default status line**.
 
 ## Keys
 

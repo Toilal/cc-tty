@@ -111,7 +111,39 @@ uv tool upgrade cc-tty                    # or: pipx upgrade cc-tty
    when `XDG_STATE_HOME` is set. The `?` of the include line makes it optional:
    Ghostty ignores it once the file is gone.
 
+### Codex CLI plugin
+
+For local Codex CLI (tested with 0.178.0), install the plugin in Ghostty
+with Python 3.9+ on PATH. It includes its own CLI, three skills and seven
+tracking hooks. The Claude plugin remains independent.
+
+```sh
+codex plugin marketplace add Toilal/cc-tty
+codex plugin add cc-tty@cc-tty
+codex --no-daemon
+```
+
+If you already use the manual setup below, close your sessions and back up
+`$CODEX_HOME/hooks.json` before migrating. After installation, **before
+restarting Codex**, remove only the seven `cc-tty hook codex` commands from
+that file. Keep unrelated handlers, even in the same group.
+
+Review and trust the plugin hooks in Codex. Use `/statusline` → **Choose a
+status line provider** → **cc-tty**. Open a second tracked session and submit
+a first prompt to see the [two-line band](https://github.com/Toilal/cc-tty/blob/main/docs/band.md#codex-activity).
+Try `$cc-tty:sessions` to list sessions, focus one or visit the next waiting
+tab, `$cc-tty:tab` for a new Codex tab and `$cc-tty:doctor` to check the setup.
+
+To update, run `codex plugin marketplace upgrade cc-tty` and reinstall with
+`codex plugin remove cc-tty@cc-tty` then `codex plugin add cc-tty@cc-tty`.
+Restart Codex and review changed hooks. To disable, choose **Default status
+line** in `/statusline` and disable cc-tty in `/plugins`. To uninstall,
+run `codex plugin remove cc-tty@cc-tty` then `codex plugin marketplace remove cc-tty`.
+Your session history, cc-tty state and other plugins are preserved.
+
 ### Optional Codex CLI tracking
+
+For older clients or a manual setup, use the following instead of the plugin.
 
 Install the shell CLI above and make sure `cc-tty` is on your PATH. For local
 Codex CLI (tested with 0.172.0), merge these entries into
@@ -140,7 +172,7 @@ Send a first prompt to trigger session registration. From another tab try
 On macOS, use Ghostty 1.4+ to identify a Codex tab by its terminal device.
 When Codex is running on Ghostty 1.3 for macOS, closing a Claude session
 stops just its process because a title alone cannot identify its tab safely.
-`cc-tty doctor` checks the two lifecycle entries in the user file. Use unfiltered hooks
+`cc-tty doctor` checks all seven registrations in the user file and installed plugin. Use unfiltered hooks
 or exact event names. The check cannot verify arbitrary Rust regular expressions,
 other configuration sources or trust decisions.
 

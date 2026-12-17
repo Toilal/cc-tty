@@ -1,0 +1,221 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+from cc_tty import codex
+from cc_tty.commands import doctor
+from cc_tty.commands import statusline as band
+from cc_tty.waiting import roster
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "plugin"
+
+
+def entry(name, state="", since=0):
+    return {
+        "session": "codex_" + str(uuid4()),
+        "name": name,
+        "state": state,
+        "since": since,
+        "queued": True,
+    }
+
+
+@pytest.fixture
+def sample(isolated_home):
+    entries = [
+        entry("api", "waiting"),
+        entry("[Codex] web", "working"),
+        entry("docs", "done"),
+    ]
+    entries[0]["session"] = "claude-api"
+    snapshot = {
+        "thread": {
+            "id": entries[1]["session"][6:],
+            "workspace": {"cwd": "/src/web"},
+            "model": {"display_name": "Model", "reasoning_level": "high"},
+            "usage": {"context": {"used_percentage": 30}},
+        },
+        "config": {
+            "statusline_items": [
+                "model-with-reasoning",
+                "context-remaining",
+                "current-dir",
+                "git-branch",
+            ]
+        },
+        "account": {"email": "secret"},
+    }
+    path = roster.roster_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(entries))
+    return snapshot, entries, path
+
+
+def flatten(tree):
+    return (
+        tree
+        if isinstance(tree, str)
+        else "".join(map(flatten, tree.get("children", [])))
+    )
+
+
+def test_rows_and_switch(sample):
+    snap, entries, path = sample
+    tree = band.render(snap, 120)
+    assert tree["type"] == "col"
+    top, bottom = tree["children"]
+    assert flatten(top) == "Model high · 70% left◀ api  [Codex] web  docs ▶"
+    assert flatten(bottom) == "/src/web2 sessions working  ? api  ⭘●◌"
+    for row in (top, bottom):
+        assert row["children"][1] == {"type": "spacer"}
+    snap["thread"]["id"] = entries[2]["session"][6:]
+    assert "◀ [Codex] web  docs  api ▶" in flatten(band.render(snap, 120))
+    entries.pop()
+    path.write_text(json.dumps(entries))
+    assert "api" not in flatten(band.render(snap, 120))
+
+
+def test_narrow_and_queue(sample):
+    snap, entries, path = sample
+    entries[0]["name"] = "A" * 60
+    entries[2]["name"] = "B" * 60
+    entries.extend(
+        entry(name, "waiting", since)
+        for since, name in [(4, "four"), (2, "two"), (3, "three")]
+    )
+    path.write_text(json.dumps(entries))
+    wide = band.render(snap, 120)
+    assert "two, three +1" in flatten(wide)
+    narrow = band.render(snap, 60)
+    assert len(narrow["children"]) == 2
+    assert all(band.width(flatten(r)) <= 54 for r in narrow["children"])
+    assert "[Codex] web" in flatten(narrow)
+    assert "? 4" in flatten(narrow)
+
+
+def test_dots(sample):
+    snap, entries, path = sample
+    entries.extend(entry(str(i)) for i in range(17))
+    path.write_text(json.dumps(entries))
+    dots = band.render(snap, 120)["children"][1]["children"][-1]["children"][-20:]
+    assert [n["props"]["color"] for n in dots[:3]] == ["#ff9900", "red", "green"]
+    assert flatten(dots[1]) == "●"
+    entries.append(entry("extra"))
+    path.write_text(json.dumps(entries))
+    assert flatten(band.render(snap, 120)).endswith("2/21")
+
+
+@pytest.mark.parametrize("data", [None, "{", "[]", "[{}]", "alone"])
+def test_invalid_or_alone_recovers(sample, data):
+    snap, entries, path = sample
+    path.unlink()
+    if data:
+        path.write_text(json.dumps(entries[1:2]) if data == "alone" else data)
+    assert flatten(band.render(snap, 120)) == "Model high · 70% left · /src/web"
+    path.write_text(json.dumps(entries))
+    assert "◀ api" in flatten(band.render(snap, 120))
+
+
+def test_pending(sample):
+    snap, entries, path = sample
+    pending = path.with_name("pending.json")
+    pending.write_text(
+        json.dumps(
+            {
+                "deadline": time.time() + 5,
+                "from_session": entries[1]["session"],
+                "to_session": entries[0]["session"],
+                "to_name": "api",
+            }
+        )
+    )
+    assert "→ api" in flatten(band.render(snap, 120))
+    pending.unlink()
+    assert "→" not in flatten(band.render(snap, 120))
+
+
+def test_diagnostics(sample, monkeypatch):
+    monkeypatch.setattr(doctor.shutil, "which", lambda _: "codex")
+    home = codex.home()
+    cached = home / "plugins/cache/cc-tty/cc-tty/1/.codex-plugin"
+    cached.mkdir(parents=True)
+    manifest = (PLUGIN / ".codex-plugin/hooks.json").read_text()
+    (cached / "hooks.json").write_text(manifest)
+    monkeypatch.setattr(
+        doctor,
+        "_run",
+        lambda _: json.dumps(
+            {
+                "installed": [
+                    {"pluginId": "cc-tty@cc-tty", "enabled": True, "version": "1"}
+                ]
+            }
+        ),
+    )
+    assert len(doctor._codex()) == 8
+    assert all(c.status == doctor.OK for c in doctor._codex())
+    assert "unknown" in doctor._codex()[0].detail
+    manual = home / "hooks.json"
+    unrelated = {"type": "command", "command": "other"}
+    manual.write_text(
+        json.dumps(
+            {
+                "hooks": {
+                    "Stop": [
+                        {
+                            "hooks": [
+                                unrelated,
+                                {"type": "command", "command": "cc-tty hook codex"},
+                            ]
+                        }
+                    ]
+                }
+            }
+        )
+    )
+    assert any("duplicate" in c.detail for c in doctor._codex())
+    manual.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [unrelated]}]}}))
+    assert all(c.status == doctor.OK for c in doctor._codex())
+    monkeypatch.setattr(doctor, "_run", lambda _: '{"installed":[]}')
+    assert any("missing" in c.detail for c in doctor._codex())
+    monkeypatch.setattr(doctor, "_run", lambda _: None)
+    assert "unknown" in doctor._codex()[0].detail
+
+
+@pytest.mark.spawns
+def test_provider_stdio(sample, tmp_path):
+    snap, _, path = sample
+    original = path.read_bytes()
+    requests = [
+        ("initialize", {}),
+        ("tools/list", {}),
+        (
+            "resources/read",
+            {"uri": band.URI, "_meta": {"com.openai/codex-statusline-state": snap}},
+        ),
+    ]
+    data = "".join(
+        json.dumps({"id": i, "method": m, "params": p}) + "\n"
+        for i, (m, p) in enumerate(requests)
+    )
+    result = subprocess.run(
+        [sys.executable, str(PLUGIN / "scripts/cc-tty"), "statusline"],
+        input=data,
+        text=True,
+        cwd=tmp_path,
+        capture_output=True,
+        check=True,
+    )
+    assert "secret" not in result.stdout + result.stderr
+    replies = [json.loads(line)["result"] for line in result.stdout.splitlines()]
+    assert replies[1]["tools"] == [band.TOOL]
+    assert "[Codex] web" in replies[2]["contents"][0]["text"]
+    assert path.read_bytes() == original

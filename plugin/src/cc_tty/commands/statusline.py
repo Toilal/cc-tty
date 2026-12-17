@@ -1,0 +1,248 @@
+"""Read-only MCP provider for the Codex terminal footer."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import sys
+import time
+import unicodedata
+from typing import Any
+from uuid import UUID
+
+from cc_tty import __version__, agents, procs
+from cc_tty.waiting import files, roster
+
+Node = dict[str, Any]
+URI = "ui://cc-tty/footer"
+TOOL = {
+    "name": "statusline",
+    "title": "cc-tty",
+    "description": "Display the Ghostty session band under the Codex prompt.",
+    "inputSchema": {"type": "object", "properties": {}},
+    "_meta": {
+        "openai/ui": {"entrypoints": [{"type": "statusline", "resourceUri": URI}]}
+    },
+}
+
+
+def columns() -> int:
+    # MCP uses pipes. The snapshot has no viewport width. Query the local
+    # TUI device without reading from it or taking a controlling terminal.
+    owner = procs.codex_tui()
+    tty = procs.tty_of(owner[0]) if owner else None
+    if tty and re.fullmatch(r"/dev/(pts/\d+|tty[a-zA-Z0-9]+)", tty):
+        try:
+            fd = os.open(tty, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+            try:
+                return os.get_terminal_size(fd).columns or 60
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
+    return 60
+
+
+def clean(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError
+    return "".join(c for c in value[:256] if c.isprintable()).strip()
+
+
+def width(value: str) -> int:
+    return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in value)
+
+
+def fit(value: str, limit: int) -> str:
+    if width(value) <= limit:
+        return value
+    prefix = value[: max(0, limit - 1)]
+    while prefix and width(prefix) >= limit:
+        prefix = prefix[:-1]
+    return prefix + "…" if limit else ""
+
+
+def left(snapshot: Node, thread: Node) -> list[str]:
+    model = thread.get("model", {})
+    name = clean(model.get("display_name") or "")
+    reasoning = clean(model.get("reasoning_level") or "")
+    cwd = clean(thread.get("workspace", {}).get("cwd") or "")
+    fields = {
+        "model": name,
+        "reasoning": reasoning,
+        "model-with-reasoning": f"{name} {reasoning}".strip(),
+        "current-dir": cwd,
+    }
+    percent = thread.get("usage", {}).get("context", {}).get("used_percentage")
+    if isinstance(percent, (int, float)) and 0 <= percent <= 100:
+        fields.update(
+            {
+                "context-used": f"{percent:g}% used",
+                "context-remaining": f"{100 - percent:g}% left",
+            }
+        )
+    items = snapshot.get("config", {}).get("statusline_items", [])
+    return [fields[k] for k in items if fields.get(k)]
+
+
+def text(value: str, color: str = "primary") -> Node:
+    return {
+        "type": "text",
+        "props": {"color": color},
+        "children": [value],
+    }
+
+
+def row(items: list[str], right: list[Node], size: int) -> Node:
+    room = size - sum(width(n["children"][0]) for n in right) - 2
+    label = fit(" · ".join(items), max(0, room))
+    children = [text(label)] if label else []
+    if right:
+        children += [
+            {"type": "spacer"},
+            {
+                "type": "text",
+                "props": {"maxLines": 1, "preserveWhitespace": True},
+                "children": right,
+            },
+        ]
+    return {"type": "row", "props": {"gap": 0}, "children": children}
+
+
+def countdown(key: str, ids: list[str]) -> str:
+    try:
+        pending = json.loads((files.state_dir() / "pending.json").read_bytes())
+        seconds = math.ceil(pending["deadline"] - time.time())
+        if (
+            pending["from_session"] == key
+            and pending["to_session"] in ids
+            and seconds > 0
+        ):
+            return f" → {fit(clean(pending['to_name']), 12)} {seconds}s"
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+        pass
+    return ""
+
+
+DOTS = {
+    "working": ("⭘", "red"),
+    "waiting": ("⭘", "#ff9900"),
+    "done": ("◌", "green"),
+    "": ("○", "#999999"),
+}
+
+
+def band(thread: Node, size: int, labels: list[str]) -> list[Node]:
+    key = agents.reference("codex", str(UUID(thread["id"])))
+    entries = json.loads(roster.roster_path().read_bytes())
+    if not isinstance(entries, list) or len(entries) < 2:
+        return []
+    ids = [e["session"] for e in entries]
+    count = len(ids)
+    if len(set(ids)) != count or not all(isinstance(i, str) and i for i in ids):
+        return []
+    at = ids.index(key)
+    names = [clean(e["name"]) for e in entries]
+    states = [e["state"] for e in entries]
+    if not all(names) or not all(s in DOTS for s in states):
+        return []
+    current = fit(names[at], min(32, size))
+    timer = fit(countdown(key, ids), size - width(current))
+    top = [text(current, "accent"), text(timer)]
+    space = (size - width(current + timer) - 8) // 2
+    if space >= 4:
+        top.insert(0, text("◀ " + fit(names[at - 1], min(space, 18)) + "  "))
+        top.append(text("  " + fit(names[(at + 1) % count], min(space, 18)) + " ▶"))
+    queued = sorted(
+        (e["since"], i)
+        for i, e in enumerate(entries)
+        if i != at and states[i] == "waiting" and e["queued"] is True
+    )
+    questions = ""
+    if queued:
+        questions = "? " + ", ".join(fit(names[i], 14) for _, i in queued[:3])
+        if len(queued) > 3:
+            questions += f" +{len(queued) - 3}"
+    dots = []
+    for i, status in enumerate(states):
+        dot, color = DOTS[status]
+        dots.append(text("●" if i == at else dot, color))
+    busy = states.count("working") + states.count("waiting")
+    work = ""
+    if busy and (
+        busy > 1 or any(s == "working" and i != at for i, s in enumerate(states))
+    ):
+        work = f"{busy} session{'s' if busy != 1 else ''} working  "
+    if count > 20 or count + width(work + questions) + 2 > size:
+        dots = [text(f"{at + 1}/{count}")]
+    dot_size = sum(width(n["children"][0]) for n in dots)
+    if questions and (size < 60 or dot_size + width(work + questions) + 2 > size):
+        questions = f"? {len(queued)}"
+    if dot_size + width(work + questions) + 2 > size:
+        work = ""
+    bottom = [
+        text(work, "red"),
+        text(questions + "  " if questions else "", "#ff9900"),
+        *dots,
+    ]
+    split = (len(labels) + 1) // 2
+    return [row(labels[:split], top, size), row(labels[split:], bottom, size)]
+
+
+def render(snapshot: Node, columns: int) -> Node | None:
+    thread = snapshot.get("thread", {})
+    labels = left(snapshot, thread)
+    size = max(1, columns - 6)
+    try:
+        rows = band(thread, size, labels)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        rows = []
+    if not rows:
+        return row(labels, [], size) if labels else None
+    return {"type": "col", "props": {"gap": 0}, "children": rows}
+
+
+def respond(method: str, params: Node) -> Node:
+    if method == "initialize":
+        return {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {"tools": {}, "resources": {}},
+            "serverInfo": {"name": "cc-tty", "version": __version__},
+        }
+    if method == "ping":
+        return {}
+    if method == "tools/list":
+        return {"tools": [TOOL]}
+    if method == "tools/call" and params.get("name") == "statusline":
+        return {"content": [{"type": "text", "text": "Select cc-tty in /statusline."}]}
+    if method == "resources/templates/list":
+        return {"resourceTemplates": []}
+    resource = {"uri": URI, "mimeType": "application/json"}
+    if method == "resources/list":
+        return {"resources": [dict(resource, name="footer")]}
+    if method == "resources/read" and params.get("uri") == URI:
+        snapshot = params.get("_meta", {}).get("com.openai/codex-statusline-state", {})
+        return {
+            "contents": [dict(resource, text=json.dumps(render(snapshot, columns())))]
+        }
+    raise KeyError(method)
+
+
+def run(args: argparse.Namespace) -> int:
+    for line in sys.stdin.buffer:
+        reply: Node = {"jsonrpc": "2.0", "id": None}
+        try:
+            request = json.loads(line)
+            if "id" not in request:
+                continue
+            reply["id"] = request["id"]
+            reply["result"] = respond(request["method"], request.get("params", {}))
+        except KeyError:
+            reply["error"] = {"code": -32601, "message": "Method not found"}
+        except (ValueError, TypeError, AttributeError, RecursionError):
+            reply["error"] = {"code": -32602, "message": "Invalid request"}
+        print(json.dumps(reply), flush=True)
+    return 0

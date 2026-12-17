@@ -1,0 +1,15 @@
+{
+  "name": "cc-tty",
+  "version": "0.16.0",
+  "description": "Follow Claude and Codex sessions in Ghostty and switch to the next tab waiting for you.",
+  "author": {"name": "Toilal"},
+  "skills": "./codex-skills/",
+  "hooks": "./.codex-plugin/hooks.json",
+  "mcpServers": "./.codex-plugin/mcp.json",
+  "interface": {
+    "displayName": "cc-tty",
+    "shortDescription": "Your Ghostty sessions under the Codex prompt",
+    "category": "Coding",
+    "logo": "./icon.png"
+  }
+}

@@ -10,6 +10,7 @@ import sys
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any, cast
 
 from cc_tty import (
     __version__,
@@ -227,46 +228,95 @@ def _codex_matches(pattern: object, value: str) -> bool:
     return False
 
 
+_CODEX_EVENTS = {
+    "SessionStart": ("startup", "resume", "fork", "compact", "clear"),
+    "SessionEnd": ("other",),
+    "UserPromptSubmit": ("",),
+    "PermissionRequest": ("",),
+    "PostToolUse": ("",),
+    "Stop": ("",),
+    "Interrupt": ("",),
+}
+
+
+def _plugin_hooks() -> dict[str, Any]:
+    cache = codex.home() / "plugins/cache/cc-tty/cc-tty"
+    if not cache.is_dir():
+        return {}
+    raw = _run(["codex", "plugin", "list", "--json"])
+    if not raw:
+        raise ValueError
+    for plugin in json.loads(raw)["installed"]:
+        if plugin["pluginId"] == "cc-tty@cc-tty" and plugin["enabled"]:
+            version = plugin["version"]
+            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", version):
+                raise ValueError
+            file = cache / version / ".codex-plugin/hooks.json"
+            return cast("dict[str, Any]", json.loads(file.read_text())["hooks"])
+    return {}
+
+
 def _codex() -> list[Check]:
     path = codex.home() / "hooks.json"
     if not shutil.which("codex") and not path.exists():
         return []
     label = "Codex hooks"
     try:
-        events = json.loads(path.read_text())["hooks"]
-        # A malformed timeout invalidates the entire user file.
-        for groups in events.values():
-            for group in groups:
-                for hook in group["hooks"]:
-                    if hook.get("timeout") is not None and (
-                        type(hook["timeout"]) is not int
-                        or not 0 <= hook["timeout"] < 2**64
-                    ):
-                        raise ValueError("invalid timeout")
-        if all(
-            any(
-                hook.get("type") == "command"
-                and hook.get("command") == "cc-tty hook codex"
-                for group in events[event]
-                if _codex_matches(group.get("matcher"), value)
-                for hook in group["hooks"]
-            )
-            for event, values in {
-                "SessionStart": ("startup", "resume", "fork", "compact", "clear"),
-                "SessionEnd": ("other",),
-            }.items()
-            for value in values
-        ):
-            return [
-                Check(
-                    OK,
-                    label,
-                    "check trust in Codex and use --no-daemon",
+        user = json.loads(path.read_text())["hooks"] if path.exists() else {}
+        plugin = _plugin_hooks()
+        for source in (user, plugin):
+            for groups in source.values():
+                for group in groups:
+                    for hook in group["hooks"]:
+                        if hook.get("timeout") is not None and (
+                            type(hook["timeout"]) is not int
+                            or not 0 <= hook["timeout"] < 2**64
+                        ):
+                            raise ValueError("invalid timeout")
+        checks = []
+        for event, values in _CODEX_EVENTS.items():
+            counts = [
+                sum(
+                    hook.get("type") == "command" and hook.get("command") == command
+                    for source, command in (
+                        (user, "cc-tty hook codex"),
+                        (plugin, 'python3 "${PLUGIN_ROOT}/scripts/cc-tty" hook codex'),
+                    )
+                    for group in source.get(event, [])
+                    if _codex_matches(group.get("matcher"), value)
+                    for hook in group["hooks"]
                 )
+                for value in values
             ]
+            if max(counts) > 1:
+                reason = "duplicate registration"
+            elif min(counts) == 0:
+                reason = (
+                    "unverified filter or command"
+                    if user.get(event) or plugin.get(event)
+                    else "missing registration"
+                )
+            else:
+                reason = ""
+            checks.append(
+                Check(
+                    WARN if reason else OK,
+                    f"Codex hooks {event}",
+                    reason or "configured",
+                )
+            )
+        # Keep the lifecycle summary separate from optional activity tracking.
+        level = WARN if any(c.status == WARN for c in checks[:2]) else OK
+        return [
+            Check(
+                level,
+                label,
+                "effective trust unknown, check /hooks and use --no-daemon",
+            ),
+            *checks,
+        ]
     except (OSError, ValueError, TypeError, KeyError, AttributeError, re.error):
-        pass
-    return [Check(WARN, label, "cannot verify tracking in user hooks.json, see README")]
+        return [Check(WARN, label, "registration and trust unknown, check /hooks")]
 
 
 def _accounts(live: list[sessions.Session]) -> list[Check]:
