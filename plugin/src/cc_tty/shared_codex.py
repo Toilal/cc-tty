@@ -11,6 +11,8 @@ from uuid import UUID
 from cc_tty import agents, state
 
 EXPIRY = 10
+# Keep recent turn identity across temporary display stalls.
+TURN_RETENTION = 24 * 60 * 60
 Row = dict[str, Any]
 
 
@@ -27,7 +29,7 @@ def _recent(data: Any, now: float) -> dict[str, Row]:
         for key, item in data.items()
         if isinstance(item, dict)
         and isinstance(item.get("updated"), (float, int))
-        and now - EXPIRY < item["updated"] <= now
+        and now - TURN_RETENTION < item["updated"] <= now
     }
 
 
