@@ -392,3 +392,97 @@ def test_focus_owners(isolated_home, monkeypatch, capsys, pids, expected):
     selection = ["focus-id", chosen["session_id"], str(chosen["pid"])]
     assert main(selection) == expected
     assert targets == ([] if expected else [101])
+
+
+def shared_read(thread):
+    params = {
+        "uri": band.URI,
+        "_meta": {
+            "com.openai/codex-statusline-state": {
+                "account": {"email": "private"},
+                "thread": thread,
+                "config": {"statusline_items": ["current-dir"]},
+            }
+        },
+    }
+    return json.loads(band.respond("resources/read", params)["contents"][0]["text"])
+
+
+@pytest.fixture
+def shared(monkeypatch, isolated_home):
+    monkeypatch.setattr(
+        band.procs,
+        "_codex_parent",
+        lambda: (123, "server", ["app-server", "--listen", "unix://"]),
+    )
+    monkeypatch.setenv("CODEX_HOME", str(isolated_home / "shared"))
+    return [
+        {"id": str(uuid4()), "workspace": {"cwd": "/private/" + name}}
+        for name in ("alpha", "beta")
+    ]
+
+
+def test_shared_pair_and_expiry(shared, monkeypatch):
+    a, b = shared
+    clock = [100.0]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    assert shared_read(a)["type"] == "row"
+    for current, other, dots in [(b, "alpha", "○●"), (a, "beta", "●○")]:
+        top, bottom = shared_read(current)["children"]
+        assert flatten(top).count(other) == 1
+        assert flatten(bottom) == dots
+    assert "private" not in band.shared_codex.index(codex.home()).read_text()
+    assert codex.live() == []
+    clock[0] += 9
+    assert shared_read(a)["type"] == "col"
+    clock[0] += 1
+    assert shared_read(a)["type"] == "row"
+    assert shared_read(b)["type"] == "col"
+
+
+def test_shared_turns(shared, monkeypatch):
+    a, b = shared
+
+    def send(event, turn, **kwargs):
+        codex.record(
+            dict(session_id=a["id"], hook_event_name=event, turn_id=turn, **kwargs)
+        )
+
+    send("UserPromptSubmit", "first")
+    assert shared_read(b)["type"] == "row"
+    shared_read(a)
+    for event, turn, expected in [
+        ("PermissionRequest", "first", "waiting"),
+        ("Stop", "first", "done"),
+        ("PostToolUse", "first", "working"),
+        ("PermissionRequest", "first", "waiting"),
+        ("PostToolUse", "first", "working"),
+        ("UserPromptSubmit", "second", "working"),
+        ("Stop", "first", "working"),
+        ("PermissionRequest", "first", "working"),
+        ("PermissionRequest", "second", "waiting"),
+        ("UserPromptSubmit", "first", "waiting"),
+    ]:
+        send(event, turn)
+        send("Stop", "second", agent_id="child")
+        assert [
+            row["state"] for row in band.shared_codex.presence(codex.home(), None)
+        ] == [expected, ""]
+    monkeypatch.setenv("CODEX_HOME", str(codex.home() / "other"))
+    assert shared_read(b)["type"] == "row"
+
+
+def test_shared_mixed(sample, shared, monkeypatch):
+    snap, _, _ = sample
+    a, b = shared
+    a["id"] = snap["thread"]["id"]
+    assert flatten(shared_read(a)).endswith("⭘●◌")
+    assert flatten(shared_read(b)).endswith("⭘⭘◌●")
+    monkeypatch.setattr(band.procs, "_codex_parent", lambda: None)
+    assert flatten(shared_read(a)).endswith("⭘●◌○")
+
+    def failed(*args):
+        raise OSError
+
+    monkeypatch.setattr(band.shared_codex, "presence", failed)
+    assert flatten(shared_read(a)).endswith("⭘●◌")

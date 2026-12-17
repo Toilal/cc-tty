@@ -1,4 +1,4 @@
-"""Read-only MCP provider for the Codex terminal footer."""
+"""MCP provider for the Codex terminal footer."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import unicodedata
 from typing import Any
 from uuid import UUID
 
-from cc_tty import __version__, agents, procs
+from cc_tty import __version__, agents, codex, procs, shared_codex
 from cc_tty.waiting import files, roster
 
 Node = dict[str, Any]
@@ -153,10 +153,17 @@ DOTS = {
 }
 
 
-def band(thread: Node, size: int, labels: list[str]) -> list[Node]:
+def band(thread: Node, size: int, labels: list[str], peers: list[Node]) -> list[Node]:
     key = agents.reference("codex", str(UUID(thread["id"])))
-    entries = json.loads(roster.roster_path().read_bytes())
-    if not isinstance(entries, list) or len(entries) < 2:
+    try:
+        entries = json.loads(roster.roster_path().read_bytes())
+    except (OSError, ValueError, RecursionError):
+        entries = []
+    if not isinstance(entries, list):
+        entries = []
+    local = {item["session"] for item in entries}
+    entries.extend(item for item in peers if item["session"] not in local)
+    if len(entries) < 2:
         return []
     ids = [e["session"] for e in entries]
     count = len(ids)
@@ -171,7 +178,9 @@ def band(thread: Node, size: int, labels: list[str]) -> list[Node]:
     current = fit(names[at], min(32, size - width(timer)))
     top = [text(current, "accent"), text(timer)]
     space = (size - width(current + timer) - 8) // 2
-    if space >= 4:
+    if space >= 4 and count == 2:
+        top.append(text("  " + fit(names[1 - at], min(space, 18)) + " ▶"))
+    elif space >= 4:
         top.insert(0, text("◀ " + fit(names[at - 1], min(space, 18)) + "  "))
         top.append(text("  " + fit(names[(at + 1) % count], min(space, 18)) + " ▶"))
     queued = sorted(
@@ -210,12 +219,14 @@ def band(thread: Node, size: int, labels: list[str]) -> list[Node]:
     return [row(labels[:split], top, size), row(labels[split:], bottom, size)]
 
 
-def render(snapshot: Node, columns: int) -> Node | None:
+def render(
+    snapshot: Node, columns: int, peers: list[Node] | None = None
+) -> Node | None:
     thread = snapshot.get("thread", {})
     labels = left(snapshot, thread)
     size = max(1, columns - 6)
     try:
-        rows = band(thread, size, labels)
+        rows = band(thread, size, labels, peers or [])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         rows = []
     if not rows:
@@ -243,8 +254,23 @@ def respond(method: str, params: Node) -> Node:
         return {"resources": [dict(resource, name="footer")]}
     if method == "resources/read" and params.get("uri") == URI:
         snapshot = params.get("_meta", {}).get("com.openai/codex-statusline-state", {})
+        try:
+            peers = shared_codex.presence(
+                codex.home(), snapshot["thread"] if procs.codex_server() else None
+            )
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RecursionError,
+        ):
+            peers = []
         return {
-            "contents": [dict(resource, text=json.dumps(render(snapshot, columns())))]
+            "contents": [
+                dict(resource, text=json.dumps(render(snapshot, columns(), peers)))
+            ]
         }
     raise KeyError(method)
 

@@ -1,0 +1,91 @@
+"""View-only Codex conversations. Server processes outlive individual displays."""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from cc_tty import agents, state
+
+EXPIRY = 10
+Row = dict[str, Any]
+
+
+def index(home: Path) -> Path:
+    scope = hashlib.sha256(str(home).encode()).hexdigest()
+    return state.state_dir() / "codex" / "shared" / f"{scope}.json"
+
+
+def _recent(data: Any, now: float) -> dict[str, Row]:
+    if not isinstance(data, dict):
+        return {}
+    return {
+        key: item
+        for key, item in data.items()
+        if isinstance(item, dict)
+        and isinstance(item.get("updated"), (float, int))
+        and now - EXPIRY < item["updated"] <= now
+    }
+
+
+def activity(home: Path, key: str, turn: Any, value: str, new_turn: bool) -> None:
+    """A hook may precede the first read. Only reads grant visibility."""
+    if not isinstance(turn, str) or not turn:
+        return
+
+    def change(data: Any) -> Any:
+        now = time.time()
+        rows = _recent(data, now)
+        item = rows.setdefault(key, {})
+        previous = item.get("turn")
+        if previous == turn:
+            if new_turn or item["state"] in ("", value):
+                return None
+        elif previous:
+            # A delayed prompt hook must not reactivate a superseded turn.
+            retired = item.get("retired", [])
+            if not new_turn or turn in retired:
+                return None
+            item["retired"] = [*retired[-7:], previous]
+        item.update(turn=turn, state=value, since=now, updated=now)
+        return rows
+
+    state.update(index(home), change)
+
+
+def presence(home: Path, thread: Row | None) -> list[Row]:
+    """Refresh the displayed thread or just read peers for a local client."""
+    path = index(home)
+    if thread is not None:
+        key = agents.reference("codex", str(UUID(thread["id"])))
+        cwd = thread["workspace"]["cwd"]
+        if not isinstance(cwd, str) or not cwd:
+            return []
+        name = Path(cwd).name or key[-8:]
+
+        def change(data: Any) -> Any:
+            now = time.time()
+            rows = _recent(data, now)
+            item = rows.setdefault(key, {})
+            item.update(name=f"[Codex] {name}", seen=now, updated=now)
+            return rows
+
+        data = state.update(path, change)
+    else:
+        data = state.read_json(path)
+    now = time.time()
+    return [
+        {
+            "session": key,
+            "name": item["name"],
+            "state": item.get("state", ""),
+            "since": item.get("since", 0),
+            "queued": False,
+        }
+        for key, item in _recent(data, now).items()
+        if isinstance(item.get("seen"), (int, float))
+        and now - EXPIRY < item["seen"] <= now
+    ]
