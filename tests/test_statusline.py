@@ -548,3 +548,15 @@ def test_shared_stalled_approval(shared, monkeypatch):
     assert {
         row["session"]: row["state"] for row in band.shared_codex.presence(home, None)
     }[key] == "waiting"
+
+
+def test_shared_replayed_prompt(shared):
+    a, _ = shared
+    shared_read(a)
+    home = codex.home()
+    key = "codex_" + a["id"]
+    for i in range(10):
+        band.shared_codex.activity(home, key, str(i), "working", True)
+    band.shared_codex.activity(home, key, "9", "waiting", False)
+    band.shared_codex.activity(home, key, "0", "working", True)
+    assert band.shared_codex.presence(home, None)[0]["state"] == "waiting"
