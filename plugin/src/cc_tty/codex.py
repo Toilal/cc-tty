@@ -91,7 +91,9 @@ def _activity(
         watcher.ensure_watching()
 
 
-def record(payload: dict[str, Any]) -> None:
+def record(payload: dict[str, Any], received: int | None = None) -> None:
+    if received is None:
+        received = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
     event = payload.get("hook_event_name")
     if payload.get("agent_id") or (
         event not in {"SessionStart", "SessionEnd"} and event not in _ACTIVITY
@@ -117,6 +119,7 @@ def record(payload: dict[str, Any]) -> None:
             _ACTIVITY[event],
             event == "UserPromptSubmit",
             server,
+            received,
         )
         return
     surface, terminal = os.getenv("GHOSTTY_SURFACE_ID"), os.getenv("TERM_PROGRAM")

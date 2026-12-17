@@ -148,13 +148,26 @@ def _activity(path: Path) -> Row:
 
 
 def activity(
-    home: Path, key: str, turn: Any, value: str, new_turn: bool, server: str
+    home: Path,
+    key: str,
+    turn: Any,
+    value: str,
+    new_turn: bool,
+    server: str,
+    received: int | None = None,
 ) -> None:
     """Assign order before I/O. Each hook appends one record in one write."""
     if not isinstance(turn, str) or not turn:
         return
+    # Python 3.9 on macOS rebases monotonic_ns per process. Capture the
+    # shared system clock before resolving the daemon or doing file I/O.
+    if received is None:
+        received = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
+    # Within one clock tick, start before progress, then approval and
+    # completion. An interruption wins a tie with completion.
+    rank = 0 if new_turn else {"working": 1, "waiting": 2, "done": 3, "": 4}[value]
     event = {
-        "order": time.monotonic_ns(),
+        "order": received * 10 + rank,
         "turn": turn,
         "state": value,
         "since": time.time(),

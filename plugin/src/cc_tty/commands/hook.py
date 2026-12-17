@@ -38,11 +38,16 @@ def _snapshot_soon(interval: float = layout.MIN_INTERVAL_SECONDS) -> None:
 def run(args: argparse.Namespace) -> int:
     # A hook must never break the Claude session: swallow every error.
     try:
+        received = (
+            time.clock_gettime_ns(time.CLOCK_MONOTONIC)
+            if args.event == "codex"
+            else None
+        )
         hook_input = json.loads(sys.stdin.read() or "{}")
         if args.event == "codex":
             from cc_tty import codex
 
-            codex.record(hook_input)
+            codex.record(hook_input, received)
             return 0
         session_id = hook_input.get("session_id")
         if session_id:

@@ -781,6 +781,19 @@ def test_shared_event_order(shared, monkeypatch, later, expected):
     monkeypatch.setattr(module.state, "LOCK_SECONDS", 0)
     key = "codex_" + a["id"]
 
+    relative = iter(
+        [100, 150, 300, 200, 400, 500]
+        if later == "UserPromptSubmit"
+        else [100, 150, 200, 400, 300, 500]
+    )
+    system = iter(range(1000, 7000, 1000))
+    monkeypatch.setattr(time, "monotonic_ns", lambda: next(relative))
+    monkeypatch.setattr(time, "clock_gettime_ns", lambda clock: next(system))
+    for name in ("UserPromptSubmit", "Stop"):
+        codex.record(
+            {"session_id": a["id"], "turn_id": "previous", "hook_event_name": name}
+        )
+
     def send(event):
         codex.record(
             {"session_id": a["id"], "turn_id": "turn", "hook_event_name": event}
@@ -877,3 +890,69 @@ def test_shared_short_append(shared, monkeypatch):
     send("PermissionRequest", "second")
     module._cursor.cache_clear()
     assert status() == "waiting"
+
+
+def test_shared_cross_process_clock(shared, monkeypatch):
+    a, b = shared
+    module = band.shared_codex
+    key = "codex_" + a["id"]
+    shared_read(a)
+    shared_read(b)
+    for name, relative, system, expected in [
+        ("UserPromptSubmit", 100, 1000, "working"),
+        ("PermissionRequest", 300, 2000, "waiting"),
+        ("Stop", 200, 3000, "done"),
+    ]:
+        with monkeypatch.context() as patch:
+            patch.setattr(time, "monotonic_ns", lambda value=relative: value)
+            patch.setattr(time, "clock_gettime_ns", lambda clock, value=system: value)
+            codex.record(
+                {"session_id": a["id"], "turn_id": "turn", "hook_event_name": name}
+            )
+        assert {r["session"]: r["state"] for r in module.presence(codex.home(), None)}[
+            key
+        ] == expected
+
+
+@pytest.mark.parametrize(
+    ("earlier", "later", "expected"),
+    [
+        ("PermissionRequest", "Stop", "done"),
+        ("UserPromptSubmit", "PermissionRequest", "waiting"),
+    ],
+)
+@pytest.mark.parametrize("tie", [False, True])
+def test_shared_stall_identifying_parent(
+    shared, monkeypatch, earlier, later, expected, tie
+):
+    a, b = shared
+    key = "codex_" + a["id"]
+
+    def send(event, turn):
+        codex.record({"session_id": a["id"], "turn_id": turn, "hook_event_name": event})
+
+    send("UserPromptSubmit", "old")
+    send("Stop", "old")
+    if earlier != "UserPromptSubmit":
+        send("UserPromptSubmit", "current")
+    shared_read(a)
+    shared_read(b)
+    parent = band.procs.codex_server
+
+    def delay():
+        monkeypatch.setattr(band.procs, "codex_server", parent)
+        send(later, "current")
+        shared_read(b)
+        return parent()
+
+    monkeypatch.setattr(band.procs, "codex_server", delay)
+    if tie:
+        stamp = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
+        monkeypatch.setattr(time, "clock_gettime_ns", lambda clock: stamp)
+    send(earlier, "current")
+    for _ in range(2):
+        assert {
+            r["session"]: r["state"]
+            for r in band.shared_codex.presence(codex.home(), None)
+        }[key] == expected
+        band.shared_codex._cursor.cache_clear()
