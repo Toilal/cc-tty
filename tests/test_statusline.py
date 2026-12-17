@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from cc_tty import codex
+from cc_tty import codex, locks
 from cc_tty.commands import doctor
 from cc_tty.commands import statusline as band
 from cc_tty.waiting import roster
@@ -437,12 +437,11 @@ def test_shared_pair_and_expiry(shared, monkeypatch):
         top, bottom = shared_read(current)["children"]
         assert flatten(top).count(other) == 1
         assert flatten(bottom) == dots
-    assert (
-        "private"
-        not in band.shared_codex.index(
-            codex.home(), band.procs.codex_server()
-        ).read_text()
+    files = list(
+        band.shared_codex.index(codex.home(), band.procs.codex_server()).glob("*.json")
     )
+    assert len(files) == 2
+    assert all("private" not in path.read_text() for path in files)
     assert codex.live() == []
     clock[0] += 9
     assert shared_read(a)["type"] == "col"
@@ -727,10 +726,9 @@ def test_shared_same_file_contention(shared, monkeypatch):
     module = band.shared_codex
     monkeypatch.setattr(module.state, "LOCK_SECONDS", 0)
     path = module.index(codex.home(), band.procs.codex_server())
-    raw = path.read_bytes()
-    with module.locks.exclusive(path.with_suffix(".lock"), 0):
+    with locks.exclusive(path / module.state.LOCK_NAME, 0):
         assert shared_read(a)["type"] == "col"
-        assert path.read_bytes() == raw
+        assert shared_read(b)["type"] == "col"
 
 
 def test_shared_reparented_during_identification(monkeypatch):
@@ -767,7 +765,7 @@ def test_shared_activity_contention(shared, monkeypatch):
             key
         ]
 
-    with module.locks.exclusive(path.with_suffix(".lock"), 0):
+    with locks.exclusive(path.with_suffix(".lock"), 0):
         send("PermissionRequest")
     assert status() == "waiting"
     send("Stop")
@@ -834,3 +832,19 @@ def test_shared_journal_incremental(shared, monkeypatch):
     module.activity(home, key, "99", "waiting", False, server)
     shared_read(a)
     assert len(calls) == 101
+
+
+def test_shared_stalled_presence(shared, monkeypatch):
+    a, b = shared
+    module = band.shared_codex
+    monkeypatch.setattr(module.state, "LOCK_SECONDS", 0)
+    clock = [100.0]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    shared_read(a)
+    shared_read(b)
+    path = module.index(codex.home(), band.procs.codex_server())
+    with locks.exclusive(path / module.state.LOCK_NAME, 0):
+        for _ in range(12):
+            clock[0] += 1
+            assert shared_read(a)["type"] == "col"
+            assert shared_read(b)["type"] == "col"

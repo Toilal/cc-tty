@@ -38,9 +38,9 @@ Hooks update the turn ID and activity. No snapshot, account details, prompt or
 transcript is saved there. Hook events alone cannot put a thread in the band.
 A thread disappears after ten seconds without a refresh on the next read.
 A stalled client reappears when it refreshes again.
-The provider prunes expired presence on refresh. Separate per-thread files
-retain activity and superseded turn IDs until you clear `codex/shared` in the state directory, so even
-a long pause cannot hide a pending approval or revive an old turn.
+Each provider refreshes a separate file for each displayed thread. These files
+and the activity journals remain until you clear `codex/shared` in the state
+directory. Even after a long pause, a pending approval can reappear.
 A daemon restart clears the displayed activity. The server process ID and
 start time distinguish daemon lifetimes and never identify a client tab.
 Each daemon writes to its own files so a late update cannot replace newer data.
@@ -52,7 +52,6 @@ are view-only and do not appear in Claude's band, navigation or restore. The
 daemon cannot identify the client's terminal, so the footer assumes 60 columns.
 
 ### Local sessions
-
 
 With the [optional Codex hooks](../README.md#optional-codex-cli-tracking),
 Codex appears as `[Codex] name` in the Claude band and `cc-tty waiting`.
