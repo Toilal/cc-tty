@@ -28,6 +28,24 @@ going from session to session with its keys.
 
 ## Codex activity
 
+### Shared daemon
+
+Launch `codex` normally and select cc-tty in `/statusline` in each client.
+Trust the plugin hooks for activity updates. Tested with Codex 0.178.0.
+Each refresh records the displayed thread ID, workspace basename and timestamps
+under `codex/shared` in cc-tty's local state, scoped by a hash of the Codex home.
+Hooks update the turn ID and activity. No snapshot, account details, prompt or
+transcript is saved there. Hook events alone cannot put a thread in the band.
+A thread disappears after ten seconds without a refresh on the next read.
+A stalled client reappears when it refreshes again.
+
+Codex footers combine these threads with the local watcher list. Shared threads
+are view-only and do not appear in Claude's band, navigation or restore. The
+daemon cannot identify the client's terminal, so the footer assumes 60 columns.
+
+### Local sessions
+
+
 With the [optional Codex hooks](../README.md#optional-codex-cli-tracking),
 Codex appears as `[Codex] name` in the Claude band and `cc-tty waiting`.
 The name for `focus` stays as shown by `cc-tty ps`. Use `cc-tty next` from
@@ -53,7 +71,7 @@ Use `off` to disable. The watcher still
 needs an identifiable focused session that allows switches. Codex can set
 a title unrelated to its session name, so switching away from it and
 detecting visits by title can be unreliable. With the Codex plugin, choose **cc-tty** in
-`/statusline` for a read-only band. It replaces the default footer. On the left,
+`/statusline` for the session band. It replaces the default footer. On the left,
 the provider keeps configured model, reasoning, directory and context percentages
 in order when available. Codex 0.178.0 omits Git branch and pull request number
 from its snapshot. The right side shows neighbours and the current session above

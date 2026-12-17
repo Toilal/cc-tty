@@ -106,6 +106,18 @@ def record(payload: dict[str, Any]) -> None:
         )
     ):
         return
+    if event in _ACTIVITY and procs.codex_server():
+        from cc_tty import shared_codex
+
+        key = agents.reference("codex", str(UUID(payload["session_id"])))
+        shared_codex.activity(
+            home(),
+            key,
+            payload.get("turn_id"),
+            _ACTIVITY[event],
+            event == "UserPromptSubmit",
+        )
+        return
     surface, terminal = os.getenv("GHOSTTY_SURFACE_ID"), os.getenv("TERM_PROGRAM")
     if not procs.in_supported_terminal(surface, terminal):
         return

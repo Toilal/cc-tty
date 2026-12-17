@@ -115,6 +115,7 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   - `registry.py` — the plugin's own session records (`sessions/`).
   - `agents.py` — session keys and launch and resume arguments for each agent
   - `codex.py` — Codex hook events and the index of live conversations
+  - `shared_codex.py` — view-only presence and turn state in Codex footers.
   - `claude.py` — read-only access to Claude Code's files (config dirs, accounts, live
     sessions, transcripts).
   - `restore.py` — interrupted-session detection, the dating of the ends nothing

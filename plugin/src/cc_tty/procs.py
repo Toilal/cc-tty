@@ -461,18 +461,29 @@ def _codex_args(pid: int) -> list[str]:
         return []
 
 
+def codex_server() -> bool:
+    """Only providers and hooks launched by the shared Unix app server."""
+    parent = _codex_parent()
+    return bool(parent and parent[2][:3] == ["app-server", "--listen", "unix://"])
+
+
 def codex_tui() -> tuple[int, str] | None:
     """The nearest Codex must own the TUI. A shared server or nested exec
     can inherit the same Ghostty environment without owning its tab."""
+    parent = _codex_parent()
+    if parent and _interactive_codex(parent[2]):
+        return parent[0], parent[1]
+    return None
+
+
+def _codex_parent() -> tuple[int, str, list[str]] | None:
     pid = os.getppid()
     while pid > 1:
         process = info(pid)
         if not process:
             break
         if process.comm == "codex":
-            if not _interactive_codex(_codex_args(pid)):
-                return None
-            return pid, process.start
+            return pid, process.start, _codex_args(pid)
         pid = process.parent
     return None
 
