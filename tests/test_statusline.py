@@ -486,3 +486,20 @@ def test_shared_mixed(sample, shared, monkeypatch):
 
     monkeypatch.setattr(band.shared_codex, "presence", failed)
     assert flatten(shared_read(a)).endswith("⭘●◌")
+
+
+@pytest.mark.parametrize(
+    "damage", ["missing", "duplicate", "name", "state", "since", "queued", "id"]
+)
+def test_invalid_local_roster_keeps_shared_pair(sample, shared, damage):
+    _, entries, path = sample
+    if damage == "missing":
+        entries.append({})
+    elif damage == "duplicate":
+        entries.append(entries[0])
+    else:
+        entries[0]["session" if damage == "id" else damage] = None
+    path.write_text(json.dumps(entries))
+    a, b = shared
+    assert shared_read(a)["type"] == "row"
+    assert flatten(shared_read(b)).endswith("○●")
