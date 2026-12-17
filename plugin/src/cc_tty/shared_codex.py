@@ -11,14 +11,18 @@ from uuid import UUID
 from cc_tty import agents, state
 
 EXPIRY = 10
-# Keep recent turn identity across temporary display stalls.
-TURN_RETENTION = 24 * 60 * 60
 Row = dict[str, Any]
 
 
 def index(home: Path) -> Path:
     scope = hashlib.sha256(str(home).encode()).hexdigest()
     return state.state_dir() / "codex" / "shared" / f"{scope}.json"
+
+
+def _turn_path(home: Path, key: str) -> Path:
+    # Never use a key from the presence file as a path component.
+    digest = hashlib.sha256(key.encode()).hexdigest()
+    return index(home).with_suffix("") / f"{digest}.json"
 
 
 def _recent(data: Any, now: float) -> dict[str, Row]:
@@ -28,8 +32,8 @@ def _recent(data: Any, now: float) -> dict[str, Row]:
         key: item
         for key, item in data.items()
         if isinstance(item, dict)
-        and isinstance(item.get("updated"), (float, int))
-        and now - TURN_RETENTION < item["updated"] <= now
+        and isinstance(item.get("seen"), (float, int))
+        and now - EXPIRY < item["seen"] <= now
     }
 
 
@@ -40,8 +44,7 @@ def activity(home: Path, key: str, turn: Any, value: str, new_turn: bool) -> Non
 
     def change(data: Any) -> Any:
         now = time.time()
-        rows = _recent(data, now)
-        item = rows.setdefault(key, {})
+        item = data if isinstance(data, dict) else {}
         previous = item.get("turn")
         if previous == turn:
             if new_turn or item["state"] in ("", value):
@@ -52,10 +55,10 @@ def activity(home: Path, key: str, turn: Any, value: str, new_turn: bool) -> Non
             if not new_turn or turn in retired:
                 return None
             item["retired"] = [*retired, previous]
-        item.update(turn=turn, state=value, since=now, updated=now)
-        return rows
+        item.update(turn=turn, state=value, since=now)
+        return item
 
-    state.update(index(home), change)
+    state.update(_turn_path(home, key), change)
 
 
 def presence(home: Path, thread: Row | None) -> list[Row]:
@@ -72,7 +75,7 @@ def presence(home: Path, thread: Row | None) -> list[Row]:
             now = time.time()
             rows = _recent(data, now)
             item = rows.setdefault(key, {})
-            item.update(name=f"[Codex] {name}", seen=now, updated=now)
+            item.update(name=f"[Codex] {name}", seen=now)
             return rows
 
         try:
@@ -81,16 +84,19 @@ def presence(home: Path, thread: Row | None) -> list[Row]:
             data = change(state.read_json(path))
     else:
         data = state.read_json(path)
-    now = time.time()
-    return [
-        {
-            "session": key,
-            "name": item["name"],
-            "state": item.get("state", ""),
-            "since": item.get("since", 0),
-            "queued": False,
-        }
-        for key, item in _recent(data, now).items()
-        if isinstance(item.get("seen"), (int, float))
-        and now - EXPIRY < item["seen"] <= now
-    ]
+    # Presence can expire during a long approval or laptop sleep. Only a
+    # new turn can supersede activity, regardless of how long the gap was.
+    peers = []
+    for key, item in _recent(data, time.time()).items():
+        current = state.read_json(_turn_path(home, key))
+        turn = current if isinstance(current, dict) else {}
+        peers.append(
+            {
+                "session": key,
+                "name": item["name"],
+                "state": turn.get("state", ""),
+                "since": turn.get("since", 0),
+                "queued": False,
+            }
+        )
+    return peers

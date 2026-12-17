@@ -38,8 +38,9 @@ Hooks update the turn ID and activity. No snapshot, account details, prompt or
 transcript is saved there. Hook events alone cannot put a thread in the band.
 A thread disappears after ten seconds without a refresh on the next read.
 A stalled client reappears when it refreshes again.
-Turn history survives a display stall so a pending approval can reappear.
-The next write prunes records inactive for a day.
+The provider prunes expired presence on refresh. Separate per-thread files
+retain activity and superseded turn IDs until you clear `codex/shared` in the state directory, so even
+a long pause cannot hide a pending approval or revive an old turn.
 
 Codex footers combine these threads with the local watcher list. Shared threads
 are view-only and do not appear in Claude's band, navigation or restore. The

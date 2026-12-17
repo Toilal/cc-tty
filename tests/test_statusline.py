@@ -465,9 +465,15 @@ def test_shared_turns(shared, monkeypatch):
     ]:
         send(event, turn)
         send("Stop", "second", agent_id="child")
-        assert [
-            row["state"] for row in band.shared_codex.presence(codex.home(), None)
-        ] == [expected, ""]
+        assert {
+            row["session"]: row["state"]
+            for row in band.shared_codex.presence(codex.home(), None)
+        } == {"codex_" + a["id"]: expected, "codex_" + b["id"]: ""}
+    send("UserPromptSubmit", "third")
+    assert {
+        row["session"]: row["state"]
+        for row in band.shared_codex.presence(codex.home(), None)
+    }["codex_" + a["id"]] == "working"
     monkeypatch.setenv("CODEX_HOME", str(codex.home() / "other"))
     assert shared_read(b)["type"] == "row"
 
@@ -531,7 +537,8 @@ def test_shared_failed_write(shared, monkeypatch):
     assert shared_read(a)["type"] == "row"
 
 
-def test_shared_stalled_approval(shared, monkeypatch):
+@pytest.mark.parametrize("delay", [11, 86401, 30 * 86400])
+def test_shared_stalled_approval(shared, monkeypatch, delay):
     a, b = shared
     clock = [100.0]
     monkeypatch.setattr(time, "time", lambda: clock[0])
@@ -541,10 +548,11 @@ def test_shared_stalled_approval(shared, monkeypatch):
     for turn in ("one", "two"):
         band.shared_codex.activity(home, key, turn, "working", True)
     band.shared_codex.activity(home, key, "two", "waiting", False)
-    clock[0] += 11
+    clock[0] += delay
     assert shared_read(b)["type"] == "row"
     shared_read(a)
     band.shared_codex.activity(home, key, "one", "done", False)
+    band.shared_codex.activity(home, key, "one", "working", True)
     assert {
         row["session"]: row["state"] for row in band.shared_codex.presence(home, None)
     }[key] == "waiting"
@@ -558,5 +566,7 @@ def test_shared_replayed_prompt(shared):
     for i in range(10):
         band.shared_codex.activity(home, key, str(i), "working", True)
     band.shared_codex.activity(home, key, "9", "waiting", False)
+    band.shared_codex.activity(home, key, "9", "working", True)
+    assert band.shared_codex.presence(home, None)[0]["state"] == "waiting"
     band.shared_codex.activity(home, key, "0", "working", True)
     assert band.shared_codex.presence(home, None)[0]["state"] == "waiting"
