@@ -51,7 +51,7 @@ def activity(home: Path, key: str, turn: Any, value: str, new_turn: bool) -> Non
             retired = item.get("retired", [])
             if not new_turn or turn in retired:
                 return None
-            item["retired"] = [*retired[-7:], previous]
+            item["retired"] = [*retired, previous]
         item.update(turn=turn, state=value, since=now, updated=now)
         return rows
 
