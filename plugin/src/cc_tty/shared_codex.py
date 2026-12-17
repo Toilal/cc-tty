@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from uuid import UUID
 
 from cc_tty import agents, procs, state
@@ -101,20 +101,41 @@ def _cursor(path: Path, inode: int) -> _Cursor:
     return _Cursor()
 
 
+def _events(stream: BinaryIO) -> list[Row]:
+    events = []
+    for line in stream:
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if (
+            isinstance(event, dict)
+            and isinstance(event.get("order"), int)
+            and isinstance(event.get("turn"), str)
+            and isinstance(event.get("new_turn"), bool)
+            and isinstance(event.get("since"), (int, float))
+            and event.get("state") in ("", "working", "waiting", "done")
+        ):
+            events.append(event)
+    return events
+
+
 def _activity(path: Path) -> Row:
     try:
         with path.open("rb") as stream:
             stat = os.fstat(stream.fileno())
             cursor = _cursor(path, stat.st_ino)
             stream.seek(cursor.offset)
-            events = [json.loads(line) for line in stream]
+            events = _events(stream)
             # A paused hook can append after a later event was already
             # displayed. Replay only on inversion or file truncation.
             if stat.st_size < cursor.offset or any(
                 e["order"] < cursor.latest for e in events
             ):
                 stream.seek(0)
-                events = [json.loads(line) for line in stream]
+                events = _events(stream)
                 cursor.item = {}
                 cursor.latest = -1
             for event in sorted(events, key=lambda e: e["order"]):
@@ -141,7 +162,9 @@ def activity(
     }
     path = _turn_path(index(home, server), key)
     with state.open_append(path) as output:
-        os.write(output.fileno(), (json.dumps(event) + "\n").encode())
+        # A leading separator isolates this event even if the previous
+        # append ran out of disk space before its trailing newline.
+        os.write(output.fileno(), ("\n" + json.dumps(event) + "\n").encode())
 
 
 def presence(home: Path, thread: Row | None, server: str | None = None) -> list[Row]:
