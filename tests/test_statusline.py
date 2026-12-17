@@ -848,3 +848,32 @@ def test_shared_stalled_presence(shared, monkeypatch):
             clock[0] += 1
             assert shared_read(a)["type"] == "col"
             assert shared_read(b)["type"] == "col"
+
+
+def test_shared_short_append(shared, monkeypatch):
+    a, b = shared
+    module = band.shared_codex
+    key = "codex_" + a["id"]
+
+    def send(event, turn):
+        codex.record({"session_id": a["id"], "turn_id": turn, "hook_event_name": event})
+
+    def status():
+        return {r["session"]: r["state"] for r in module.presence(codex.home(), None)}[
+            key
+        ]
+
+    send("UserPromptSubmit", "first")
+    shared_read(a)
+    shared_read(b)
+    write = module.os.write
+    with monkeypatch.context() as patch:
+        patch.setattr(module.os, "write", lambda fd, data: write(fd, data[:12]))
+        send("PermissionRequest", "first")
+    assert status() == "working"
+    send("Stop", "first")
+    assert status() == "done"
+    send("UserPromptSubmit", "second")
+    send("PermissionRequest", "second")
+    module._cursor.cache_clear()
+    assert status() == "waiting"
