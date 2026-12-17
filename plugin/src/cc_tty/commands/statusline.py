@@ -46,10 +46,19 @@ def columns() -> int:
     return 60
 
 
+# Consume terminal sequences as a whole before dropping stray control bytes.
+_ESCAPES = re.compile(
+    r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
+    r"|(?:\x1b\]|\x9d).*?(?:\x07|\x1b\\|\x9c|$)"
+    r"|\x1b[ -/]*[@-~]",
+    re.DOTALL,
+)
+
+
 def clean(value: str) -> str:
     if not isinstance(value, str):
         raise ValueError
-    return "".join(c for c in value[:256] if c.isprintable()).strip()
+    return "".join(c for c in _ESCAPES.sub("", value[:256]) if c.isprintable()).strip()
 
 
 def width(value: str) -> int:

@@ -308,3 +308,17 @@ def test_countdown_budget(sample, monkeypatch, columns, current, target):
     assert target[:3] in top
     assert " 5s" in top
     assert band.width(top) <= columns - 6
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "\033[31mapi\033[0m",
+        "\033]0;title\007api",
+        "\x9b1mapi\x9b0m",
+        "\033]8;;url\033\\api\033]8;;\033\\",
+        "api",
+    ],
+)
+def test_escape_sequences(name):
+    assert band.clean(name) == "api"
