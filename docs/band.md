@@ -41,6 +41,8 @@ A stalled client reappears when it refreshes again.
 The provider prunes expired presence on refresh. Separate per-thread files
 retain activity and superseded turn IDs until you clear `codex/shared` in the state directory, so even
 a long pause cannot hide a pending approval or revive an old turn.
+A daemon restart clears the displayed activity. The server process ID and
+start time distinguish daemon lifetimes and never identify a client tab.
 
 Codex footers combine these threads with the local watcher list. Shared threads
 are view-only and do not appear in Claude's band, navigation or restore. The

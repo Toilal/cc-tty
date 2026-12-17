@@ -37,7 +37,9 @@ def _recent(data: Any, now: float) -> dict[str, Row]:
     }
 
 
-def activity(home: Path, key: str, turn: Any, value: str, new_turn: bool) -> None:
+def activity(
+    home: Path, key: str, turn: Any, value: str, new_turn: bool, server: str
+) -> None:
     """A hook may precede the first read. Only reads grant visibility."""
     if not isinstance(turn, str) or not turn:
         return
@@ -45,6 +47,8 @@ def activity(home: Path, key: str, turn: Any, value: str, new_turn: bool) -> Non
     def change(data: Any) -> Any:
         now = time.time()
         item = data if isinstance(data, dict) else {}
+        if item.get("server") != server:
+            item = {"server": server}
         previous = item.get("turn")
         if previous == turn:
             if new_turn or item["state"] in ("", value):
@@ -61,7 +65,7 @@ def activity(home: Path, key: str, turn: Any, value: str, new_turn: bool) -> Non
     state.update(_turn_path(home, key), change)
 
 
-def presence(home: Path, thread: Row | None) -> list[Row]:
+def presence(home: Path, thread: Row | None, server: str | None = None) -> list[Row]:
     """Refresh the displayed thread or just read peers for a local client."""
     path = index(home)
     if thread is not None:
@@ -74,8 +78,8 @@ def presence(home: Path, thread: Row | None) -> list[Row]:
         def change(data: Any) -> Any:
             now = time.time()
             rows = _recent(data, now)
-            item = rows.setdefault(key, {})
-            item.update(name=f"[Codex] {name}", seen=now)
+            rows = {sid: r for sid, r in rows.items() if r.get("server") == server}
+            rows[key] = {"name": f"[Codex] {name}", "seen": now, "server": server}
             return rows
 
         try:
@@ -85,11 +89,15 @@ def presence(home: Path, thread: Row | None) -> list[Row]:
     else:
         data = state.read_json(path)
     # Presence can expire during a long approval or laptop sleep. Only a
-    # new turn can supersede activity, regardless of how long the gap was.
+    # new turn or daemon can supersede activity, regardless of how long the gap was.
     peers = []
     for key, item in _recent(data, time.time()).items():
         current = state.read_json(_turn_path(home, key))
-        turn = current if isinstance(current, dict) else {}
+        turn = (
+            current
+            if isinstance(current, dict) and current.get("server") == item.get("server")
+            else {}
+        )
         peers.append(
             {
                 "session": key,
