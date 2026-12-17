@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import time
 from collections.abc import Callable
-from contextlib import suppress
+from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -33,7 +36,7 @@ def index(home: Path, server: str) -> Path:
 
 def _turn_path(path: Path, key: str) -> Path:
     digest = hashlib.sha256(key.encode()).hexdigest()
-    return path.with_suffix("") / f"{digest}.json"
+    return path.with_suffix("") / f"{digest}.jsonl"
 
 
 def _recent(data: Any, now: float) -> dict[str, Row]:
@@ -79,52 +82,67 @@ def _apply(item: Row, event: Row) -> None:
         if event["new_turn"] or item["state"] in ("", event["state"]):
             return
     elif previous:
-        retired = item.get("retired", [])
+        retired = item.setdefault("retired", set())
         if not event["new_turn"] or turn in retired:
             return
-        item["retired"] = [*retired, previous]
+        retired.add(previous)
     item.update(turn=turn, state=event["state"], since=event["since"])
 
 
-def _fold(data: Any, pending: list[Path]) -> Row:
-    item = data if isinstance(data, dict) else {}
-    for entry in pending:
-        if entry.name <= item.get("processed", ""):
-            continue
-        event = state.read_json(entry)
-        if isinstance(event, dict):
-            _apply(item, event)
-            item["processed"] = entry.name
-    return item
+@dataclass
+class _Cursor:
+    offset: int = 0
+    latest: int = -1
+    item: Row = field(default_factory=dict)
+
+
+@lru_cache(maxsize=128)
+def _cursor(path: Path, inode: int) -> _Cursor:
+    """The provider processes requests serially. Only cache folded metadata."""
+    return _Cursor()
+
+
+def _activity(path: Path) -> Row:
+    try:
+        with path.open("rb") as stream:
+            stat = os.fstat(stream.fileno())
+            cursor = _cursor(path, stat.st_ino)
+            stream.seek(cursor.offset)
+            events = [json.loads(line) for line in stream]
+            # A paused hook can append after a later event was already
+            # displayed. Replay only on inversion or file truncation.
+            if stat.st_size < cursor.offset or any(
+                e["order"] < cursor.latest for e in events
+            ):
+                stream.seek(0)
+                events = [json.loads(line) for line in stream]
+                cursor.item = {}
+                cursor.latest = -1
+            for event in sorted(events, key=lambda e: e["order"]):
+                _apply(cursor.item, event)
+                cursor.latest = event["order"]
+            cursor.offset = stream.tell()
+            return cursor.item
+    except (OSError, ValueError, TypeError, KeyError):
+        return {}
 
 
 def activity(
     home: Path, key: str, turn: Any, value: str, new_turn: bool, server: str
 ) -> None:
-    """A hook may precede the first read. Only reads grant visibility."""
+    """Assign order before I/O. Each hook appends one record in one write."""
     if not isinstance(turn, str) or not turn:
         return
+    event = {
+        "order": time.monotonic_ns(),
+        "turn": turn,
+        "state": value,
+        "since": time.time(),
+        "new_turn": new_turn,
+    }
     path = _turn_path(index(home, server), key)
-    event = {"turn": turn, "state": value, "since": time.time(), "new_turn": new_turn}
-    pending: list[Path] = []
-
-    def change(data: Any) -> Any:
-        pending.extend(sorted(path.with_suffix(".pending").glob("*.json")))
-        item = _fold(data, pending)
-        _apply(item, event)
-        return item
-
-    try:
-        _update(path, change)
-    except locks.Held:
-        # Never lose a one-shot approval when a stalled writer outlasts the
-        # hook deadline. Readers can apply it until the next hook folds it in.
-        entry = path.with_suffix(".pending") / f"{time.monotonic_ns():020}.json"
-        state.write_json(entry, event)
-        return
-    for entry in pending:
-        with suppress(OSError):
-            entry.unlink()
+    with state.open_append(path) as output:
+        os.write(output.fileno(), (json.dumps(event) + "\n").encode())
 
 
 def presence(home: Path, thread: Row | None, server: str | None = None) -> list[Row]:
@@ -154,8 +172,7 @@ def presence(home: Path, thread: Row | None, server: str | None = None) -> list[
     peers = []
     for key, item in _recent(data, time.time()).items():
         path = _turn_path(index(home, item["server"]), key)
-        pending = sorted(path.with_suffix(".pending").glob("*.json"))
-        turn = _fold(state.read_json(path), pending)
+        turn = _activity(path)
         peers.append(
             {
                 "session": key,

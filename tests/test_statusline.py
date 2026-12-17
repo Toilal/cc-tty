@@ -646,11 +646,12 @@ def test_shared_delayed_writer(shared, monkeypatch, event, pid, start):
     shared_read({"id": str(uuid4()), "workspace": {"cwd": "/old"}})
     send("UserPromptSubmit", "first")
     shared_read(a)
-    update = band.shared_codex.state.update
+    method = "open_append" if event == "Stop" else "update"
+    update = getattr(band.shared_codex.state, method)
 
-    def after_restart(path, change):
+    def after_restart(*args):
         # The old request already captured its parent before waiting on the lock.
-        monkeypatch.setattr(band.shared_codex.state, "update", update)
+        monkeypatch.setattr(band.shared_codex.state, method, update)
         monkeypatch.setattr(
             band.procs,
             "_codex_parent",
@@ -660,9 +661,9 @@ def test_shared_delayed_writer(shared, monkeypatch, event, pid, start):
         send("PermissionRequest", "next")
         shared_read(a)
         assert shared_read(b)["type"] == "col"
-        return update(path, change)
+        return update(*args)
 
-    monkeypatch.setattr(band.shared_codex.state, "update", after_restart)
+    monkeypatch.setattr(band.shared_codex.state, method, after_restart)
     if event == "Stop":
         send(event, "first")
     else:
@@ -686,13 +687,15 @@ def test_shared_delayed_replace(shared, monkeypatch, event):
     send("UserPromptSubmit", "first")
     shared_read(a)
     state = band.shared_codex.state
-    old_replace = state._replace
+    target = band.shared_codex.os if event == "Stop" else state
+    method = "write" if event == "Stop" else "_replace"
+    old_replace = getattr(target, method)
     monkeypatch.setattr(state, "LOCK_SECONDS", 0)
 
     def after_restart(path, text, **kwargs):
         # The old writer has passed every check. The new server has outwaited
         # the file lock and proceeds while the old replacement is pending.
-        monkeypatch.setattr(state, "_replace", old_replace)
+        monkeypatch.setattr(target, method, old_replace)
         monkeypatch.setattr(
             band.procs,
             "_codex_parent",
@@ -704,7 +707,7 @@ def test_shared_delayed_replace(shared, monkeypatch, event):
         assert shared_read(b)["type"] == "col"
         return old_replace(path, text, **kwargs)
 
-    monkeypatch.setattr(state, "_replace", after_restart)
+    monkeypatch.setattr(target, method, after_restart)
     if event == "Stop":
         send(event, "first")
     else:
@@ -769,3 +772,65 @@ def test_shared_activity_contention(shared, monkeypatch):
     assert status() == "waiting"
     send("Stop")
     assert status() == "done"
+
+
+@pytest.mark.parametrize(
+    ("later", "expected"), [("Stop", "done"), ("UserPromptSubmit", "waiting")]
+)
+def test_shared_event_order(shared, monkeypatch, later, expected):
+    a, b = shared
+    module = band.shared_codex
+    monkeypatch.setattr(module.state, "LOCK_SECONDS", 0)
+    key = "codex_" + a["id"]
+
+    def send(event):
+        codex.record(
+            {"session_id": a["id"], "turn_id": "turn", "hook_event_name": event}
+        )
+
+    send("UserPromptSubmit")
+    shared_read(a)
+    shared_read(b)
+
+    def status():
+        return {r["session"]: r["state"] for r in module.presence(codex.home(), None)}[
+            key
+        ]
+
+    original = module.state.open_append
+
+    def delayed(path):
+        monkeypatch.setattr(module.state, "open_append", original)
+        send(later)
+        assert status() == ("done" if later == "Stop" else "working")
+        return original(path)
+
+    monkeypatch.setattr(module.state, "open_append", delayed)
+    send("PermissionRequest")
+    assert status() == expected
+    send("UserPromptSubmit")
+    assert status() == expected
+
+
+def test_shared_journal_incremental(shared, monkeypatch):
+    a, _ = shared
+    module = band.shared_codex
+    home = codex.home()
+    key = "codex_" + a["id"]
+    server = band.procs.codex_server()
+    calls = []
+    original = module._apply
+
+    def track(item, event):
+        calls.append(event["turn"])
+        original(item, event)
+
+    monkeypatch.setattr(module, "_apply", track)
+    for i in range(100):
+        module.activity(home, key, str(i), "working", True, server)
+    shared_read(a)
+    shared_read(a)
+    assert len(calls) == 100
+    module.activity(home, key, "99", "waiting", False, server)
+    shared_read(a)
+    assert len(calls) == 101
