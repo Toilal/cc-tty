@@ -241,3 +241,42 @@ def test_filtered_overlap(sample, monkeypatch, matcher, manual, expected):
     (home / "hooks.json").write_text(json.dumps({"hooks": {"PostToolUse": [event]}}))
     [check] = [c for c in doctor._codex() if c.label.endswith("PostToolUse")]
     assert expected in check.detail
+
+
+@pytest.mark.parametrize("names", [("api", "api"), ("api", None), ("api", "web")])
+def test_skill_focus_id(names, monkeypatch, isolated_home, capsys):
+    """Select by full session ID whether names are distinct, absent or shared."""
+    from types import SimpleNamespace
+
+    from cc_tty import sessions, terminals
+    from cc_tty.cli import main
+
+    skill = (PLUGIN / "codex-skills/sessions/SKILL.md").read_text()
+    targets = []
+    pool = [
+        sessions.Session(
+            session_id="codex_" + str(uuid4()),
+            name=name,
+            pid=i + 300,
+            cwd="/api",
+            account=None,
+            config_dir=None,
+            repo=None,
+            terminal_id=str(i),
+            in_supported_terminal=True,
+            agent="codex",
+        )
+        for i, name in enumerate(names)
+    ]
+    monkeypatch.setattr(sessions, "live", lambda: pool)
+    monkeypatch.setattr(
+        terminals,
+        "backend",
+        lambda: SimpleNamespace(focus=lambda s: targets.append(s.terminal_id) or True),
+    )
+    assert "ps --json" in skill
+    assert main(["ps", "--json"]) == 0
+    chosen = json.loads(capsys.readouterr().out)[1]
+    assert "focus SESSION_ID" in skill
+    assert main(["focus", chosen["session_id"]]) == 0
+    assert targets == ["1"]
