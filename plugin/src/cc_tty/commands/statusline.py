@@ -153,14 +153,34 @@ DOTS = {
 }
 
 
-def band(thread: Node, size: int, labels: list[str], peers: list[Node]) -> list[Node]:
-    key = agents.reference("codex", str(UUID(thread["id"])))
+def _local_entries() -> list[Node]:
+    """A broken watcher file cannot invalidate the independent shared list."""
     try:
         entries = json.loads(roster.roster_path().read_bytes())
-    except (OSError, ValueError, RecursionError):
-        entries = []
-    if not isinstance(entries, list):
-        entries = []
+        if not isinstance(entries, list):
+            return []
+        ids: set[str] = set()
+        for item in entries:
+            key = item["session"]
+            if (
+                not isinstance(key, str)
+                or not key
+                or key in ids
+                or not clean(item["name"])
+                or item["state"] not in DOTS
+                or not isinstance(item["since"], (float, int))
+                or not isinstance(item["queued"], bool)
+            ):
+                return []
+            ids.add(key)
+        return entries
+    except (OSError, ValueError, RecursionError, TypeError, KeyError):
+        return []
+
+
+def band(thread: Node, size: int, labels: list[str], peers: list[Node]) -> list[Node]:
+    key = agents.reference("codex", str(UUID(thread["id"])))
+    entries = _local_entries()
     local = {item["session"] for item in entries}
     entries.extend(item for item in peers if item["session"] not in local)
     if len(entries) < 2:
