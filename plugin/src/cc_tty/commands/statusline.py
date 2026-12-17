@@ -112,7 +112,7 @@ def row(items: list[str], right: list[Node], size: int) -> Node:
     return {"type": "row", "props": {"gap": 0}, "children": children}
 
 
-def countdown(key: str, ids: list[str]) -> str:
+def countdown(key: str, ids: list[str], budget: int) -> str:
     try:
         pending = json.loads((files.state_dir() / "pending.json").read_bytes())
         seconds = math.ceil(pending["deadline"] - time.time())
@@ -121,7 +121,12 @@ def countdown(key: str, ids: list[str]) -> str:
             and pending["to_session"] in ids
             and seconds > 0
         ):
-            return f" → {fit(clean(pending['to_name']), 12)} {seconds}s"
+            suffix = f" {seconds}s"
+            room = min(12, budget - width(suffix) - 3)
+            if room > 0:
+                return f" → {fit(clean(pending['to_name']), room)}{suffix}"
+            if width(suffix) <= budget:
+                return suffix
     except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
         pass
     return ""
@@ -149,8 +154,8 @@ def band(thread: Node, size: int, labels: list[str]) -> list[Node]:
     states = [e["state"] for e in entries]
     if not all(names) or not all(s in DOTS for s in states):
         return []
-    current = fit(names[at], min(32, size))
-    timer = fit(countdown(key, ids), size - width(current))
+    timer = countdown(key, ids, size - min(12, size // 2))
+    current = fit(names[at], min(32, size - width(timer)))
     top = [text(current, "accent"), text(timer)]
     space = (size - width(current + timer) - 8) // 2
     if space >= 4:

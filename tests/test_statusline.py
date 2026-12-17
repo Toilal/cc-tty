@@ -280,3 +280,31 @@ def test_skill_focus_id(names, monkeypatch, isolated_home, capsys):
     assert "focus SESSION_ID" in skill
     assert main(["focus", chosen["session_id"]]) == 0
     assert targets == ["1"]
+
+
+@pytest.mark.parametrize(
+    ("columns", "current", "target"),
+    [(40, "x" * 30, "api"), (40, "api", "y" * 50), (120, "api", "docs")],
+)
+def test_countdown_budget(sample, monkeypatch, columns, current, target):
+    """Reserve time and target before truncating current or neighbouring names."""
+    snap, entries, path = sample
+    entries[1]["name"] = "[Codex] " + current
+    entries[0]["name"] = target
+    path.write_text(json.dumps(entries))
+    monkeypatch.setattr(band.time, "time", lambda: 10)
+    path.with_name("pending.json").write_text(
+        json.dumps(
+            {
+                "deadline": 15,
+                "from_session": entries[1]["session"],
+                "to_session": entries[0]["session"],
+                "to_name": target,
+            }
+        )
+    )
+    top = flatten(band.render(snap, columns)["children"][0])
+    assert "[Codex]" in top
+    assert target[:3] in top
+    assert " 5s" in top
+    assert band.width(top) <= columns - 6
