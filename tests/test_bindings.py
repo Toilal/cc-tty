@@ -403,7 +403,7 @@ def test_ambiguous_restore(clients, mixed):
 
 
 @pytest.mark.parametrize(
-    "event", ["none", "before", "during", "trail", "focus", "pause"]
+    "event", ["none", "before", "during", "trail", "focus", "pause", "approval"]
 )
 def test_shared_return(clients, monkeypatch, event):
     from cc_tty.waiting import files, moves
@@ -428,7 +428,9 @@ def test_shared_return(clients, monkeypatch, event):
         return watcher.Seen(
             100,
             [source, target],
-            states,
+            {**states, key: attention.Attention("waiting")}
+            if change == "approval"
+            else states,
             True,
             40,
             {"before": 70, "during": 99}.get(change, 10),
@@ -485,7 +487,24 @@ def test_publish_after_attention(clients, monkeypatch, event):
     )
 
 
-@pytest.mark.parametrize("event", ["none", "typing", "approval", "focus", "unknown"])
+@pytest.mark.parametrize(
+    "event",
+    [
+        "none",
+        "typing",
+        "approval",
+        "focus",
+        "unknown",
+        "during_idle",
+        "during_read",
+        "late_key",
+        "late_idle",
+        "late_focus",
+        "late_approval",
+        "late_resume",
+        "pause",
+    ],
+)
 @pytest.mark.parametrize("answer", [False, True])
 def test_shared_confirmation_order(clients, monkeypatch, event, answer):
     from cc_tty.waiting import files
@@ -500,35 +519,70 @@ def test_shared_confirmation_order(clients, monkeypatch, event, answer):
     manager = watcher.Watcher(terminals.backend())
     now = watcher.time.time()
     queried = False
+    sampled = False
+    keypress = None
+    late = False
+
+    def trail():
+        nonlocal late
+        late = True
+        return
+
+    def paused():
+        nonlocal keypress
+        if event == "late_key":
+            keypress = watcher.time.time()
+        return 121 if event == "pause" else None
+
+    monkeypatch.setattr(files, "read_trail", trail)
+    monkeypatch.setattr(files, "paused_until", paused)
 
     def title():
         nonlocal queried
         queried = True
-        return None if event == "focus" else "source"
+        return (
+            None
+            if event == "focus" or (sampled and event == "late_focus")
+            else "source"
+        )
 
     def states():
+        nonlocal keypress
+        if queried and event == "during_read":
+            keypress = watcher.time.time()
         return {
             "source": attention.Attention("working", auto_switch="all"),
             key: attention.Attention(
-                "waiting" if queried and event == "approval" else "done",
+                "waiting"
+                if (queried and event == "approval")
+                or (sampled and event == "during_idle")
+                or (late and event == "late_approval")
+                else "done",
                 auto_switch="all",
             ),
         }
 
     monkeypatch.setattr(manager.backend, "focused_title", title)
-    monkeypatch.setattr(sessions, "live", lambda: [source, target])
-    monkeypatch.setattr(attention, "all_recorded", states)
     monkeypatch.setattr(
-        watcher.idle,
-        "seconds",
-        lambda: (
-            None
-            if queried and event == "unknown"
-            else 0
-            if queried and event == "typing"
-            else 40
-        ),
+        sessions,
+        "live",
+        lambda: [source] if late and event == "late_resume" else [source, target],
     )
+    monkeypatch.setattr(attention, "all_recorded", states)
+
+    def idle():
+        nonlocal sampled
+        sampled = True
+        if queried and event == "unknown":
+            return None
+        return (
+            0
+            if (queried and event == "typing") or (late and event == "late_idle")
+            else 40
+        )
+
+    monkeypatch.setattr(watcher.idle, "seconds", idle)
+    monkeypatch.setattr(files, "last_keystroke", lambda: keypress)
     seen = watcher.Seen(
         now,
         [source, target],
@@ -732,3 +786,44 @@ def test_question_during_return(clients, monkeypatch, event):
     else:
         assert clients.targets == ["111"]
         assert files.read_answering() is None
+
+
+@pytest.mark.parametrize("kind", ["home", "return"])
+def test_shared_approval_blocks_return(clients, kind):
+    from cc_tty.waiting import files
+
+    thread = str(uuid4())
+    key = "codex_" + thread
+    clients.read(111, thread)
+    [origin] = sessions.live()
+    source = sessions.Session(
+        "source", 901, "/work", "source", None, None, None, "original", True
+    )
+    states = {
+        sid: attention.Attention("working", auto_switch="all")
+        for sid in ("source", key)
+    }
+    trail = (
+        files.Trail([key, "source"], ["tab", "source"], 1, 60, True)
+        if kind == "return"
+        else None
+    )
+    seen = watcher.Seen(
+        100,
+        [source, origin],
+        states,
+        True,
+        40,
+        60,
+        "source",
+        "source",
+        [],
+        trail,
+        False,
+    )
+    pending = watcher.decide(seen, None, key, False).announce
+    assert pending.kind == kind
+    states[key].state = "waiting"
+    seen.now = 110
+    assert watcher.decide(seen, None, key, False).announce is None
+    assert watcher.decide(seen, pending, key, False).call_off

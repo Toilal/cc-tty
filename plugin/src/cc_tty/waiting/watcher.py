@@ -12,7 +12,7 @@ import signal
 import subprocess
 import time
 import traceback
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from cc_tty import (
     __version__,
     attention,
+    codex,
     idle,
     layout,
     procs,
@@ -270,23 +271,14 @@ class Watcher:
         origin = by_id[answering.origin]
         retry = False
 
-        def allowed() -> bool:
+        def eligible(fresh: Seen) -> bool:
             nonlocal retry
-            self._live_at = float("-inf")
-            fresh = self.observe(time.time())
             here = fresh.states.get(answering.target)
-            there = fresh.states.get(answering.origin)
-            if not (
-                fresh.by_id.get(answering.origin) == origin
-                and fresh.current == answering.target
-                and fresh.idle_known
-                and not fresh.input_after(now)
-                and _quiet(fresh, answered_at)
-                and here is not None
-                and here.state == attention.WORKING
-                and there is not None
-                and there.state != attention.WAITING
-                and files.read_answering() == answering
+            if (
+                not _quiet(fresh, answered_at)
+                or here is None
+                or here.state != attention.WORKING
+                or files.read_answering() != answering
             ):
                 return False
             # Another question took priority while confirmation was waiting.
@@ -295,7 +287,12 @@ class Watcher:
             return not retry
 
         focused = (
-            self.backend.focus(origin, allowed=allowed)
+            self.backend.focus(
+                origin,
+                allowed=lambda: self._confirmed_move(
+                    origin, answering.target, now, eligible
+                ),
+            )
             if origin.launch
             else self.backend.focus(origin)
         )
@@ -309,6 +306,7 @@ class Watcher:
         cannot tell it, which it is then not asked again for IDLE_RETRY_SECONDS."""
         if self._idle_retry_at is not None and now < self._idle_retry_at:
             return False
+        began = time.monotonic()
         raw = idle.seconds()
         if raw is None:
             if self._idle_retry_at is None:
@@ -316,7 +314,9 @@ class Watcher:
             self._idle_retry_at = now + IDLE_RETRY_SECONDS
             return False
         self._idle_retry_at = None
-        self.activity.observe(now, raw, files.last_keystroke())
+        self.activity.observe(
+            now + (time.monotonic() - began), raw, files.last_keystroke()
+        )
         return True
 
     def _focused_title(self, now: float, at_once: bool) -> str | None:
@@ -329,11 +329,14 @@ class Watcher:
         user's input, the terminal with the keyboard, the round's trail and the
         pause."""
         began = time.monotonic()
-        # A foreground query can block. For a move in progress, finish it
-        # before revalidating the displayed thread, attention and user input.
+        # Complete blocking desktop queries before taking the local
+        # snapshot for a move. A thread or its activity can change during
+        # either query; neither result should authorize the old snapshot.
         moving = self.pending is not None or files.read_answering() is not None
         if moving:
             title = self._focused_title(now, at_once=True)
+            sampled_at = now + (time.monotonic() - began)
+            self.idle_known = self.sample(sampled_at)
         live = self.live(now)
         states = attention.all_recorded()
         # A thread can move between terminals during the live-list cache
@@ -364,8 +367,9 @@ class Watcher:
         # The idle time counts back from the moment it is read: taken as read at
         # `now`, after reads that took a while, one input would be placed too early,
         # and seen again, later, by the next sample.
-        sampled_at = now + (time.monotonic() - began)
-        self.idle_known = self.needs_idle and self.sample(sampled_at)
+        if not moving:
+            sampled_at = now + (time.monotonic() - began)
+            self.idle_known = self.needs_idle and self.sample(sampled_at)
         on_disk = files.read_trail()
         trail = files.without_gone(on_disk, live) if on_disk is not None else None
         # Where the user is matters at once while a session waits for a visit or a
@@ -379,13 +383,16 @@ class Watcher:
                 or bool(roster.queue(live, states)),
             )
         current = roster.focused_session(title, live)
+        last_input = self.activity.last_input
+        if moving and (stroke := files.last_keystroke()) is not None:
+            last_input = max(last_input or stroke, stroke)
         return Seen(
             now=now,
             live=live,
             states=states,
             idle_known=self.idle_known,
             idle_for=self.activity.idle_for(sampled_at),
-            last_input=self.activity.last_input,
+            last_input=last_input,
             title=title,
             current=current,
             waiting=roster.queue(live, states, leaving_out=current),
@@ -459,21 +466,44 @@ class Watcher:
             self._switch(decision.switch, seen)
         return True
 
+    def _confirmed_move(
+        self,
+        target: sessions.Session,
+        source: str,
+        since: float,
+        eligible: Callable[[Seen], bool],
+    ) -> bool:
+        """Require two independent observations to authorize the same move.
+
+        The desktop, provider and watcher files cannot be read atomically.
+        A change while waiting on one of them must survive a complete second
+        read before presentation. Never retry a failed eligibility check.
+        """
+        for _ in range(2):
+            self._live_at = float("-inf")
+            fresh = self.observe(time.time())
+            there = fresh.states.get(target.session_id)
+            if (
+                fresh.by_id.get(target.session_id) != target
+                or fresh.current != source
+                or fresh.paused
+                or not fresh.idle_known
+                or fresh.input_after(since)
+                or self.activity.input_after(since)
+                or there is None
+                or there.state == attention.WAITING
+                or not eligible(fresh)
+                or not codex.owns(target.pid, target.session_id)
+                or files.take_cancel()
+                or (files.last_keystroke() or 0) > since
+            ):
+                return False
+        return True
+
     def _switch(self, pending: files.Pending, seen: Seen) -> None:
         target = seen.by_id[pending.to_session]
 
-        def allowed() -> bool:
-            # Confirmation waits for a new footer read. The user or target
-            # may have moved on during that wait.
-            self._live_at = float("-inf")
-            fresh = self.observe(time.time())
-            if (
-                fresh.by_id.get(pending.to_session) != target
-                or fresh.input_after(pending.announced_at)
-                or self.activity.input_after(pending.announced_at)
-                or files.take_cancel()
-            ):
-                return False
+        def eligible(fresh: Seen) -> bool:
             # Reuse the announcement rules, including the unattended return
             # from an unanswered question, with the original countdown.
             home = self.home if self.home in fresh.by_id else None
@@ -486,7 +516,12 @@ class Watcher:
             )
 
         focused = (
-            self.backend.focus(target, allowed=allowed)
+            self.backend.focus(
+                target,
+                allowed=lambda: self._confirmed_move(
+                    target, pending.from_session, pending.announced_at, eligible
+                ),
+            )
             if target.launch
             else self.backend.focus(target)
         )
@@ -604,7 +639,7 @@ def decide(
                 now + COUNTDOWN_SECONDS,
             )
         )
-    if home and home != current:
+    if home and home != current and not _approval(seen, home):
         found = seen.by_id[home]
         name = found.name or found.session_id[:8]
         return Decision(
@@ -615,11 +650,19 @@ def decide(
     return Decision()
 
 
+def _approval(seen: Seen, sid: str) -> bool:
+    target = seen.by_id.get(sid)
+    state = seen.states.get(sid)
+    return bool(target and target.launch and state and state.state == attention.WAITING)
+
+
 def _follow(seen: Seen, pending: files.Pending) -> Decision:
     """The switch announced, called off once the user, its target or the target's
     wait is gone, carried out at its deadline."""
     if seen.current != pending.from_session:
         return Decision(call_off=f"focus now on {seen.title!r}")
+    if _approval(seen, pending.to_session):
+        return Decision(call_off="manual approval")
     if pending.to_session not in seen.by_id:
         return Decision(call_off="target gone")
     still_waits = pending.kind in (files.HOME, files.RETURN) or any(
@@ -642,6 +685,7 @@ def _return_due(seen: Seen) -> files.Pending | None:
         trail is None
         or not trail.auto
         or trail.index == 0
+        or _approval(seen, trail.sessions[trail.index - 1])
         or seen.current != trail.current
         or seen.input_after(trail.moved_at)
         or seen.now < trail.moved_at + RETURN_SECONDS - COUNTDOWN_SECONDS
