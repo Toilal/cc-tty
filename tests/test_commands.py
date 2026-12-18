@@ -1478,3 +1478,32 @@ def test_codex_npm_requires_node_before_opening(
     assert "node" in capsys.readouterr().err
     assert not fake_backend.calls
     assert not runs.all_records()
+
+
+def test_slow_batch_keeps_queued_names(isolated_home, fake_backend, monkeypatch):
+    from cc_tty import delegate
+
+    repo = _make_repo(isolated_home / "api")
+    (isolated_home / "codex").touch(mode=0o700)
+    monkeypatch.setenv("PATH", str(isolated_home))
+    plan = isolated_home / "plan"
+    plan.write_text(
+        json.dumps([{"run": "serve"}, {"dir": str(repo), "agent": "codex"}])
+    )
+    observed = []
+
+    def slow_open(commands, target):
+        if not observed:
+            queued = next(tab for tab in runs.all_records() if tab.kind == "codex")
+            with monkeypatch.context() as m:
+                now = queued.created_at + 91
+                m.setattr(runs.time, "time", lambda: now)
+                observed.append(delegate.session_name_for(repo, live=[]))
+
+    monkeypatch.setattr(fake_backend, "open_tabs", slow_open)
+    assert main(["open-tabs", str(plan)]) == 0
+    assert observed == ["api2"]
+    assert delegate.session_name_for(repo, live=[]) == "api2"
+    now = runs.time.time() + 100
+    monkeypatch.setattr(runs.time, "time", lambda: now)
+    assert delegate.session_name_for(repo, live=[]) == "api"

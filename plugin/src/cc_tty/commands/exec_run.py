@@ -308,7 +308,11 @@ def run(args: argparse.Namespace) -> int:
     def started_here(record: runs.RunRecord) -> bool:
         nonlocal prompt, claimed
         if record.kind == "codex":
-            if record.pid is not None or record.end_reason is not None:
+            if (
+                record.pid is not None
+                or record.end_reason is not None
+                or (not record.session_id and not record.pending_launch())
+            ):
                 return False
             prompt, record.prompt = record.prompt, None
         claimed = True
@@ -323,7 +327,10 @@ def run(args: argparse.Namespace) -> int:
         return _no_run(run_id)
 
     if not claimed:
-        print("cc-tty: this Codex launch has already been used", file=sys.stderr)
+        print(
+            "cc-tty: this Codex launch has already been used or expired",
+            file=sys.stderr,
+        )
         return 1
     sys.stdout.write(title_sequence(record.name))
     sys.stdout.flush()

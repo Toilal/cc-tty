@@ -6,7 +6,7 @@ import shlex
 import sys
 import time
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -305,7 +305,9 @@ def run(args: argparse.Namespace) -> int:
         print_plans([plan])
         return 0
     try:
-        with opening_lock():
+        with opening_lock(), ExitStack() as pending:
+            if record.kind != "command":
+                pending.enter_context(record.hold_name())
             if not args.window:
                 terminal.focus_caller()
             opened = open_planned(

@@ -27,13 +27,15 @@ interrupted too, and dated once found so (`restore.date_lost`).
 
 from __future__ import annotations
 
+import fcntl
 import os
 import re
 import shlex
 import subprocess
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -148,6 +150,33 @@ class RunRecord:
     def gone_at(self) -> float | None:
         """When it ended, as recorded: by its launcher, else once found gone."""
         return self.ended_at or self.lost_at
+
+    @contextmanager
+    def hold_name(self) -> Iterator[None]:
+        """Keep a batch reservation alive through arbitrarily slow pane operations.
+
+        The launcher replaces the file atomically when it takes ownership, so
+        touching this original descriptor never refreshes a running or ended tab.
+        """
+        with _path(self.run_id).open("rb") as handle:
+            fcntl.flock(handle, fcntl.LOCK_SH)
+            try:
+                yield
+            finally:
+                os.utime(handle.fileno())
+
+    def pending_launch(self) -> bool:
+        if self.pid is not None or self.ended_at is not None:
+            return False
+        try:
+            with _path(self.run_id).open("rb") as handle:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return True
+                return time.time() - os.fstat(handle.fileno()).st_mtime < 90
+        except FileNotFoundError:
+            return False
 
     def written_at(self) -> float:
         """Its record's last write: the last sign of a tab that records no end."""
