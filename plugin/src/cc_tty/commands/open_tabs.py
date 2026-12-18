@@ -150,6 +150,11 @@ def build_plans(tabs: list[Any], save: bool, agent: str = "claude") -> list[TabP
 
 
 def run(args: argparse.Namespace) -> int:
+    with ExitStack() as pending:
+        return _run(args, pending)
+
+
+def _run(args: argparse.Namespace, pending: ExitStack) -> int:
     terminal = terminals.backend()
     if not args.dry_run and not drivable(terminal):
         return 1
@@ -158,6 +163,8 @@ def run(args: argparse.Namespace) -> int:
         window, tabs = read_plan(text)
         with delegate.allocation_lock():
             plans = build_plans(tabs, save=not args.dry_run, agent=args.agent)
+            if not args.dry_run:
+                pending.enter_context(runs.hold_names([plan.tab for plan in plans]))
     except (OSError, PlanError) as error:
         print(f"cc-tty: {args.plan}: {error}", file=sys.stderr)
         return 1
@@ -166,10 +173,7 @@ def run(args: argparse.Namespace) -> int:
         return 0
     unopened = 0
     try:
-        with opening_lock(), ExitStack() as pending:
-            for plan in plans:
-                if plan.tab.kind != "command":
-                    pending.enter_context(plan.tab.hold_name())
+        with opening_lock():
             try:
                 # Once: each tab opens after the focused one, the last pane opened.
                 if not window:

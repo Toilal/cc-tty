@@ -1507,3 +1507,47 @@ def test_slow_batch_keeps_queued_names(isolated_home, fake_backend, monkeypatch)
     now = runs.time.time() + 100
     monkeypatch.setattr(runs.time, "time", lambda: now)
     assert delegate.session_name_for(repo, live=[]) == "api"
+
+
+def test_large_plan_reserves_before_opening_lock(
+    isolated_home, fake_backend, monkeypatch
+):
+    from contextlib import contextmanager
+
+    from cc_tty import delegate
+    from cc_tty.commands import open_tabs
+
+    repo = _make_repo(isolated_home / "api")
+    (isolated_home / "codex").touch(mode=0o700)
+    monkeypatch.setenv("PATH", str(isolated_home))
+    plan = isolated_home / "large"
+    plan.write_text(json.dumps([{"agent": "codex", "dir": str(repo)}] * 64))
+    observed = []
+
+    @contextmanager
+    def before_open():
+        with monkeypatch.context() as m:
+            now = runs.time.time() + 100
+            m.setattr(runs.time, "time", lambda: now)
+            observed.append(delegate.session_name_for(repo, live=[]))
+        yield
+
+    monkeypatch.setattr(open_tabs, "opening_lock", before_open)
+    assert main(["open-tabs", str(plan)]) == 0
+    assert observed == ["api65"]
+
+
+def test_large_plan_bounded_descriptors(isolated_home, fake_backend, monkeypatch):
+    import resource
+
+    (isolated_home / "codex").touch(mode=0o700)
+    monkeypatch.setenv("PATH", str(isolated_home))
+    plan = isolated_home / "large"
+    plan.write_text(json.dumps([{"agent": "codex", "dir": str(isolated_home)}] * 64))
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (64, hard))
+        assert main(["open-tabs", str(plan)]) == 0
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+    assert len([c for c in fake_backend.calls if c[0] == "open_tabs"]) == 64

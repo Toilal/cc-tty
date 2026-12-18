@@ -289,6 +289,11 @@ def drivable(terminal: terminals.Backend) -> bool:
 
 
 def run(args: argparse.Namespace) -> int:
+    with ExitStack() as pending:
+        return _run(args, pending)
+
+
+def _run(args: argparse.Namespace, pending: ExitStack) -> int:
     terminal = terminals.backend()
     if not args.dry_run and not drivable(terminal):
         return 1
@@ -297,6 +302,8 @@ def run(args: argparse.Namespace) -> int:
         plan_panes(specs, ".", save=False)
         with delegate.allocation_lock():
             record = new_tab_record(args)
+            if record and not args.dry_run:
+                pending.enter_context(runs.hold_names([record]))
     except (PlanError, OSError) as error:
         print(f"cc-tty: {error}", file=sys.stderr)
         return 1
@@ -307,9 +314,7 @@ def run(args: argparse.Namespace) -> int:
         print_plans([plan])
         return 0
     try:
-        with opening_lock(), ExitStack() as pending:
-            if record.kind != "command":
-                pending.enter_context(record.hold_name())
+        with opening_lock():
             if not args.window:
                 terminal.focus_caller()
             opened = open_planned(
