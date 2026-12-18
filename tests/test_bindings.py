@@ -312,7 +312,17 @@ def test_launch(monkeypatch, isolated_home):
 
 @pytest.mark.parametrize(
     "event",
-    ["none", "typing", "approval", "focus", "unknown", "paused", "disabled", "cancel"],
+    [
+        "none",
+        "typing",
+        "approval",
+        "focus",
+        "unknown",
+        "paused",
+        "disabled",
+        "cancel",
+        "no_watch",
+    ],
 )
 def test_shared_switch_rechecks(clients, monkeypatch, event):
     from cc_tty.waiting import files
@@ -348,6 +358,13 @@ def test_shared_switch_rechecks(clients, monkeypatch, event):
             None,
             current == "paused",
         )
+
+    if event == "no_watch":
+
+        def unavailable(paths):
+            raise OSError("no watchers available")
+
+        monkeypatch.setattr(watcher.publications, "watch", unavailable)
 
     original = snapshot(False)
     monkeypatch.setattr(manager.backend, "focused_title", lambda: "source")
@@ -928,6 +945,13 @@ def test_move_after_ownership_scan(clients, monkeypatch, event, answer):
         "exit_final",
         "title_typing",
         "refresh_other",
+        "double_refresh",
+        "scan_typing",
+        "scan_question",
+        "scan_duplicate",
+        "priority_typing",
+        "refresh_typing",
+        "refresh_question",
         "refresh_duplicate",
         "expired_title",
         "expired_idle",
@@ -970,7 +994,16 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
     attention.set_options(key, "all")
     [target] = sessions.live()
     sibling = str(uuid4())
-    if event in ("refresh_other", "refresh_duplicate"):
+    during_read = (
+        "double_refresh",
+        "refresh_typing",
+        "refresh_question",
+        "scan_typing",
+        "scan_question",
+        "scan_duplicate",
+        "priority_typing",
+    )
+    if event in (*during_read, "refresh_other", "refresh_duplicate"):
         clients.read(222, sibling)
     if event == "duplicate":
         clients.read(222, thread)
@@ -989,11 +1022,20 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
 
     typed = False
     reads = 0
+    refreshed = False
     original = state.read_json
 
     def read_binding(path):
-        nonlocal typed, reads
+        nonlocal typed, reads, refreshed
         data = original(path)
+        if samples >= 4 and path == bindings.path(target.launch) and not refreshed:
+            refreshed = True
+            if event == "double_refresh":
+                clients.read(222, sibling)
+            if event == "refresh_typing":
+                typed = True
+            if event == "refresh_question":
+                attention.record("other", "waiting", auto_switch="all")
         if path == bindings.path(target.launch) and samples >= 2:
             reads += 1
             if reads == 2:
@@ -1004,12 +1046,31 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
         return data
 
     monkeypatch.setattr(state, "read_json", read_binding)
+    original_records = watcher._move_records
+    injected = False
+
+    def records():
+        nonlocal typed, injected
+        result = original_records()
+        if samples >= 4 and not injected:
+            injected = True
+            if event == "scan_typing":
+                typed = True
+            if event == "scan_question":
+                attention.record("other", "waiting", auto_switch="all")
+            if event == "scan_duplicate":
+                clients.read(222, thread)
+        return result
+
+    monkeypatch.setattr(watcher, "_move_records", records)
     original_version = attention.version
 
     def version(*args):
         nonlocal typed
         result = original_version(*args)
         if samples >= 3:
+            if samples >= 4 and event == "priority_typing":
+                typed = True
             if event == "records_typing":
                 typed = True
             if event == "late_resume":
@@ -1032,6 +1093,8 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
                 return 0
             if event == "resume_final":
                 clients.read(111, previous)
+        if samples == 4 and event in during_read:
+            clients.read(222, sibling)
         if samples == 4 and event == "unknown_idle":
             return None
         if samples == 4 and event == "expired_idle":
@@ -1118,11 +1181,26 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
     assert clients.targets == (
         ["111"]
         if event
-        in ("quiet", "unsupported", "unrelated", "still_fresh", "refresh_other")
+        in (
+            "quiet",
+            "unsupported",
+            "unrelated",
+            "still_fresh",
+            "refresh_other",
+            "double_refresh",
+        )
         else []
     )
     assert (files.read_answering() is not None) == (
-        event in ("question", "new", "hold", "cancel_read")
+        event
+        in (
+            "question",
+            "new",
+            "hold",
+            "cancel_read",
+            "refresh_question",
+            "scan_question",
+        )
     )
     if event == "hold":
         manager._back_from_answer(manager.observe(watcher.time.time()))
@@ -1321,3 +1399,23 @@ def test_client_watch(monkeypatch, event):
                 changed.append(event)
             assert alive() == (event == "quiet")
     assert closed == [True]
+
+
+def test_publication_watch(tmp_path):
+    from cc_tty.waiting import publications
+
+    state.write_json(tmp_path / "test.json", {"value": 0})
+    before = set(os.listdir("/dev/fd"))
+    with publications.watch([tmp_path]) as changed:
+        assert not changed()
+        state.write_json(tmp_path / "test.json", {"value": 1})
+        assert changed()
+        assert not changed()
+        state.write_json(tmp_path / "test.json", {"value": 2})
+        assert changed()
+    assert set(os.listdir("/dev/fd")) == before
+
+    partial = publications.watch([tmp_path, tmp_path / "missing"])
+    with pytest.raises(FileNotFoundError), partial:
+        pytest.fail("partial setup should abort")
+    assert set(os.listdir("/dev/fd")) == before

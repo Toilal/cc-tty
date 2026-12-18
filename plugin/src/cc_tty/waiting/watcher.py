@@ -30,7 +30,7 @@ from cc_tty import (
     sessions,
     state,
 )
-from cc_tty.waiting import files, moves, roster
+from cc_tty.waiting import files, moves, publications, roster
 
 if TYPE_CHECKING:
     from cc_tty.terminals import Backend
@@ -304,6 +304,7 @@ class Watcher:
         if self._idle_retry_at is not None and now < self._idle_retry_at:
             return False
         began = time.monotonic()
+        keystroke = files.last_keystroke()
         raw = idle.seconds()
         if raw is None:
             if self._idle_retry_at is None:
@@ -311,9 +312,7 @@ class Watcher:
             self._idle_retry_at = now + IDLE_RETRY_SECONDS
             return False
         self._idle_retry_at = None
-        self.activity.observe(
-            now + (time.monotonic() - began), raw, files.last_keystroke()
-        )
+        self.activity.observe(now + (time.monotonic() - began), raw, keystroke)
         return True
 
     def _focused_title(self, now: float, at_once: bool) -> str | None:
@@ -468,10 +467,20 @@ class Watcher:
         # Keep the watch armed through dispatch. Closing a kqueue must
         # not separate the final process check from presenting the tab.
         try:
-            with procs.watch_process(target.pid) as alive:
+            files.state_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+            directories = [
+                files.state_dir(),
+                bindings.directory(),
+                state.state_dir() / "attention",
+                state.state_dir() / "attention" / "codex",
+            ]
+            watch = publications.watch(directories)
+            with procs.watch_process(target.pid) as alive, watch as changed:
 
                 def allowed() -> str | None:
-                    title = self._eligible_move(target, source, since, eligible)
+                    title = self._eligible_move(
+                        target, source, since, eligible, changed
+                    )
                     return title if title and alive() else None
 
                 return self.backend.focus(target, allowed=allowed)
@@ -484,6 +493,7 @@ class Watcher:
         source: str,
         since: float,
         eligible: Callable[[Seen], bool],
+        changed: Callable[[], bool],
     ) -> str | None:
         """Require two independent observations to authorize the same move.
 
@@ -534,21 +544,30 @@ class Watcher:
             and not self.activity.input_after(since)
         ):
             return None
-        # The title query and local record scans may block while the user
-        # types. Sample input after them, then guard against publications
-        # during that sample. macOS checks the title in the focus script too.
-        title = self.backend.focused_title()
-        if (
-            roster.focused_session(title, fresh.live) == source
-            and version == attention.version(live, source, target.session_id)
-            and _records_still_valid(records, target)
-            and self.sample(time.time())
-            and not self.activity.input_after(since)
-            and version == attention.version(live, source, target.session_id)
-            and _records_still_valid(records, target)
-            and bindings.clock() < deadline
-        ):
-            return title
+        # Treat competing publications as one observation. Each re-read
+        # of the claims has to precede a fresh desktop and queue check.
+        # Never extend the original lease while waiting for stable data.
+        until = time.monotonic() + bindings.TTL
+        while bindings.clock() < deadline and time.monotonic() < until:
+            title = self.backend.focused_title()
+            if roster.focused_session(title, fresh.live) != source:
+                return None
+            changed()  # Discard earlier events. The scans account for them.
+            current = _move_records()
+            if records != current:
+                if not _only_siblings_changed(records, current, target):
+                    return None
+                records = current
+                if bindings.displayed_until(target) is None:
+                    return None
+            if (
+                version != attention.version(live, source, target.session_id)
+                or not self.sample(time.time())
+                or self.activity.input_after(since)
+            ):
+                return None
+            if not changed():
+                return title if bindings.clock() < deadline else None
         return None
 
     def _switch(self, pending: files.Pending, seen: Seen) -> None:
@@ -643,27 +662,20 @@ def _move_records() -> dict[Path, tuple[int, int]]:
     return records
 
 
-def _records_still_valid(
-    records: dict[Path, tuple[int, int]], target: sessions.Session
+def _only_siblings_changed(
+    records: dict[Path, tuple[int, int]],
+    current: dict[Path, tuple[int, int]],
+    target: sessions.Session,
 ) -> bool:
-    current = _move_records()
-    if current == records:
-        return True
-    # Another client renewing its status line need not cancel a return.
-    # Require the selected launch and user decisions to be untouched and
-    # the new set of clients to leave the target uncontested.
+    """Only a sibling publication can leave the pending move intact."""
     if not target.launch:
         return False
     selected = bindings.path(target.launch)
-    for path in records.keys() | current.keys():
-        if path == selected or path.parent != selected.parent:
-            if records.get(path) != current.get(path):
-                return False
-    if bindings.displayed_until(target) is None or current != _move_records():
-        return False
-    records.clear()
-    records.update(current)
-    return True
+    return all(
+        records.get(path) == current.get(path)
+        for path in records.keys() | current.keys()
+        if path == selected or path.parent != selected.parent
+    )
 
 
 def _activity() -> idle.Activity:
