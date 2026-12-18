@@ -927,6 +927,8 @@ def test_move_after_ownership_scan(clients, monkeypatch, event, answer):
         "exit",
         "exit_final",
         "title_typing",
+        "refresh_other",
+        "refresh_duplicate",
         "expired_title",
         "expired_idle",
         "still_fresh",
@@ -967,6 +969,9 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
     send("Stop")
     attention.set_options(key, "all")
     [target] = sessions.live()
+    sibling = str(uuid4())
+    if event in ("refresh_other", "refresh_duplicate"):
+        clients.read(222, sibling)
     if event == "duplicate":
         clients.read(222, thread)
         clients.read(222, str(uuid4()))
@@ -1083,6 +1088,10 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
             clients.now[0] += bindings.TTL
         if samples >= 3 and event == "still_fresh":
             clients.now[0] += bindings.TTL - 0.1
+        if samples >= 3 and event == "refresh_other":
+            clients.read(222, sibling)
+        if samples >= 3 and event == "refresh_duplicate":
+            clients.read(222, thread)
         if samples >= 3 and event == "title_typing":
             typed = True
         return title
@@ -1107,7 +1116,10 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
     manager.answered = ("source", now - 3)
     manager._back_from_answer(seen)
     assert clients.targets == (
-        ["111"] if event in ("quiet", "unsupported", "unrelated", "still_fresh") else []
+        ["111"]
+        if event
+        in ("quiet", "unsupported", "unrelated", "still_fresh", "refresh_other")
+        else []
     )
     assert (files.read_answering() is not None) == (
         event in ("question", "new", "hold", "cancel_read")

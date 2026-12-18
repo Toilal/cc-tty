@@ -519,8 +519,8 @@ class Watcher:
             ):
                 return None
         # Parse the local records before the last desktop sample. The
-        # files are atomically replaced, so a change while reading them
-        # or sampling the desktop invalidates the whole observation.
+        # files are atomically replaced. Recheck competing claims if
+        # another client updates its display during the desktop query.
         records = _move_records()
         deadline = bindings.displayed_until(target)
         if not (
@@ -541,11 +541,11 @@ class Watcher:
         if (
             roster.focused_session(title, fresh.live) == source
             and version == attention.version(live, source, target.session_id)
-            and records == _move_records()
+            and _records_still_valid(records, target)
             and self.sample(time.time())
             and not self.activity.input_after(since)
             and version == attention.version(live, source, target.session_id)
-            and records == _move_records()
+            and _records_still_valid(records, target)
             and bindings.clock() < deadline
         ):
             return title
@@ -641,6 +641,29 @@ def _move_records() -> dict[Path, tuple[int, int]]:
             info = path.stat()
             records[path] = info.st_ino, info.st_mtime_ns
     return records
+
+
+def _records_still_valid(
+    records: dict[Path, tuple[int, int]], target: sessions.Session
+) -> bool:
+    current = _move_records()
+    if current == records:
+        return True
+    # Another client renewing its status line need not cancel a return.
+    # Require the selected launch and user decisions to be untouched and
+    # the new set of clients to leave the target uncontested.
+    if not target.launch:
+        return False
+    selected = bindings.path(target.launch)
+    for path in records.keys() | current.keys():
+        if path == selected or path.parent != selected.parent:
+            if records.get(path) != current.get(path):
+                return False
+    if bindings.displayed_until(target) is None or current != _move_records():
+        return False
+    records.clear()
+    records.update(current)
+    return True
 
 
 def _activity() -> idle.Activity:
