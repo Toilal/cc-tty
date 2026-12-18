@@ -2321,3 +2321,32 @@ def test_codex_approval_after_a_claude_answer(
     _record("web", attention.WORKING, at=2)
     watching.tick(T0 + 1)
     assert desktop.focused_sessions == ["web", "api"]
+
+
+@pytest.mark.parametrize("event", ["quiet", "desktop", "unknown", "key"])
+def test_input_during_local_refresh(
+    desktop: Desktop, monkeypatch: pytest.MonkeyPatch, event: str
+) -> None:
+    _record("api", attention.WORKING, at=0)
+    _record("web", attention.WAITING, at=1)
+    watching = _watcher(desktop)
+    _run(watching, desktop, [(0, 8)])
+    assert files.read_pending() is not None
+    read = attention.all_recorded
+    last_key = None
+
+    def refresh() -> dict[str, attention.Attention]:
+        nonlocal last_key
+        if event == "desktop":
+            desktop.idle = 0.1
+        elif event == "unknown":
+            desktop.idle = None
+        elif event == "key":
+            last_key = T0 + 4
+        return read()
+
+    monkeypatch.setattr(attention, "all_recorded", refresh)
+    monkeypatch.setattr(files, "last_keystroke", lambda: last_key)
+    _run(watching, desktop, [(5, 13)])
+    assert desktop.focused_sessions == (["web"] if event == "quiet" else [])
+    assert files.read_pending() is None

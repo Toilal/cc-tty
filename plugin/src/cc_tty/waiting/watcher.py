@@ -324,16 +324,15 @@ class Watcher:
             self._title, self._title_at = self.backend.focused_title(), now
         return self._title
 
-    def observe(self, now: float) -> Seen:
+    def observe(self, now: float, *, confirming: bool = False) -> Seen:
         """Every read of one look at the desktop: the sessions and their states, the
         user's input, the terminal with the keyboard, the round's trail and the
         pause."""
         began = time.monotonic()
-        # Complete blocking desktop queries before taking the local
-        # snapshot for a move. A thread or its activity can change during
-        # either query; neither result should authorize the old snapshot.
-        moving = self.pending is not None or files.read_answering() is not None
-        if moving:
+        # Only the shared-client confirmation needs to take its binding
+        # snapshot after the desktop queries. Ordinary ticks need the input
+        # sample after potentially slow session and attention reads.
+        if confirming:
             title = self._focused_title(now, at_once=True)
             sampled_at = now + (time.monotonic() - began)
             self.idle_known = self.sample(sampled_at)
@@ -364,27 +363,31 @@ class Watcher:
         )
         if not self.needs_idle:
             self.activity = _activity()
-        # The idle time counts back from the moment it is read: taken as read at
-        # `now`, after reads that took a while, one input would be placed too early,
-        # and seen again, later, by the next sample.
-        if not moving:
-            sampled_at = now + (time.monotonic() - began)
-            self.idle_known = self.needs_idle and self.sample(sampled_at)
         on_disk = files.read_trail()
         trail = files.without_gone(on_disk, live) if on_disk is not None else None
         # Where the user is matters at once while a session waits for a visit or a
         # move is under way.
-        if not moving:
+        if not confirming:
             title = self._focused_title(
                 now,
-                at_once=self.home is not None
+                at_once=self.pending is not None
+                or self.home is not None
                 or answering
                 or on_disk is not None
                 or bool(roster.queue(live, states)),
             )
         current = roster.focused_session(title, live)
+        paused = files.paused_until() is not None or files.by_hand_until() is not None
+        # The idle time counts back from the moment it is read: taken as read at
+        # `now`, after reads that took a while, one input would be placed too early,
+        # and seen again, later, by the next sample.
+        if not confirming:
+            sampled_at = now + (time.monotonic() - began)
+            self.idle_known = self.needs_idle and self.sample(sampled_at)
         last_input = self.activity.last_input
-        if moving and (stroke := files.last_keystroke()) is not None:
+        if (self.pending or answering) and (
+            stroke := files.last_keystroke()
+        ) is not None:
             last_input = max(last_input or stroke, stroke)
         return Seen(
             now=now,
@@ -398,8 +401,7 @@ class Watcher:
             waiting=roster.queue(live, states, leaving_out=current),
             trail=trail,
             gone_from_trail=trail is not on_disk,
-            paused=files.paused_until() is not None
-            or files.by_hand_until() is not None,
+            paused=paused,
         )
 
     def _heed_input(self, seen: Seen) -> None:
@@ -407,7 +409,7 @@ class Watcher:
         a new idle spell, which allows a new switch."""
         if self.needs_idle and not seen.idle_known:
             self._set_pending(None, "idle time unknown")
-        if self.pending and self.activity.input_after(self.pending.announced_at):
+        if self.pending and seen.input_after(self.pending.announced_at):
             self._set_pending(None, "keyboard or mouse input")
             self.switched_while_idle = True
         if self.activity.idle_since != self.idle_spell:
@@ -481,7 +483,7 @@ class Watcher:
         """
         for _ in range(2):
             self._live_at = float("-inf")
-            fresh = self.observe(time.time())
+            fresh = self.observe(time.time(), confirming=True)
             there = fresh.states.get(target.session_id)
             if (
                 fresh.by_id.get(target.session_id) != target
