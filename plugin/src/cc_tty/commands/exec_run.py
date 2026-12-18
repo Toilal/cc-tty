@@ -15,6 +15,7 @@ from cc_tty import (
     agents,
     claude,
     delegate,
+    locks,
     naming,
     procs,
     registry,
@@ -336,8 +337,16 @@ def run(args: argparse.Namespace) -> int:
         # Keep the expiry check and publication of our PID indivisible
         # to an allocator reusing a late launcher's name.
         try:
-            with delegate.allocation_lock():
-                record = runs.update(run_id, started_here)
+            while True:
+                try:
+                    with delegate.allocation_lock():
+                        record = runs.update(run_id, started_here)
+                    break
+                except locks.Held:
+                    pending = runs.get(run_id)
+                    if pending is None or not pending.pending_launch():
+                        print("cc-tty: Codex launch no longer pending", file=sys.stderr)
+                        return 1
         except OSError as error:
             print(f"cc-tty: {error}", file=sys.stderr)
             return 1
