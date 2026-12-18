@@ -37,7 +37,18 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from cc_tty import bindings, dbus, layout, locks, procs, registry, runs, sessions, state
+from cc_tty import (
+    bindings,
+    dbus,
+    idle,
+    layout,
+    locks,
+    procs,
+    registry,
+    runs,
+    sessions,
+    state,
+)
 from cc_tty.sessions import Session
 from cc_tty.terminals import (
     Beside,
@@ -491,6 +502,21 @@ class LinuxBackend:
             # A window with one tab may show no tab bar: its title is the tab's.
             layout.append(titles or [str(window.get("title") or "")])
         return layout
+
+    def source_active(self, title: str) -> bool:
+        # A different application can take focus without any keyboard input.
+        # Cover the accessibility lookup with a direct Mutter query. Never
+        # wait on a subprocess here, or accept a stale desktop observation.
+        started = time.monotonic()
+        if self.focused_title() != title:
+            return False
+        queried = time.monotonic()
+        try:
+            quiet = idle.mutter_seconds()
+        except dbus.Error:
+            return False
+        now = time.monotonic()
+        return now - queried <= 0.05 and quiet > now - started
 
     def focused_title(self) -> str | None:
         windows = accessible_windows(with_tabs=False)

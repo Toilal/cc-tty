@@ -526,6 +526,10 @@ class MacOSBackend:
         closing()
         return osascript(ON_TERMINAL, "close", terminal.id) == "ok"
 
+    def source_active(self, title: str) -> bool:
+        # FOCUS_AT checks the exact title in the dispatch script.
+        return True
+
     def focused_title(self) -> str | None:
         try:
             return osascript(FOCUSED_TITLE) or None
