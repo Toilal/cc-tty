@@ -49,14 +49,17 @@ def watch_input() -> Iterator[Callable[[], bool]]:
         yield bus.pending
 
 
+def mutter_seconds() -> float:
+    return (
+        dbus.call_uint(_IDLE_MONITOR, _IDLE_CORE, _IDLE_MONITOR, "GetIdletime") / 1000
+    )
+
+
 def seconds() -> float | None:
     """Seconds since the last keyboard or mouse input, None when it cannot be told."""
     if procs.LINUX:
         try:
-            return (
-                dbus.call_uint(_IDLE_MONITOR, _IDLE_CORE, _IDLE_MONITOR, "GetIdletime")
-                / 1000
-            )
+            return mutter_seconds()
         except dbus.Refused:
             # No idle monitor on this desktop: `gdbus` would get the same answer.
             return None

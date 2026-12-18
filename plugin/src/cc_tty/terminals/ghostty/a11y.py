@@ -11,6 +11,7 @@ releases, and gnome-shell then spends its frames on the dead ones.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from typing import Any
 
 from cc_tty import dbus
@@ -104,6 +105,27 @@ def _name(address: str, app: str, path: str) -> str:
     return str(name)
 
 
+def _active(address: str, name: str, path: str) -> bool:
+    (state,) = dbus.call(address, name, path, ACCESSIBLE, "GetState")
+    return bool(state) and bool(state[0] >> STATE_ACTIVE & 1)
+
+
+def source_frame(pid: int, title: str) -> Callable[[], bool] | None:
+    """Resolve the source once and return a check on that exact window."""
+    address = _bus_address()
+    app = _app_name(address, pid)
+    if not app:
+        return None
+    (frames,) = dbus.call(address, app, ROOT, ACCESSIBLE, "GetChildren")
+    active = [(name, path) for name, path in frames if _active(address, name, path)]
+    if len(active) != 1:
+        return None
+    name, path = active[0]
+    if _name(address, name, path) != title:
+        return None
+    return lambda: _name(address, name, path) == title and _active(address, name, path)
+
+
 def _windows(pid: int, with_tabs: bool) -> list[dict[str, Any]]:
     address = _bus_address()
     app = _app_name(address, pid)
@@ -112,15 +134,15 @@ def _windows(pid: int, with_tabs: bool) -> list[dict[str, Any]]:
     (frames,) = dbus.call(address, app, ROOT, ACCESSIBLE, "GetChildren")
     tabs = _tabs(address, app) if with_tabs else {}
 
-    def active(name: str, path: str) -> bool:
-        (state,) = dbus.call(address, name, path, ACCESSIBLE, "GetState")
-        return bool(state) and bool(state[0] >> STATE_ACTIVE & 1)
-
     found = []
     for name, path in frames:
         title = _name(address, name, path)
         found.append(
-            {"title": title, "active": active(name, path), "tabs": tabs.get(path, [])}
+            {
+                "title": title,
+                "active": _active(address, name, path),
+                "tabs": tabs.get(path, []),
+            }
         )
     if not with_tabs:
         # A window visited early may have lost focus during the remaining
@@ -130,7 +152,7 @@ def _windows(pid: int, with_tabs: bool) -> list[dict[str, Any]]:
             window = found[indices[0]]
             name, path = frames[indices[0]]
             title = _name(address, name, path)
-            window["active"] = window["title"] == title and active(name, path)
+            window["active"] = window["title"] == title and _active(address, name, path)
     return found
 
 
