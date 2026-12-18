@@ -28,7 +28,7 @@ def test_timeout_stops_at_known_thread(isolated_home, monkeypatch):
         isolated_home,
         f"{binary} --no-daemon",
         "api",
-        prompt="private",
+        prompt="private-prompt-203",
         config_dir="/custom home",
     )
     command = _exec_run(record.run_id)
@@ -40,7 +40,7 @@ def test_timeout_stops_at_known_thread(isolated_home, monkeypatch):
     assert result.returncode == 1
     assert b"timed out" in result.stderr
     assert b"resume 00000000-0000-0000-0000-000000000001" in result.stderr
-    assert b"private" not in result.stderr
+    assert b"private-prompt-203" not in result.stderr
     assert b"env 'CODEX_HOME=/custom home' " + os.fsencode(binary) in result.stderr
     assert (
         b"already been used"
