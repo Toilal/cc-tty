@@ -516,6 +516,17 @@ def checks() -> list[Check]:
         _inside_terminal(),
         *_claude(),
         *_codex(),
+        *(
+            [
+                Check(
+                    OK,
+                    "Codex naming",
+                    'Optional: eval "$(cc-tty codex-shell)" in Bash or Zsh',
+                )
+            ]
+            if shutil.which("codex") and not os.getenv("CC_TTY_CODEX_SHELL")
+            else []
+        ),
         *_accounts(live),
         *_registry(records),
         _idle_time(options),

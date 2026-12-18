@@ -114,6 +114,7 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
     `rejected.log`. Write state files through it.
   - `registry.py` — the plugin's own session records (`sessions/`).
   - `agents.py` — session keys and launch and resume arguments for each agent
+  - `naming.py` — name a fresh Codex thread before its interactive resume
   - `codex.py` — Codex hook events and the index of live conversations
   - `bindings.py` — live Codex client identity and fresh focus checks.
   - `marker.py` — encode and read the launch ID in Codex status line items.

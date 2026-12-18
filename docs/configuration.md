@@ -47,6 +47,7 @@ Set by cc-tty for the processes it starts, not meant to be set by hand:
 | Variable | Use |
 | --- | --- |
 | `CC_TTY_CLIENT` | random launch identity set by `cc-tty codex` on its interactive client |
+| `CC_TTY_CODEX_SHELL` | marks a shell where the optional Codex function was loaded for doctor |
 | `CC_TTY_RUN_ID` | the record of a tab or pane cc-tty opened, for its [launcher](how-it-works.md#tabs-cc-tty-opens); the mod leaves the session there unnamed |
 | `CC_TTY_HANDED_OVER_BY` | the session that handed over the task a new tab was opened for: the one its reports go to |
 | `CC_TTY_COMMAND` | a tab's command line, handed to `/bin/sh` by a login shell that is not sh-like (fish…), and unset before the command runs |

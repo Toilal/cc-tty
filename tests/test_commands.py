@@ -1290,6 +1290,18 @@ def test_next_says_when_no_session_waits(
     assert "No session is waiting for you." in capsys.readouterr().out
 
 
+FAKE_SERVER = (
+    "if 'app-server' in sys.argv:\n"
+    "    for line in sys.stdin:\n"
+    "        msg = json.loads(line)\n"
+    "        with open('rpc','a') as f: f.write(line)\n"
+    "        if 'id' in msg:\n"
+    "            result={'thread':{'id':'00000000-0000-0000-0000-000000000001'}}\n"
+    "            print(json.dumps({'id':msg['id'],'result':result}),flush=True)\n"
+    "    sys.exit()\n"
+)
+
+
 @pytest.mark.spawns
 def test_codex_launch_in_each_repo_with_literal_prompt(
     isolated_home: Path,
@@ -1303,8 +1315,7 @@ def test_codex_launch_in_each_repo_with_literal_prompt(
     binary.parent.mkdir()
     binary.write_text(
         f"#!{sys.executable}\n"
-        "import json, os, sys\n"
-        "with open('result', 'w') as f:\n"
+        "import json, os, sys\n" + FAKE_SERVER + "with open('result', 'w') as f:\n"
         "    json.dump([os.getcwd(), os.environ['CODEX_HOME'], "
         "os.environ['CC_TTY_RUN_ID'], sys.argv[1:]], f)\n"
     )
@@ -1330,8 +1341,29 @@ def test_codex_launch_in_each_repo_with_literal_prompt(
             record.cwd,
             home,
             record.run_id,
-            ["--no-daemon", "--", prompt],
+            [
+                "--no-daemon",
+                "-c",
+                'tui.terminal_title=["spinner","thread-name"]',
+                "resume",
+                "00000000-0000-0000-0000-000000000001",
+                "--",
+                prompt,
+            ],
         ]
+        rpc = (Path(record.cwd) / "rpc").read_text()
+        assert "surprise" not in rpc
+        messages = [json.loads(line) for line in rpc.splitlines()]
+        assert [m["method"] for m in messages] == [
+            "initialize",
+            "initialized",
+            "thread/start",
+            "thread/name/set",
+        ]
+        assert messages[-1]["params"] == {
+            "threadId": "00000000-0000-0000-0000-000000000001",
+            "name": record.name,
+        }
         assert not (Path(record.cwd) / "surprise").exists()
         assert record.reload().prompt is None
         runs.mark_closed(record)
@@ -1408,7 +1440,11 @@ def test_codex_npm_runtime_survives_terminal_path_change(
     from tests.test_runs import _launch
 
     node = isolated_home / "node"
-    node.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > result\n')
+    node.write_text(
+        f"#!{sys.executable}\nimport json,sys\n"
+        + FAKE_SERVER
+        + "with open('result','w') as f: f.write('\\n'.join(sys.argv[1:]))\n"
+    )
     node.chmod(0o700)
     codex = isolated_home / "codex"
     codex.write_text("#!/usr/bin/env node\n")
@@ -1421,6 +1457,10 @@ def test_codex_npm_runtime_survives_terminal_path_change(
     assert (isolated_home / "result").read_text().splitlines() == [
         str(codex),
         "--no-daemon",
+        "-c",
+        'tui.terminal_title=["spinner","thread-name"]',
+        "resume",
+        "00000000-0000-0000-0000-000000000001",
     ]
 
 

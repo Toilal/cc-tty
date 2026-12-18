@@ -424,6 +424,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     auto_name.add_argument("--directory", help="the session's directory")
 
+    shell = _add_command(
+        sub,
+        "codex-shell",
+        "print the optional Bash/Zsh integration for named Codex sessions",
+        "codex_shell",
+    )
+    shell.add_argument("--launch", action="store_true", help=argparse.SUPPRESS)
     exec_run = _add_command(
         sub,
         "exec-run",
