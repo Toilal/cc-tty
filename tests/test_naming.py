@@ -24,7 +24,12 @@ def test_timeout_stops_at_known_thread(isolated_home, monkeypatch):
     )
     binary.chmod(0o700)
     record = runs.create(
-        "codex", isolated_home, f"{binary} --no-daemon", "api", prompt="private"
+        "codex",
+        isolated_home,
+        f"{binary} --no-daemon",
+        "api",
+        prompt="private",
+        config_dir="/custom home",
     )
     command = _exec_run(record.run_id)
     command[-1] = command[-1].replace(
@@ -36,6 +41,7 @@ def test_timeout_stops_at_known_thread(isolated_home, monkeypatch):
     assert b"timed out" in result.stderr
     assert b"resume 00000000-0000-0000-0000-000000000001" in result.stderr
     assert b"private" not in result.stderr
+    assert b"env 'CODEX_HOME=/custom home' " + os.fsencode(binary) in result.stderr
     assert (
         b"already been used"
         in subprocess.run(command, capture_output=True, timeout=4).stderr

@@ -375,10 +375,12 @@ def run(args: argparse.Namespace) -> int:
             raise
         print(f"cc-tty: {error}", file=sys.stderr)
         if thread:
-            print(
-                f"Run manually: command codex --no-daemon resume {thread}",
-                file=sys.stderr,
+            line = naming.recovery(
+                shlex.split(record.command)[:-1],
+                runs.command_env(record, os.environ),
+                thread,
             )
+            print(f"Run manually: {line}", file=sys.stderr)
         return failed_launch()
     started.append(child)
 
