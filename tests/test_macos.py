@@ -440,3 +440,13 @@ def test_a_command_ends_in_one_line_and_closes_its_record_when_osascript_fails(
     assert "Traceback" not in captured.err
     (record,) = runs.all_records()
     assert record.end_reason == registry.CLOSED
+
+
+@pytest.mark.parametrize("title", [" source ", "source", ""])
+def test_focus_source_title(monkeypatch, title):
+    def run(argv, **kwargs):
+        assert kwargs["input"] == macos.FOCUSED_TITLE
+        return subprocess.CompletedProcess(argv, 0, stdout=title + "\n")
+
+    monkeypatch.setattr(macos.subprocess, "run", run)
+    assert macos.MacOSBackend().focused_title() == (title or None)
