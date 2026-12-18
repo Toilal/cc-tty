@@ -550,7 +550,7 @@ class Watcher:
         until = time.monotonic() + bindings.TTL
         while bindings.clock() < deadline and time.monotonic() < until:
             title = self.backend.focused_title()
-            if roster.focused_session(title, fresh.live) != source:
+            if not title or roster.focused_session(title, fresh.live) != source:
                 return None
             changed()  # Discard earlier events. The scans account for them.
             current = _move_records()
@@ -564,6 +564,7 @@ class Watcher:
                 version != attention.version(live, source, target.session_id)
                 or not self.sample(time.time())
                 or self.activity.input_after(since)
+                or not self.backend.source_active(title)
             ):
                 return None
             if not changed():

@@ -111,6 +111,7 @@ def clients(monkeypatch, isolated_home):
     )
     targets = []
     backend = linux.LinuxBackend()
+    monkeypatch.setattr(watcher.idle.dbus, "call_uint", lambda *_: 40000)
     monkeypatch.setattr(backend, "present_surface", targets.append)
     monkeypatch.setattr(terminals, "backend", lambda: backend)
     return SimpleNamespace(
@@ -959,6 +960,8 @@ def test_move_after_ownership_scan(clients, monkeypatch, event, answer):
         "records_typing",
         "unknown_idle",
         "focus_final",
+        "focus_during_idle",
+        "typing_during_recheck",
         "typing_final",
         "resume_final",
         "binding_typing",
@@ -1095,6 +1098,8 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
                 clients.read(111, previous)
         if samples == 4 and event in during_read:
             clients.read(222, sibling)
+        if samples == 4 and event == "focus_during_idle":
+            title = "elsewhere"
         if samples == 4 and event == "unknown_idle":
             return None
         if samples == 4 and event == "expired_idle":
@@ -1149,17 +1154,22 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
         nonlocal typed
         if samples >= 3 and event == "expired_title":
             clients.now[0] += bindings.TTL
-        if samples >= 3 and event == "still_fresh":
+        if samples == 3 and event == "still_fresh":
             clients.now[0] += bindings.TTL - 0.1
-        if samples >= 3 and event == "refresh_other":
+        if samples == 3 and event == "refresh_other":
             clients.read(222, sibling)
         if samples >= 3 and event == "refresh_duplicate":
             clients.read(222, thread)
+        if samples >= 4 and event == "typing_during_recheck":
+            typed = True
         if samples >= 3 and event == "title_typing":
             typed = True
         return title
 
     monkeypatch.setattr(manager.backend, "focused_title", focused_title)
+    monkeypatch.setattr(
+        watcher.idle.dbus, "call_uint", lambda *_: 0 if typed else 40000
+    )
     monkeypatch.setattr(sessions, "live", lambda: live)
     monkeypatch.setattr(watcher.idle, "seconds", idle)
     seen = watcher.Seen(
@@ -1419,3 +1429,21 @@ def test_publication_watch(tmp_path):
     with pytest.raises(FileNotFoundError), partial:
         pytest.fail("partial setup should abort")
     assert set(os.listdir("/dev/fd")) == before
+
+
+@pytest.mark.parametrize("event", ["quiet", "slow", "missing", "typing", "focus"])
+def test_linux_source_guard(monkeypatch, event):
+    backend = linux.LinuxBackend()
+    ticks = iter([0.0, 0.1, 0.2 if event == "slow" else 0.101])
+    monkeypatch.setattr(linux, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    monkeypatch.setattr(
+        backend, "focused_title", lambda: None if event == "focus" else "tab"
+    )
+
+    def query():
+        if event == "missing":
+            raise linux.dbus.Error("Mutter unavailable")
+        return 0.01 if event == "typing" else 3.0
+
+    monkeypatch.setattr(linux.idle, "mutter_seconds", query)
+    assert backend.source_active("tab") == (event == "quiet")
