@@ -51,7 +51,10 @@ Codex footers append shared threads in thread ID order after the local watcher l
 footer assumes 60 columns. Ordinary shared sessions are view-only.
 
 For [`cc-tty codex`](cli.md#codex), each status line read associates the displayed
-thread with the random launch ID in its client profile. cc-tty checks the
+thread with a random launch ID encoded as an ordered list of built-in status
+line items. The provider removes these items before rendering the default
+layout. Until the provider starts, the native footer may repeat items.
+cc-tty checks the
 foreground client, process start, terminal device and Ghostty surface. It
 keeps one private file per launch under `codex/clients`, with those identifiers,
 workspace, Codex home, server and refresh time. A later launch removes files

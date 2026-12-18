@@ -31,11 +31,13 @@ cc-tty focus codex_UUID
 ```
 
 Use a full ID from the list when two tabs share a repository. The launcher
-starts the local daemon if needed, connects over its Unix socket and passes
-a fresh profile name to the client. The empty profile layers over the base
-configuration. The launcher writes no profile or global configuration file.
-Explicit profile, config, remote or `--no-daemon` options pass through to
-Codex unchanged and disable this shared navigation path. Ordinary `codex`
+starts the local daemon if needed and connects over its Unix socket. It
+preserves the Codex profile and passes through options such as
+`--profile lab -c model=...`. For the lifetime of this client, it reserves
+`tui.status_line` to identify the tab and uses the default model and directory
+layout. It writes no configuration file. Replacing the status line items or
+provider prevents verification. Explicit `--remote` and `--no-daemon` options
+pass through without this shared navigation path. Ordinary `codex`
 keeps the [shared band](band.md#shared-daemon) without verified focus.
 Close shared sessions in Codex itself. The launcher does not add crash restore.
 
