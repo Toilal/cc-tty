@@ -184,10 +184,23 @@ def test_focus_during_window_scan(calls, monkeypatch, event):
     )
 
 
-@pytest.mark.parametrize("event", ["quiet", "deactivate", "failure"])
+@pytest.mark.parametrize(
+    "event", ["quiet", "deactivate", "failure", "switched", "lost", "ambiguous"]
+)
 def test_focus_watch(calls, monkeypatch, event):
     closed = []
     matches = []
+    original = dbus.call
+
+    def call(address, dest, path, interface, member, *args):
+        if member == "GetState" and len(matches) == 4:
+            if event == "switched":
+                return [[int(path == "/w1") << a11y.STATE_ACTIVE, 0]]
+            if event in ("lost", "ambiguous"):
+                return [[int(event == "ambiguous") << a11y.STATE_ACTIVE, 0]]
+        return original(address, dest, path, interface, member, *args)
+
+    monkeypatch.setattr(dbus, "call", call)
 
     class Bus:
         def __init__(self, address):
@@ -205,9 +218,9 @@ def test_focus_watch(calls, monkeypatch, event):
             closed.append(True)
 
     monkeypatch.setattr(dbus, "Connection", Bus)
-    if event == "failure":
+    if event in ("failure", "switched", "lost", "ambiguous"):
         with pytest.raises(dbus.Error), a11y.watch_focus(42):
-            pytest.fail("partial setup should abort")
+            pytest.fail("invalid focus watch should abort")
     else:
         with a11y.watch_focus(42) as lost_focus:
             assert lost_focus() == (event == "deactivate")
