@@ -111,6 +111,14 @@ def _active(address: str, name: str, path: str) -> bool:
     return bool(state) and bool(state[0] >> STATE_ACTIVE & 1)
 
 
+def _active_frame(address: str, app: str) -> str:
+    (frames,) = dbus.call(address, app, ROOT, ACCESSIBLE, "GetChildren")
+    active = [path for name, path in frames if _active(address, name, path)]
+    if len(active) != 1:
+        raise dbus.Error("No unique active Ghostty window")
+    return str(active[0])
+
+
 @contextmanager
 def watch_focus(pid: int | None) -> Iterator[Callable[[], bool]]:
     """Observe Ghostty losing focus without a late round trip to its windows.
@@ -122,10 +130,7 @@ def watch_focus(pid: int | None) -> Iterator[Callable[[], bool]]:
     app = _app_name(address, pid) if pid else None
     if not app:
         raise dbus.Error("Ghostty has no accessibility connection")
-    (frames,) = dbus.call(address, app, ROOT, ACCESSIBLE, "GetChildren")
-    active = [path for name, path in frames if _active(address, name, path)]
-    if len(active) != 1:
-        raise dbus.Error("No unique active Ghostty window")
+    frame = _active_frame(address, app)
     with closing(dbus.Connection(address)) as bus:
         bus.call(
             REGISTRY,
@@ -139,7 +144,7 @@ def watch_focus(pid: int | None) -> Iterator[Callable[[], bool]]:
             "interface='org.a11y.atspi.Event.Object',member='StateChanged',arg0='active'",
             (
                 "interface='org.a11y.atspi.Event.Object',member='PropertyChange',"
-                f"arg0='accessible-name',path='{active[0]}'"
+                f"arg0='accessible-name',path='{frame}'"
             ),
         ):
             bus.call(
@@ -149,6 +154,11 @@ def watch_focus(pid: int | None) -> Iterator[Callable[[], bool]]:
                 "AddMatch",
                 f"type='signal',sender='{app}',{rule}",
             )
+        # Setup calls consume signals received while awaiting their replies.
+        # Revalidate on the ordinary connection so the private socket
+        # retains every event from this observation through dispatch.
+        if _active_frame(address, app) != frame:
+            raise dbus.Error("Ghostty focus changed while subscribing")
         yield bus.pending
 
 
