@@ -100,3 +100,42 @@ def test_recovery_shell(isolated_home, monkeypatch, direct, known):
     assert exec_run.run(SimpleNamespace(run_id=tab.run_id, direct=direct)) == 1
     assert len(shells) == (0 if direct else 1)
     assert tab.reload().end_reason == runs.FAILED
+
+
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize("prompt", ["private", None])
+def test_named_preview(isolated_home, monkeypatch, capsys, batch, prompt):
+    import json
+
+    from cc_tty.cli import main
+
+    (isolated_home / "codex").touch(mode=0o700)
+    monkeypatch.setenv("PATH", str(isolated_home))
+    if batch:
+        plan = isolated_home / "tabs"
+        plan.write_text(
+            json.dumps([{"name": "web api", **({"prompt": prompt} if prompt else {})}])
+        )
+        args = ["open-tabs", str(plan)]
+    else:
+        args = [
+            "open-tab",
+            "--name",
+            "web api",
+            *(["--prompt", prompt] if prompt else []),
+        ]
+    assert main([*args, "--agent", "codex", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    for stage in (
+        "app-server",
+        "thread/start",
+        "thread/name/set",
+        "web api",
+        "tui.terminal_title",
+        "resume",
+        "<UUID>",
+    ):
+        assert stage in out
+    assert "private" not in out.replace(str(isolated_home), "")
+    assert ("prompt omitted" in out) == bool(prompt)
+    assert not runs.all_records()

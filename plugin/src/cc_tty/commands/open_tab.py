@@ -10,7 +10,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from cc_tty import agents, delegate, locks, registry, runs, sessions, terminals
+from cc_tty import agents, delegate, locks, naming, registry, runs, sessions, terminals
 
 TAB_START_TIMEOUT = 15.0
 # Under the mod's 60 s limit on a cc-tty command, above a split's own lock.
@@ -263,8 +263,18 @@ def print_plans(plans: list[TabPlan]) -> None:
     for plan in plans:
         for record in plan.records:
             line = record.command_line
-            if record.kind == "codex" and record.prompt:
-                line = record.command + " -- '[prompt omitted]'"
+            if record.kind == "codex":
+                print(
+                    "# app-server: thread/start, thread/name/set "
+                    + shlex.quote(record.name)
+                )
+                line = (
+                    record.command
+                    + " "
+                    + shlex.join(["-c", naming.TITLE, "resume", "<UUID>"])
+                )
+                if record.prompt:
+                    line += " -- '[prompt omitted]'"
             print(f"cd {shlex.quote(record.cwd)} && {line}")
 
 
