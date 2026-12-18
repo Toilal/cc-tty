@@ -244,7 +244,6 @@ class Watcher:
             return
         if not _quiet(seen, answered_at):
             return
-        files.write_answering(None)
         others = [
             (s.at, sid)
             for sid, s in states.items()
@@ -255,6 +254,7 @@ class Watcher:
             and sid not in (answering.target, answering.origin)
         ]
         if others:
+            files.write_answering(None)
             following = by_id[min(others)[1]]
             if self.backend.focus(following):
                 files.write_answering(
@@ -265,7 +265,33 @@ class Watcher:
                 )
             return
         origin = by_id[answering.origin]
-        if self.backend.focus(origin):
+
+        def allowed() -> bool:
+            self._live_at = float("-inf")
+            fresh = self.observe(time.time())
+            here = fresh.states.get(answering.target)
+            there = fresh.states.get(answering.origin)
+            return (
+                fresh.by_id.get(answering.origin) == origin
+                and fresh.current == answering.target
+                and fresh.idle_known
+                and not fresh.input_after(now)
+                and _quiet(fresh, answered_at)
+                and here is not None
+                and here.state == attention.WORKING
+                and there is not None
+                and there.state != attention.WAITING
+                and files.read_answering() == answering
+            )
+
+        focused = (
+            self.backend.focus(origin, allowed=allowed)
+            if origin.launch
+            else self.backend.focus(origin)
+        )
+        if files.read_answering() == answering:
+            files.write_answering(None)
+        if focused:
             files.log_event(f"answered {asked.name}: back to {origin.name}")
 
     def sample(self, now: float) -> bool:
@@ -293,6 +319,11 @@ class Watcher:
         user's input, the terminal with the keyboard, the round's trail and the
         pause."""
         began = time.monotonic()
+        # A foreground query can block. For a move in progress, finish it
+        # before revalidating the displayed thread, attention and user input.
+        moving = self.pending is not None or files.read_answering() is not None
+        if moving:
+            title = self._focused_title(now, at_once=True)
         live = self.live(now)
         states = attention.all_recorded()
         # A thread can move between terminals during the live-list cache
@@ -329,14 +360,14 @@ class Watcher:
         trail = files.without_gone(on_disk, live) if on_disk is not None else None
         # Where the user is matters at once while a session waits for a visit or a
         # move is under way.
-        title = self._focused_title(
-            now,
-            at_once=self.pending is not None
-            or self.home is not None
-            or answering
-            or on_disk is not None
-            or bool(roster.queue(live, states)),
-        )
+        if not moving:
+            title = self._focused_title(
+                now,
+                at_once=self.home is not None
+                or answering
+                or on_disk is not None
+                or bool(roster.queue(live, states)),
+            )
         current = roster.focused_session(title, live)
         return Seen(
             now=now,
