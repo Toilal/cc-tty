@@ -87,7 +87,7 @@ class Backend(Protocol):
         """Each window's tab titles, in order (the panes of a tab in a row); empty
         when it cannot be read."""
 
-    def source_active(self, title: str) -> bool:
+    def source_active(self, title: str, started: float) -> bool:
         """Check that the source still has focus or can be checked at dispatch."""
 
     def focused_title(self) -> str | None:
