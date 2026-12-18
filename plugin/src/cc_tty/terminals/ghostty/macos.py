@@ -305,6 +305,8 @@ def osascript(script: str, *args: str) -> str:
         raise Error(_failure(error.stderr or "", error.returncode)) from error
     except OSError as error:
         raise Error(f"cannot run osascript: {error.strerror}") from error
+    if script == FOCUSED_TITLE:
+        return done.stdout.removesuffix("\n")
     return done.stdout.strip()
 
 
