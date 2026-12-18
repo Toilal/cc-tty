@@ -400,3 +400,53 @@ def test_ambiguous_restore(clients, mixed):
     assert restore.from_registry(0) == []
     clients.table.clear()
     assert [r.session_id for r in restore.from_registry(0)] == [key]
+
+
+@pytest.mark.parametrize(
+    "event", ["none", "before", "during", "trail", "focus", "pause"]
+)
+def test_shared_return(clients, monkeypatch, event):
+    from cc_tty.waiting import files, moves
+
+    thread = str(uuid4())
+    key = "codex_" + thread
+    clients.read(111, thread)
+    [target] = sessions.live()
+    source = sessions.Session(
+        "source", 901, "/work", "source", None, None, None, "original", True
+    )
+    manager = watcher.Watcher(terminals.backend())
+    manager.home = key
+    manager.switched_while_idle = True
+    trail = files.Trail([key, "source"], ["tab", "source"], 1, 60, True)
+    states = {
+        "source": attention.Attention("waiting", auto_switch="all"),
+        key: attention.Attention("working", auto_switch="all"),
+    }
+
+    def snapshot(change):
+        return watcher.Seen(
+            100,
+            [source, target],
+            states,
+            True,
+            40,
+            {"before": 70, "during": 99}.get(change, 10),
+            "source",
+            None if change == "focus" else "source",
+            [],
+            None if change == "trail" else trail,
+            change == "pause",
+        )
+
+    original = snapshot("none")
+    monkeypatch.setattr(manager, "observe", lambda now: snapshot(event))
+    returned = []
+    monkeypatch.setattr(moves, "put_back", returned.append)
+    manager.pending = files.Pending("source", key, "tab", files.RETURN, 90, 95)
+    assert (
+        watcher.decide(original, manager.pending, key, True).switch == manager.pending
+    )
+    manager._switch(manager.pending, original)
+    assert clients.targets == (["111"] if event == "none" else [])
+    assert returned == (["source"] if event == "none" else [])
