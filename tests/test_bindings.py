@@ -113,6 +113,13 @@ def clients(monkeypatch, isolated_home):
     targets = []
     backend = linux.LinuxBackend()
     monkeypatch.setattr(watcher.idle, "watch_input", lambda: nullcontext(lambda: False))
+    monkeypatch.setattr(linux, "terminal_pid", lambda: 42)
+    monkeypatch.setattr(
+        linux.a11y,
+        "source_frame",
+        lambda pid, name: lambda: backend.focused_title() == name,
+    )
+    monkeypatch.setattr(linux.dbus, "call_uint", lambda *_: 40000)
     monkeypatch.setattr(backend, "present_surface", targets.append)
     monkeypatch.setattr(terminals, "backend", lambda: backend)
     return SimpleNamespace(
@@ -1431,7 +1438,17 @@ def test_publication_watch(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "event", ["quiet", "slow", "missing", "typing", "focus", "during_query"]
+    "event",
+    [
+        "quiet",
+        "slow",
+        "missing",
+        "typing",
+        "focus",
+        "during_query",
+        "delayed_input",
+        "late_focus",
+    ],
 )
 def test_linux_source_guard(monkeypatch, event):
     backend = linux.LinuxBackend()
@@ -1439,6 +1456,13 @@ def test_linux_source_guard(monkeypatch, event):
     targets = []
     closed = []
     monkeypatch.setattr(backend, "focused_title", lambda: title)
+    monkeypatch.setattr(linux, "terminal_pid", lambda: 42)
+    monkeypatch.setattr(
+        linux.a11y,
+        "source_frame",
+        lambda pid, name: lambda: backend.focused_title() == name,
+    )
+    monkeypatch.setattr(linux.dbus, "call_uint", lambda *_: 40000)
     monkeypatch.setattr(backend, "present_surface", targets.append)
     monkeypatch.setattr(bindings, "confirm", lambda _: True)
 
@@ -1463,6 +1487,13 @@ def test_linux_source_guard(monkeypatch, event):
         def close(self):
             closed.append(True)
 
+    def idle_reply(*args):
+        nonlocal title
+        if event == "late_focus":
+            title = "editor"
+        return 1 if event == "delayed_input" else 40000
+
+    monkeypatch.setattr(linux.dbus, "call_uint", idle_reply)
     monkeypatch.setattr(linux.dbus, "session_address", lambda: "bus")
     monkeypatch.setattr(linux.dbus, "Connection", Bus)
     backend.focus(

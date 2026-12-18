@@ -182,3 +182,12 @@ def test_focus_during_window_scan(calls, monkeypatch, event):
     assert [w["title"] for w in windows if w["active"]] == (
         ["✳ api"] if event == "quiet" else []
     )
+
+
+def test_source_frame(calls, monkeypatch):
+    assert a11y.source_frame(42, "✳ api") is None
+    active = a11y.source_frame(42, "✳ web")
+    assert active
+    assert active()
+    monkeypatch.setitem(NAMES, "/w2", "another tab")
+    assert not active()

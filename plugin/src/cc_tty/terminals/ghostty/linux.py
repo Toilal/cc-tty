@@ -504,7 +504,16 @@ class LinuxBackend:
         return layout
 
     def source_active(self, title: str) -> bool:
-        return self.focused_title() == title
+        # A WatchFired message can still be in transit. Confirm that
+        # Mutter saw no input during the window scan, then verify the
+        # same frame, with the input watch still armed through dispatch.
+        start = time.monotonic()
+        pid = terminal_pid()
+        frame = a11y.source_frame(pid, title) if pid else None
+        if not frame:
+            return False
+        quiet = idle.mutter_seconds()
+        return quiet > max(0.001, time.monotonic() - start) and frame()
 
     def focused_title(self) -> str | None:
         windows = accessible_windows(with_tabs=False)
