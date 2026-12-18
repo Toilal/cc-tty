@@ -244,18 +244,21 @@ class Watcher:
             return
         if not _quiet(seen, answered_at):
             return
-        others = [
-            (s.at, sid)
-            for sid, s in states.items()
-            if s.state == attention.WAITING
-            and sid in by_id
-            and by_id[sid].in_supported_terminal
-            and by_id[sid].agent != "codex"
-            and sid not in (answering.target, answering.origin)
-        ]
-        if others:
+
+        def next_question(view: Seen) -> sessions.Session | None:
+            others = [
+                (s.at, sid)
+                for sid, s in view.states.items()
+                if s.state == attention.WAITING
+                and sid in view.by_id
+                and view.by_id[sid].in_supported_terminal
+                and view.by_id[sid].agent != "codex"
+                and sid not in (answering.target, answering.origin)
+            ]
+            return view.by_id[min(others)[1]] if others else None
+
+        if following := next_question(seen):
             files.write_answering(None)
-            following = by_id[min(others)[1]]
             if self.backend.focus(following):
                 files.write_answering(
                     files.Answering(following.session_id, answering.origin, now)
@@ -265,13 +268,15 @@ class Watcher:
                 )
             return
         origin = by_id[answering.origin]
+        retry = False
 
         def allowed() -> bool:
+            nonlocal retry
             self._live_at = float("-inf")
             fresh = self.observe(time.time())
             here = fresh.states.get(answering.target)
             there = fresh.states.get(answering.origin)
-            return (
+            if not (
                 fresh.by_id.get(answering.origin) == origin
                 and fresh.current == answering.target
                 and fresh.idle_known
@@ -282,14 +287,19 @@ class Watcher:
                 and there is not None
                 and there.state != attention.WAITING
                 and files.read_answering() == answering
-            )
+            ):
+                return False
+            # Another question took priority while confirmation was waiting.
+            # Let the next tick follow it after checking quiet again.
+            retry = next_question(fresh) is not None
+            return not retry
 
         focused = (
             self.backend.focus(origin, allowed=allowed)
             if origin.launch
             else self.backend.focus(origin)
         )
-        if files.read_answering() == answering:
+        if not retry and files.read_answering() == answering:
             files.write_answering(None)
         if focused:
             files.log_event(f"answered {asked.name}: back to {origin.name}")
