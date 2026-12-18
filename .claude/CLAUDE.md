@@ -137,6 +137,8 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
       user moves between them; waiting first; by start), and the queue of those
       waiting for the user;
     - `moves.py` — the moves made from a band (`waiting back`, `forward`, `to`);
+    - `publications.py` — watches state directories through inotify or kqueue so a
+      concurrent publication invalidates a shared focus check.
     - `watcher.py` — the watcher (`watch`, one per machine, running while sessions
       are open in Ghostty) that, with `auto_switch` on, brings them to the front in
       turn once the user is idle, announcing each switch. Each tick reads
