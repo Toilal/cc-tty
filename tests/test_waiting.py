@@ -2350,3 +2350,29 @@ def test_input_during_local_refresh(
     _run(watching, desktop, [(5, 13)])
     assert desktop.focused_sessions == (["web"] if event == "quiet" else [])
     assert files.read_pending() is None
+
+
+@pytest.mark.parametrize("event", ["quiet", "approval", "pause"])
+def test_local_completion_during_input_sample(
+    desktop: Desktop,
+    live: list[sessions.Session],
+    monkeypatch: pytest.MonkeyPatch,
+    event: str,
+) -> None:
+    live[1].agent = "codex"
+    _record("api", attention.WORKING, at=0)
+    _record("web", attention.DONE, at=1)
+    watching = _watcher(desktop)
+    _run(watching, desktop, [(0, 8)])
+    assert files.read_pending()
+
+    def sample() -> float:
+        if event == "approval":
+            _record("web", attention.WAITING, at=2)
+        elif event == "pause":
+            files.pause(60)
+        return 13
+
+    monkeypatch.setattr(idle, "seconds", sample)
+    _run(watching, desktop, [(5, 13)])
+    assert desktop.focused_sessions == (["web"] if event == "quiet" else [])

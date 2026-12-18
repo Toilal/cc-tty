@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from cc_tty import (
     __version__,
     attention,
+    bindings,
     codex,
     idle,
     layout,
@@ -243,7 +244,7 @@ class Watcher:
             files.write_answering(None)
             files.log_event(f"still typing after answering {asked.name}: no way back")
             return
-        if not _quiet(seen, answered_at):
+        if not _quiet(seen, answered_at) or files.paused_until() is not None:
             return
 
         def next_question(view: Seen) -> sessions.Session | None:
@@ -296,6 +297,11 @@ class Watcher:
             if origin.launch
             else self.backend.focus(origin)
         )
+        if origin.launch and not focused and not retry:
+            # A concurrent publication can invalidate the whole observation.
+            # Keep the chain for the next tick if a question arrived meanwhile.
+            self._live_at = float("-inf")
+            retry = next_question(self.observe(time.time())) is not None
         if not retry and files.read_answering() == answering:
             files.write_answering(None)
         if focused:
@@ -324,18 +330,11 @@ class Watcher:
             self._title, self._title_at = self.backend.focused_title(), now
         return self._title
 
-    def observe(self, now: float, *, confirming: bool = False) -> Seen:
+    def observe(self, now: float) -> Seen:
         """Every read of one look at the desktop: the sessions and their states, the
         user's input, the terminal with the keyboard, the round's trail and the
         pause."""
         began = time.monotonic()
-        # Only the shared-client confirmation needs to take its binding
-        # snapshot after the desktop queries. Ordinary ticks need the input
-        # sample after potentially slow session and attention reads.
-        if confirming:
-            title = self._focused_title(now, at_once=True)
-            sampled_at = now + (time.monotonic() - began)
-            self.idle_known = self.sample(sampled_at)
         live = self.live(now)
         states = attention.all_recorded()
         # A thread can move between terminals during the live-list cache
@@ -367,23 +366,20 @@ class Watcher:
         trail = files.without_gone(on_disk, live) if on_disk is not None else None
         # Where the user is matters at once while a session waits for a visit or a
         # move is under way.
-        if not confirming:
-            title = self._focused_title(
-                now,
-                at_once=self.pending is not None
-                or self.home is not None
-                or answering
-                or on_disk is not None
-                or bool(roster.queue(live, states)),
-            )
+        title = self._focused_title(
+            now,
+            at_once=self.pending is not None
+            or self.home is not None
+            or answering
+            or on_disk is not None
+            or bool(roster.queue(live, states)),
+        )
         current = roster.focused_session(title, live)
-        paused = files.paused_until() is not None or files.by_hand_until() is not None
         # The idle time counts back from the moment it is read: taken as read at
         # `now`, after reads that took a while, one input would be placed too early,
         # and seen again, later, by the next sample.
-        if not confirming:
-            sampled_at = now + (time.monotonic() - began)
-            self.idle_known = self.needs_idle and self.sample(sampled_at)
+        sampled_at = now + (time.monotonic() - began)
+        self.idle_known = self.needs_idle and self.sample(sampled_at)
         last_input = self.activity.last_input
         if (self.pending or answering) and (
             stroke := files.last_keystroke()
@@ -401,7 +397,8 @@ class Watcher:
             waiting=roster.queue(live, states, leaving_out=current),
             trail=trail,
             gone_from_trail=trail is not on_disk,
-            paused=paused,
+            paused=files.paused_until() is not None
+            or files.by_hand_until() is not None,
         )
 
     def _heed_input(self, seen: Seen) -> None:
@@ -482,8 +479,15 @@ class Watcher:
         read before presentation. Never retry a failed eligibility check.
         """
         for _ in range(2):
+            # Process inspection can block on macOS. Finish it before
+            # sampling input and deciding which question has priority.
+            if not codex.owns(target.pid, target.session_id):
+                return False
             self._live_at = float("-inf")
-            fresh = self.observe(time.time(), confirming=True)
+            now = time.time()
+            live = self.live(now)
+            version = attention.version(live, source, target.session_id)
+            fresh = self.observe(now)
             there = fresh.states.get(target.session_id)
             if (
                 fresh.by_id.get(target.session_id) != target
@@ -495,17 +499,41 @@ class Watcher:
                 or there is None
                 or there.state == attention.WAITING
                 or not eligible(fresh)
-                or not codex.owns(target.pid, target.session_id)
+                or not bindings.displayed(target)
                 or files.take_cancel()
                 or (files.last_keystroke() or 0) > since
+                or version != attention.version(live, source, target.session_id)
             ):
                 return False
-        return True
+        # No more process enumeration after this desktop sample. Recheck
+        # only local files for changes made during the blocking queries.
+        return (
+            roster.focused_session(self.backend.focused_title(), fresh.live) == source
+            and self.sample(time.time())
+            and not self.activity.input_after(since)
+            and bindings.displayed(target, check_process=False)
+            and not files.take_cancel()
+            and eligible(fresh)
+            and files.paused_until() is None
+            and files.by_hand_until() is None
+            and (files.last_keystroke() or 0) <= since
+            and version == attention.version(live, source, target.session_id)
+        )
 
     def _switch(self, pending: files.Pending, seen: Seen) -> None:
         target = seen.by_id[pending.to_session]
+        if (
+            target.agent == "codex"
+            and not target.launch
+            and attention.recorded(target.session_id, target.pid)
+            != seen.states.get(target.session_id)
+        ):
+            self._set_pending(None, "Codex activity changed")
+            return
 
         def eligible(fresh: Seen) -> bool:
+            if pending.kind == files.RETURN and fresh.trail != files.read_trail():
+                return False
             # Reuse the announcement rules, including the unattended return
             # from an unanswered question, with the original countdown.
             home = self.home if self.home in fresh.by_id else None
