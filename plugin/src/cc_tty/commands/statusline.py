@@ -99,9 +99,7 @@ def left(snapshot: Node, thread: Node) -> list[str]:
             }
         )
     items = snapshot.get("config", {}).get("statusline_items", [])
-    if marker.decode(items):
-        items = marker.DEFAULT
-    return [fields[k] for k in items if fields.get(k)]
+    return [fields[k] for k in marker.visible(items) if fields.get(k)]
 
 
 def text(value: str, color: str = "primary") -> Node:

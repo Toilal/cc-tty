@@ -3,13 +3,59 @@
 from __future__ import annotations
 
 import argparse
+import ast
+import importlib
 import os
+import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 from uuid import uuid4
 
-from cc_tty import agents, bindings, marker, procs, state
+from cc_tty import agents, bindings, codex, marker, procs, state
+
+
+def _layout(path: Path) -> list[str] | None:
+    try:
+        text = path.read_text(encoding="utf-8")
+        if sys.version_info >= (3, 11):
+            toml = importlib.import_module("tomllib")
+            fields = toml.loads(text).get("tui", {}).get("status_line")
+        else:
+            # Python 3.9/3.10 have no TOML parser. Support ordinary lists
+            # of field names, including quoted strings and comments.
+            section = re.search(r"(?ms)^\s*\[tui\]\s*(.*?)(?=^\s*\[|\Z)", text)
+            setting = (
+                re.search(r"(?ms)^\s*status_line\s*=\s*(\[.*?\])", section[1])
+                if section
+                else re.search(r"(?ms)^\s*tui\.status_line\s*=\s*(\[.*?\])", text)
+            )
+            fields = ast.literal_eval(setting[1]) if setting else None
+        if isinstance(fields, list) and all(isinstance(item, str) for item in fields):
+            return fields
+    except (OSError, ValueError, SyntaxError, AttributeError, TypeError):
+        pass
+    return None
+
+
+def layout(args: list[str]) -> list[str]:
+    profile = os.getenv("CODEX_PROFILE")
+    for i, word in enumerate(args):
+        if word == "--":
+            break
+        if word in ("-p", "--profile") and i + 1 < len(args):
+            profile = args[i + 1]
+        elif word.startswith("--profile="):
+            profile = word.partition("=")[2]
+        elif word.startswith("-p"):
+            profile = word[2:].removeprefix("=")
+    home = codex.home()
+    if profile and Path(profile).name == profile:
+        if (fields := _layout(home / f"{profile}.config.toml")) is not None:
+            return fields
+    fields = _layout(home / "config.toml")
+    return marker.DEFAULT if fields is None else fields
 
 
 def run(args: argparse.Namespace) -> int:
@@ -73,8 +119,8 @@ def run(args: argparse.Namespace) -> int:
                 "--remote",
                 "unix://",
                 "-c",
-                marker.override(token),
-                *args.arguments,
+                marker.override(token, layout(options)),
+                *marker.options(args.arguments, token),
             ],
             {**os.environ, "CC_TTY_CLIENT": token},
         )
