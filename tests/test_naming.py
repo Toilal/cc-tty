@@ -145,3 +145,26 @@ def test_named_preview(isolated_home, monkeypatch, capsys, batch, prompt):
     assert "private" not in out.replace(str(isolated_home), "")
     assert ("prompt omitted" in out) == bool(prompt)
     assert not runs.all_records()
+
+
+@pytest.mark.parametrize(
+    ("directory", "base"), [("api ", "api"), ("   ", "session"), ("api", "api")]
+)
+def test_allocate_displayed_name(isolated_home, directory, base, monkeypatch):
+    from cc_tty.commands.open_tabs import build_plans
+
+    repo = isolated_home / directory
+    repo.mkdir()
+    (isolated_home / "codex").touch(mode=0o700)
+    monkeypatch.setenv("PATH", str(isolated_home))
+    tabs = [{"dir": str(repo), "agent": "codex"}] * 2
+    assert [plan.tab.name for plan in build_plans(tabs, save=False)] == [
+        base,
+        base + "2",
+    ]
+    tabs[0] = {**tabs[0], "name": base + " "}
+    assert [plan.tab.name for plan in build_plans(tabs, save=True)] == [
+        base,
+        base + "2",
+    ]
+    assert delegate.session_name_for(repo, live=[]) == base + "3"
