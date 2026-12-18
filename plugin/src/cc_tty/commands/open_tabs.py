@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import Any, cast, get_args
 
@@ -163,7 +163,10 @@ def run(args: argparse.Namespace) -> int:
         return 0
     unopened = 0
     try:
-        with opening_lock():
+        with opening_lock(), ExitStack() as pending:
+            for plan in plans:
+                if plan.tab.kind != "command":
+                    pending.enter_context(plan.tab.hold_name())
             try:
                 # Once: each tab opens after the focused one, the last pane opened.
                 if not window:

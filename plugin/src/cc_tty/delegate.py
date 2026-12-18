@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import shlex
-import time
 from collections.abc import Iterable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -61,11 +60,7 @@ def taken_names(live: list[sessions.Session]) -> list[str | None]:
     for tab in runs.all_records():
         if tab.kind == "command" or tab.ended_at is not None:
             continue
-        if (
-            tab.running
-            or tab.awaited
-            or (tab.pid is None and time.time() - tab.created_at < 90)
-        ):
+        if tab.running or tab.awaited or tab.pending_launch():
             names.append(tab.name)
     return names
 
