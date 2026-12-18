@@ -164,7 +164,7 @@ def live() -> list[registry.SessionRecord]:
     return found
 
 
-def displayed(session: Session, *, check_process: bool = True) -> bool:
+def displayed(session: Session) -> bool:
     """Reject a changed or contested display even during a desktop query."""
     if not session.launch:
         return False
@@ -175,7 +175,7 @@ def displayed(session: Session, *, check_process: bool = True) -> bool:
         and data.get("session") == session.session_id
         and data.get("pid") == session.pid
         and data.get("client_start")
-        and (not check_process or procs.is_alive(session.pid, data["client_start"]))
+        and procs.is_alive(session.pid, data["client_start"])
         and isinstance(data.get("read"), (float, int))
         and 0 <= clock() - data["read"] < TTL
     ):
