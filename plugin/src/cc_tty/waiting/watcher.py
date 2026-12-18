@@ -518,19 +518,23 @@ class Watcher:
                 or version != attention.version(live, source, target.session_id)
             ):
                 return False
-        # No more process enumeration after this desktop sample. Recheck
-        # the chosen client and local files for changes during the queries.
+        # Parse the local records before the last desktop sample. The
+        # files are atomically replaced, so a change while reading them
+        # or sampling the desktop invalidates the whole observation.
+        records = _move_records()
         return (
-            roster.focused_session(self.backend.focused_title(), fresh.live) == source
-            and self.sample(time.time())
-            and not self.activity.input_after(since)
-            and bindings.displayed(target)
+            bindings.displayed(target)
             and not files.take_cancel()
             and eligible(fresh)
             and files.paused_until() is None
             and files.by_hand_until() is None
             and (files.last_keystroke() or 0) <= since
+            and self.sample(time.time())
+            and not self.activity.input_after(since)
+            and roster.focused_session(self.backend.focused_title(), fresh.live)
+            == source
             and version == attention.version(live, source, target.session_id)
+            and records == _move_records()
         )
 
     def _switch(self, pending: files.Pending, seen: Seen) -> None:
@@ -601,6 +605,28 @@ class Watcher:
             )
             if left is not None:
                 attention.ring(left.pid)
+
+
+def _move_records() -> dict[Path, tuple[int, int]]:
+    """Include contenders for the same thread, plus user decisions."""
+    paths = list(bindings.directory().glob("*.json"))
+    paths.extend(
+        files.state_dir() / name
+        for name in (
+            "keyboard",
+            "cancel",
+            "paused-until",
+            "by-hand",
+            "trail.json",
+            "answering.json",
+        )
+    )
+    records = {}
+    for path in paths:
+        with suppress(FileNotFoundError):
+            info = path.stat()
+            records[path] = info.st_ino, info.st_mtime_ns
+    return records
 
 
 def _activity() -> idle.Activity:
