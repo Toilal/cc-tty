@@ -152,7 +152,10 @@ def mark_served(
         found = _parse(path, data)
         if found is None or found.served == served:
             return None
-        if seen is not None and (found.state, found.at) != (seen.state, seen.at):
+        if seen is not None and (
+            (found.state, found.at) != (seen.state, seen.at)
+            or found.other.get("display_event") != seen.other.get("display_event")
+        ):
             return None
         found.served = served
         return state.as_data(found)
@@ -287,7 +290,9 @@ def prune(max_age_seconds: float) -> None:
             continue
 
 
-def display(key: str, pid: int, start: str, value: str, since: float) -> bool:
+def display(
+    key: str, pid: int, start: str, value: str, since: float, event: int | None
+) -> bool:
     """Mirror folded activity once, preserving visits and switch preferences."""
     path = _path(key, pid)
     changed = False
@@ -295,12 +300,18 @@ def display(key: str, pid: int, start: str, value: str, since: float) -> bool:
     def change(data: Any) -> Any:
         nonlocal changed
         item = _parse(path, data) or Attention("", at=-1)
-        if (item.state, item.at) == (value, since):
+        if (
+            item.state == value
+            and item.other.get("display_event") == event
+            and item.at != -1
+        ):
             return None
+        # Keep the queue position of an unvisited approval.
+        if item.state != WAITING or value != WAITING or item.served:
+            item.at = since
         item.state = value
-        item.at = since
         item.served = not value
-        item.other.update(codex_pid=pid, codex_start=start)
+        item.other.update(codex_pid=pid, codex_start=start, display_event=event)
         changed = True
         return state.as_data(item)
 

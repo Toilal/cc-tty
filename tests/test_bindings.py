@@ -316,3 +316,30 @@ def test_shared_switch_rechecks(clients, monkeypatch, event):
     manager.pending = files.Pending("source", key, "tab", "done", 90, 95)
     manager._switch(manager.pending, original)
     assert clients.targets == (["111"] if event == "none" else [])
+
+
+def test_repeated_approval(clients, monkeypatch):
+    thread = str(uuid4())
+    key = "codex_" + thread
+
+    def send(event):
+        codex.record({"hook_event_name": event, "session_id": thread, "turn_id": "one"})
+        clients.read(111, thread)
+
+    send("UserPromptSubmit")
+    send("PermissionRequest")
+    first = attention.recorded(key)
+    send("PermissionRequest")
+    assert attention.recorded(key).at == first.at
+    attention.mark_served(key)
+    clients.read(111, thread)
+    assert attention.recorded(key).served
+    send("UserPromptSubmit")
+    assert attention.recorded(key).served
+    send("PermissionRequest")
+    assert not attention.recorded(key).served
+    assert main(["next"]) == 0
+    assert clients.targets == ["111"]
+    assert attention.recorded(key).served
+    send("Interrupt")
+    assert not roster.queue(sessions.live(), attention.all_recorded())
