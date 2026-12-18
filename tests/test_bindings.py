@@ -335,7 +335,7 @@ def test_shared_switch_rechecks(clients, monkeypatch, event):
         )
 
     original = snapshot(False)
-    monkeypatch.setattr(manager, "observe", lambda now: snapshot(True))
+    monkeypatch.setattr(manager, "observe", lambda now, **kwargs: snapshot(True))
     monkeypatch.setattr(
         files, "take_cancel", lambda: "cancel" if event == "cancel" else None
     )
@@ -442,7 +442,7 @@ def test_shared_return(clients, monkeypatch, event):
         )
 
     original = snapshot("none")
-    monkeypatch.setattr(manager, "observe", lambda now: snapshot(event))
+    monkeypatch.setattr(manager, "observe", lambda now, **kwargs: snapshot(event))
     returned = []
     monkeypatch.setattr(moves, "put_back", returned.append)
     manager.pending = files.Pending("source", key, "tab", files.RETURN, 90, 95)
@@ -772,7 +772,7 @@ def test_question_during_return(clients, monkeypatch, event):
         None,
         False,
     )
-    monkeypatch.setattr(manager, "observe", lambda now: after)
+    monkeypatch.setattr(manager, "observe", lambda now, **kwargs: after)
     current = files.Answering("source", key, 95, True)
     files.write_answering(current)
     manager.answered = ("source", 97)
