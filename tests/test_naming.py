@@ -77,3 +77,26 @@ def test_pending_and_live_reservations(isolated_home):
     other.proc_start = "stale"
     other.save()
     assert other.name not in delegate.taken_names([])
+
+
+@pytest.mark.parametrize("direct", [True, False])
+@pytest.mark.parametrize("known", [True, False])
+def test_recovery_shell(isolated_home, monkeypatch, direct, known):
+    from types import SimpleNamespace
+
+    from cc_tty.commands import exec_run
+
+    tab = runs.create("codex", isolated_home, "codex --no-daemon", "api")
+
+    def fail(*args):
+        raise OSError("resume UUID" if known else "launch manually")
+
+    shells = []
+    monkeypatch.setattr(exec_run.naming, "create", fail)
+    monkeypatch.setattr(exec_run.signal, "signal", lambda *a: None)
+    monkeypatch.setattr(exec_run.os, "execvp", lambda *a: shells.append(a))
+    monkeypatch.setattr(exec_run.sys.stdin, "isatty", lambda: True)
+    monkeypatch.chdir(isolated_home)
+    assert exec_run.run(SimpleNamespace(run_id=tab.run_id, direct=direct)) == 1
+    assert len(shells) == (0 if direct else 1)
+    assert tab.reload().end_reason == runs.FAILED

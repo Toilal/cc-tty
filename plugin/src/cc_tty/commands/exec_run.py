@@ -335,6 +335,15 @@ def run(args: argparse.Namespace) -> int:
         if record.kind == "codex":
             runs.end(run_id, runs.FAILED)
             return 1
+
+    def failed_launch() -> int:
+        runs.end(run_id, runs.FAILED)
+        if not getattr(args, "direct", False) and sys.stdin.isatty():
+            for signum in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+                signal.signal(signum, signal.SIG_DFL)
+            os.execvp(shell, [shell])
+        return 1
+
     thread = None
     if record.kind == "codex":
         argv = shlex.split(record.command)
@@ -350,9 +359,8 @@ def run(args: argparse.Namespace) -> int:
                 runs.follow(run_id, key, record.config_dir)
                 argv += ["-c", naming.TITLE, "resume", thread]
             except OSError as error:
-                runs.end(run_id, runs.FAILED)
                 print(f"cc-tty: {error}", file=sys.stderr)
-                return 1
+                return failed_launch()
         if prompt is not None:
             argv.extend(["--", prompt])
         relayed: dict[str, str] = {}
@@ -365,14 +373,13 @@ def run(args: argparse.Namespace) -> int:
     except OSError as error:
         if record.kind != "codex":
             raise
-        runs.end(run_id, runs.FAILED)
         print(f"cc-tty: {error}", file=sys.stderr)
         if thread:
             print(
                 f"Run manually: command codex --no-daemon resume {thread}",
                 file=sys.stderr,
             )
-        return 1
+        return failed_launch()
     started.append(child)
 
     if record.kind == "claude":
