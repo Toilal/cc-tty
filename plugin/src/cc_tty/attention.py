@@ -17,9 +17,12 @@ import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cc_tty import agents, procs, registry, state
+
+if TYPE_CHECKING:
+    from cc_tty import sessions
 
 WORKING = "working"
 WAITING = "waiting"
@@ -200,13 +203,36 @@ def forget(session_id: str, pid: int | None = None) -> None:
         _path(session_id, pid).unlink(missing_ok=True)
 
 
-def recorded(session_id: str) -> Attention | None:
+def recorded(session_id: str, pid: int | None = None) -> Attention | None:
     """The session's last state, None when it never recorded one (it started before
     the plugin was loaded)."""
     if not state.is_id(session_id):
         return None
-    path = _path(session_id)
+    path = _path(session_id, pid)
     return _parse(path, state.read_json(path))
+
+
+def version(
+    live: list[sessions.Session], source: str, target: str
+) -> dict[Path, tuple[int, int]]:
+    """Identify the records that can invalidate a pending shared move.
+
+    Writers atomically replace files. Include new Claude records so a
+    question from a newly opened tab can preempt an automatic return.
+    """
+    ignored = {s.session_id for s in live if not s.in_supported_terminal}
+    paths = {p for p in _dir().glob("*.json") if p.stem not in ignored}
+    for session in live:
+        if session.session_id in (source, target) and state.is_id(session.session_id):
+            paths.add(_path(session.session_id, session.pid))
+    result = {}
+    for path in paths:
+        try:
+            info = path.stat()
+            result[path] = (info.st_ino, info.st_mtime_ns)
+        except FileNotFoundError:
+            continue
+    return result
 
 
 def all_recorded() -> dict[str, Attention]:

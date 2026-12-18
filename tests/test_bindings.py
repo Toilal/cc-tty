@@ -335,6 +335,8 @@ def test_shared_switch_rechecks(clients, monkeypatch, event):
         )
 
     original = snapshot(False)
+    monkeypatch.setattr(manager.backend, "focused_title", lambda: "source")
+    monkeypatch.setattr(watcher.idle, "seconds", lambda: watcher.time.time() - 10)
     monkeypatch.setattr(manager, "observe", lambda now, **kwargs: snapshot(True))
     monkeypatch.setattr(
         files, "take_cancel", lambda: "cancel" if event == "cancel" else None
@@ -403,7 +405,8 @@ def test_ambiguous_restore(clients, mixed):
 
 
 @pytest.mark.parametrize(
-    "event", ["none", "before", "during", "trail", "focus", "pause", "approval"]
+    "event",
+    ["none", "before", "during", "trail", "focus", "pause", "approval", "cleared"],
 )
 def test_shared_return(clients, monkeypatch, event):
     from cc_tty.waiting import files, moves
@@ -442,6 +445,10 @@ def test_shared_return(clients, monkeypatch, event):
         )
 
     original = snapshot("none")
+    if event != "cleared":
+        files.write_trail(trail)
+    monkeypatch.setattr(manager.backend, "focused_title", lambda: "source")
+    monkeypatch.setattr(watcher.idle, "seconds", lambda: watcher.time.time() - 10)
     monkeypatch.setattr(manager, "observe", lambda now, **kwargs: snapshot(event))
     returned = []
     monkeypatch.setattr(moves, "put_back", returned.append)
@@ -772,6 +779,8 @@ def test_question_during_return(clients, monkeypatch, event):
         None,
         False,
     )
+    monkeypatch.setattr(manager.backend, "focused_title", lambda: "source")
+    monkeypatch.setattr(watcher.idle, "seconds", lambda: watcher.time.time() - 10)
     monkeypatch.setattr(manager, "observe", lambda now, **kwargs: after)
     current = files.Answering("source", key, 95, True)
     files.write_answering(current)
@@ -827,3 +836,241 @@ def test_shared_approval_blocks_return(clients, kind):
     seen.now = 110
     assert watcher.decide(seen, None, key, False).announce is None
     assert watcher.decide(seen, pending, key, False).call_off
+
+
+@pytest.mark.parametrize("event", ["quiet", "typing", "approval", "question", "resume"])
+@pytest.mark.parametrize("answer", [False, True])
+def test_move_after_ownership_scan(clients, monkeypatch, event, answer):
+    from cc_tty.waiting import files
+
+    thread = str(uuid4())
+    key = "codex_" + thread
+    clients.read(111, thread)
+    [target] = sessions.live()
+    source = sessions.Session(
+        "source", 901, "/work", "source", None, None, None, "original", True
+    )
+    other = sessions.Session(
+        "other", 902, "/work", "other", None, None, None, "next", True
+    )
+    manager = watcher.Watcher(terminals.backend())
+    now = watcher.time.time()
+    scans = 0
+
+    def owns(pid, sid):
+        nonlocal scans
+        scans += 1
+        if scans == 2 and event == "resume":
+            clients.read(111, str(uuid4()))
+        return True
+
+    def states():
+        return {
+            "source": attention.Attention("working", auto_switch="all"),
+            "other": attention.Attention(
+                "waiting" if scans >= 2 and event == "question" else "working",
+                auto_switch="all",
+            ),
+            key: attention.Attention(
+                "waiting" if scans >= 2 and event == "approval" else "done",
+                auto_switch="all",
+            ),
+        }
+
+    live = [source, target, other]
+    monkeypatch.setattr(codex, "owns", owns)
+    monkeypatch.setattr(manager.backend, "focused_title", lambda: "source")
+    monkeypatch.setattr(sessions, "live", lambda: live)
+    monkeypatch.setattr(attention, "all_recorded", states)
+    monkeypatch.setattr(
+        watcher.idle, "seconds", lambda: 0 if scans >= 2 and event == "typing" else 40
+    )
+    seen = watcher.Seen(
+        now, live, states(), True, 40, now - 40, "source", "source", [], None, False
+    )
+    if answer:
+        files.write_answering(files.Answering("source", key, now - 5, True))
+        manager.answered = ("source", now - 3)
+        manager._back_from_answer(seen)
+        if event == "question":
+            assert files.read_answering() is not None
+    else:
+        manager.pending = files.Pending("source", key, "tab", "done", now - 6, now - 1)
+        manager._switch(manager.pending, seen)
+    assert clients.targets == (["111"] if event == "quiet" else [])
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        "quiet",
+        "approval",
+        "question",
+        "pause",
+        "manual",
+        "focus",
+        "exit",
+        "reuse",
+        "duplicate",
+        "unsupported",
+        "new",
+        "hold",
+        "unrelated",
+        "cancel_read",
+    ],
+)
+def test_publication_during_final_sample(clients, monkeypatch, event):
+    from cc_tty.waiting import files
+
+    thread = str(uuid4())
+    key = "codex_" + thread
+
+    def send(name):
+        codex.record({"hook_event_name": name, "session_id": thread, "turn_id": "one"})
+        clients.read(111, thread)
+
+    send("Stop")
+    attention.set_options(key, "all")
+    [target] = sessions.live()
+    if event == "duplicate":
+        clients.read(222, thread)
+        clients.read(222, str(uuid4()))
+    source = sessions.Session(
+        "source", 901, "/work", "source", None, None, None, "original", True
+    )
+    other = sessions.Session(
+        "other", 902, "/work", "other", None, None, None, "next", True
+    )
+    attention.record("source", "working", auto_switch="all")
+    manager = watcher.Watcher(terminals.backend())
+    now = watcher.time.time()
+    samples = 0
+    title = "source"
+
+    def idle():
+        nonlocal samples, title
+        samples += 1
+        if samples == 2 and event == "approval":
+            send("PermissionRequest")
+        if samples == 2 and event == "question":
+            attention.record("other", "waiting", auto_switch="all")
+        if samples == 2:
+            if event == "new":
+                live.append(other)
+                attention.record("other", "waiting", auto_switch="all")
+            if event == "unrelated":
+                clients.read(222, str(uuid4()))
+            if event == "hold":
+                files.pause(60)
+                attention.record("other", "waiting", auto_switch="all")
+            if event == "pause":
+                files.pause(60)
+            if event == "manual":
+                files.take_over()
+            if event == "focus":
+                title = "elsewhere"
+            if event == "exit":
+                clients.table.pop(111)
+            if event == "reuse":
+                clients.table[111] = procs.ProcInfo(101, "codex", "new")
+            if event == "duplicate":
+                clients.read(222, thread)
+            if event == "unsupported":
+                attention.record("other", "waiting", auto_switch="all")
+        return 40
+
+    other.in_supported_terminal = event != "unsupported"
+    live = [source, target] if event == "new" else [source, target, other]
+
+    def cancel():
+        if samples == 2 and event == "cancel_read":
+            attention.record("other", "waiting", auto_switch="all")
+
+    monkeypatch.setattr(files, "take_cancel", cancel)
+    monkeypatch.setattr(manager.backend, "focused_title", lambda: title)
+    monkeypatch.setattr(sessions, "live", lambda: live)
+    monkeypatch.setattr(watcher.idle, "seconds", idle)
+    seen = watcher.Seen(
+        now,
+        live,
+        attention.all_recorded(),
+        True,
+        40,
+        now - 40,
+        "source",
+        "source",
+        [],
+        None,
+        False,
+    )
+    files.write_answering(files.Answering("source", key, now - 5, True))
+    manager.answered = ("source", now - 3)
+    manager._back_from_answer(seen)
+    assert clients.targets == (
+        ["111"] if event in ("quiet", "unsupported", "unrelated") else []
+    )
+    assert (files.read_answering() is not None) == (
+        event in ("question", "new", "hold", "cancel_read")
+    )
+    if event == "hold":
+        manager._back_from_answer(manager.observe(watcher.time.time()))
+        assert not clients.targets
+
+
+@pytest.mark.parametrize("event", ["quiet", "typing", "approval"])
+def test_mac_lookup_before_confirmation(clients, monkeypatch, event):
+    from cc_tty.waiting import files
+
+    thread = str(uuid4())
+    key = "codex_" + thread
+
+    def send(name):
+        codex.record({"hook_event_name": name, "session_id": thread, "turn_id": "one"})
+        clients.read(111, thread)
+
+    send("Stop")
+    attention.set_options(key, "all")
+    [target] = sessions.live()
+    source = sessions.Session(
+        "source", 901, "/work", "source", None, None, None, "original", True
+    )
+    attention.record("source", "working", auto_switch="all")
+    manager = watcher.Watcher(macos.MacOSBackend())
+    now = watcher.time.time()
+    typed = False
+
+    def apple(script, *args):
+        nonlocal typed
+        if script == macos.LIST_TERMINAL_TTYS:
+            return "a\t/dev/ttys111"
+        if script == macos.FOCUSED_TITLE:
+            return "source"
+        if "repeat with w in windows" in script:
+            typed = event == "typing"
+            if event == "approval":
+                send("PermissionRequest")
+            if args[0] == "locate":
+                return "1\t2\t3"
+        clients.targets.append(args)
+        return "ok"
+
+    live = [source, target]
+    monkeypatch.setattr(macos, "osascript", apple)
+    monkeypatch.setattr(sessions, "live", lambda: live)
+    monkeypatch.setattr(watcher.idle, "seconds", lambda: 0 if typed else 40)
+    seen = watcher.Seen(
+        now,
+        live,
+        attention.all_recorded(),
+        True,
+        40,
+        now - 40,
+        "source",
+        "source",
+        [],
+        None,
+        False,
+    )
+    manager.pending = files.Pending("source", key, "tab", "done", now - 6, now - 1)
+    manager._switch(manager.pending, seen)
+    assert clients.targets == ([("a", "1", "2", "3")] if event == "quiet" else [])

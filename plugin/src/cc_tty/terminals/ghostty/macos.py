@@ -200,14 +200,45 @@ return ""
 )
 
 # `focus` alone selects the terminal but leaves its window behind the front one.
+# Resolve a shared target before the watcher checks the desktop. Avoid
+# walking every tab again between that decision and the focus request.
+FOCUS_AT = _script(
+    """
+set wi to (item 2 of argv) as integer
+set ti to (item 3 of argv) as integer
+set si to (item 4 of argv) as integer
+tell application "Ghostty"
+    set w to window wi
+    set t to tab ti of w
+    set term to terminal si of t
+    if (id of term as text) is not (item 1 of argv) then return ""
+    activate window w
+    select tab t
+    focus term
+    activate
+end tell
+return "ok"
+"""
+)
+
 ON_TERMINAL = _script(
     """
 tell application "Ghostty"
-    if (item 1 of argv) is "focus" then
+    if (item 1 of argv) is "focus" or (item 1 of argv) is "locate" then
+        set wi to 0
         repeat with w in windows
+            set wi to wi + 1
+            set ti to 0
             repeat with t in tabs of w
+                set ti to ti + 1
+                set si to 0
                 repeat with term in terminals of t
+                    set si to si + 1
                     if (id of term as text) is (item 2 of argv) then
+                        if (item 1 of argv) is "locate" then
+                            set sep to character id 9
+                            return (wi as text) & sep & ti & sep & si
+                        end if
                         activate window w
                         select tab t
                         focus term
@@ -460,8 +491,15 @@ class MacOSBackend:
             terminal = self._target(session)
             if terminal is None:
                 return False
-            if allowed and not allowed():
-                return False
+            if allowed:
+                position = osascript(ON_TERMINAL, "locate", terminal.id).split("\t")
+                if (
+                    len(position) != 3
+                    or not all(i.isdigit() for i in position)
+                    or not allowed()
+                ):
+                    return False
+                return osascript(FOCUS_AT, terminal.id, *position) == "ok"
             return osascript(ON_TERMINAL, "focus", terminal.id) == "ok"
         except Error:
             return False

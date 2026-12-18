@@ -164,6 +164,36 @@ def live() -> list[registry.SessionRecord]:
     return found
 
 
+def displayed(session: Session, *, check_process: bool = True) -> bool:
+    """Reject a changed or contested display even during a desktop query."""
+    if not session.launch:
+        return False
+    source = path(session.launch)
+    data = state.read_json(source)
+    if not (
+        isinstance(data, dict)
+        and data.get("session") == session.session_id
+        and data.get("pid") == session.pid
+        and data.get("client_start")
+        and (not check_process or procs.is_alive(session.pid, data["client_start"]))
+        and isinstance(data.get("read"), (float, int))
+        and 0 <= clock() - data["read"] < TTL
+    ):
+        return False
+    for sibling in directory().glob("*.json"):
+        if sibling == source:
+            continue
+        other = state.read_json(sibling)
+        if (
+            isinstance(other, dict)
+            and other.get("session") == session.session_id
+            and isinstance(other.get("read"), (float, int))
+            and 0 <= clock() - other["read"] < TTL
+        ):
+            return False
+    return True
+
+
 def confirm(session: Session) -> bool:
     """Require a new read after selection. Never focus from a cached roster."""
     from cc_tty import codex
