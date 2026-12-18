@@ -185,7 +185,7 @@ def confirm(session: Session) -> bool:
                 and r.terminal_id == session.terminal_id
                 and r.other.get("launch") == session.launch
                 and r.other["read"] > requested
-                for r in codex.live()
+                for r in codex.selectable()
             )
         time.sleep(0.05)
     return False

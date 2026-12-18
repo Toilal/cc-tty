@@ -42,18 +42,21 @@ def _live(entries: object) -> list[registry.SessionRecord]:
 
 
 def live() -> list[registry.SessionRecord]:
-    """One selectable tab per thread, preferring the latest live owner."""
-    active = _live(state.read_json(_index()))
+    """Keep live threads out of crash restore even with ambiguous ownership."""
     from cc_tty import bindings
 
-    selected = {r.session_id: r for r in active}
-    ambiguous = set()
-    for entry in bindings.live():
-        if entry.session_id in selected:
-            ambiguous.add(entry.session_id)
-        else:
-            selected[entry.session_id] = entry
-    return [r for key, r in selected.items() if key not in ambiguous]
+    active = _live(state.read_json(_index()))
+    # Existing local tracking selects the last attached live owner.
+    return [*{r.session_id: r for r in active}.values(), *bindings.live()]
+
+
+def selectable() -> list[registry.SessionRecord]:
+    """Never infer which shared client a duplicate thread belongs to."""
+    from collections import Counter
+
+    records = live()
+    counts = Counter(r.session_id for r in records)
+    return [record for record in records if counts[record.session_id] == 1]
 
 
 def _retire(
@@ -236,5 +239,5 @@ def tab_name(pid: int, key: str) -> str | None:
 
 def owns(pid: int, key: str) -> bool:
     return any(
-        record.claude_pid == pid and record.session_id == key for record in live()
+        record.claude_pid == pid and record.session_id == key for record in selectable()
     )

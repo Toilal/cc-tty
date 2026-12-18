@@ -75,7 +75,7 @@ def live(*, selected_pid: int | None = None) -> list[Session]:
                 remote_control=entry.remote_control,
                 handed_over_by=procs.environ_var(entry.pid, "CC_TTY_HANDED_OVER_BY"),
             )
-        for record in codex.live():
+        for record in codex.selectable():
             if record.claude_pid is None or (
                 selected_pid is not None and record.claude_pid != selected_pid
             ):
