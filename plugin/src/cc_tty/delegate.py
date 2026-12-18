@@ -97,7 +97,7 @@ def session_name_for(
     parent = opener(live, handed_over_by) if handed_over_by else None
     if parent is not None and not _same_repository(directory, parent.cwd):
         name = f"{parent.name or repos.name_for(parent.cwd)} > {name}"
-    return unique_session_name(name, taken_names(live))
+    return unique_session_name(runs.clean_name(name) or "session", taken_names(live))
 
 
 def _same_repository(directory: str | Path, other: str | Path) -> bool:

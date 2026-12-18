@@ -56,7 +56,9 @@ def new_tab_record(args: argparse.Namespace) -> runs.RunRecord | None:
         )
     handed_over_by = getattr(args, "handed_over_by", None)
     live = sessions.live()
-    name = args.name or delegate.session_name_for(directory, handed_over_by, live)
+    name = runs.clean_name(args.name or "") or delegate.session_name_for(
+        directory, handed_over_by, live
+    )
     if agent == "codex":
         if handed_over_by is not None:
             raise PlanError("--handed-over-by requires Claude Code")

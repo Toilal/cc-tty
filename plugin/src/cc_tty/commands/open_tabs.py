@@ -90,8 +90,11 @@ def build_plans(tabs: list[Any], save: bool, agent: str = "claude") -> list[TabP
         if prompt and command:
             raise PlanError(f"{where}: `prompt` and `run` exclude each other")
         name = _text(tab, "name", where)
-        if command is None and name is None:
-            name = delegate.unique_session_name(repos.name_for(directory), taken)
+        if command is None:
+            base = runs.clean_name(repos.name_for(directory)) or "session"
+            name = runs.clean_name(name or "") or delegate.unique_session_name(
+                base, taken
+            )
         taken.append(name)
         panes = tab.get("panes") or []
         if not isinstance(panes, list):
