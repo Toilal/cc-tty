@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from types import FrameType
 
-from cc_tty import claude, procs, registry, runs, sessions, state
+from cc_tty import agents, claude, naming, procs, registry, runs, sessions, state
 
 FOLLOW_INTERVAL_SECONDS = 5.0
 
@@ -303,10 +303,15 @@ def run(args: argparse.Namespace) -> int:
 
     prompt: str | None = None
 
+    claimed = False
+
     def started_here(record: runs.RunRecord) -> bool:
-        nonlocal prompt
+        nonlocal prompt, claimed
         if record.kind == "codex":
+            if record.pid is not None or record.end_reason is not None:
+                return False
             prompt, record.prompt = record.prompt, None
+        claimed = True
         record.pid, record.proc_start = pid, proc_start
         record.terminal_id = os.environ.get("GHOSTTY_SURFACE_ID")
         record.terminal_pid, record.terminal_start = terminal or (None, None)
@@ -317,6 +322,9 @@ def run(args: argparse.Namespace) -> int:
     if record is None:
         return _no_run(run_id)
 
+    if not claimed:
+        print("cc-tty: this Codex launch has already been used", file=sys.stderr)
+        return 1
     sys.stdout.write(title_sequence(record.name))
     sys.stdout.flush()
     shell = os.environ.get("SHELL") or "/bin/bash"
@@ -327,8 +335,24 @@ def run(args: argparse.Namespace) -> int:
         if record.kind == "codex":
             runs.end(run_id, runs.FAILED)
             return 1
+    thread = None
     if record.kind == "codex":
         argv = shlex.split(record.command)
+        if not record.session_id:
+            try:
+                thread = naming.create(
+                    argv[:-1],
+                    runs.command_env(record, os.environ),
+                    record.cwd,
+                    record.name,
+                )
+                key = agents.reference("codex", thread)
+                runs.follow(run_id, key, record.config_dir)
+                argv += ["-c", naming.TITLE, "resume", thread]
+            except OSError as error:
+                runs.end(run_id, runs.FAILED)
+                print(f"cc-tty: {error}", file=sys.stderr)
+                return 1
         if prompt is not None:
             argv.extend(["--", prompt])
         relayed: dict[str, str] = {}
@@ -343,6 +367,11 @@ def run(args: argparse.Namespace) -> int:
             raise
         runs.end(run_id, runs.FAILED)
         print(f"cc-tty: {error}", file=sys.stderr)
+        if thread:
+            print(
+                f"Run manually: command codex --no-daemon resume {thread}",
+                file=sys.stderr,
+            )
         return 1
     started.append(child)
 
@@ -355,6 +384,8 @@ def run(args: argparse.Namespace) -> int:
     if record.kind == "codex" and code:
         reason = runs.CHILD_SIGNAL if code < 0 else runs.FAILED
     runs.end(run_id, reason)
+    if getattr(args, "direct", False):
+        return code if code >= 0 else 128 - code
     if record.kind != "command" and code == 0:
         # Claude was quit (`/exit`): its tab goes with it.
         return 0

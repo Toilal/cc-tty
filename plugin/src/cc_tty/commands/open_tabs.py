@@ -72,7 +72,7 @@ def build_plans(tabs: list[Any], save: bool, agent: str = "claude") -> list[TabP
     """Checks the whole plan before recording anything."""
     specs = []
     live = sessions.live()
-    taken: list[str | None] = [s.name for s in live]
+    taken: list[str | None] = delegate.taken_names(live)
     parent = delegate.opener(live)
     remote_control = parent is not None and parent.remote_control
     for i, raw in enumerate(tabs, 1):
@@ -153,7 +153,8 @@ def run(args: argparse.Namespace) -> int:
     try:
         text = sys.stdin.read() if args.plan == "-" else Path(args.plan).read_text()
         window, tabs = read_plan(text)
-        plans = build_plans(tabs, save=not args.dry_run, agent=args.agent)
+        with delegate.allocation_lock():
+            plans = build_plans(tabs, save=not args.dry_run, agent=args.agent)
     except (OSError, PlanError) as error:
         print(f"cc-tty: {args.plan}: {error}", file=sys.stderr)
         return 1

@@ -283,7 +283,8 @@ def run(args: argparse.Namespace) -> int:
     try:
         specs = pane_specs(args)
         plan_panes(specs, ".", save=False)
-        record = new_tab_record(args)
+        with delegate.allocation_lock():
+            record = new_tab_record(args)
     except (PlanError, OSError) as error:
         print(f"cc-tty: {error}", file=sys.stderr)
         return 1

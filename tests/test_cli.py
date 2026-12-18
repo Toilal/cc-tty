@@ -305,6 +305,7 @@ USER_COMMANDS = [
     "restore",
     "doctor",
     "setup",
+    "codex-shell",
 ]
 INTERNAL_COMMANDS = {
     "route": ["/work/api"],

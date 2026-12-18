@@ -4,12 +4,24 @@ from __future__ import annotations
 
 import os
 import shlex
+import time
 from collections.abc import Iterable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 
-from cc_tty import accounts, agents, claude, procs, registry, repos, sessions
+from cc_tty import (
+    accounts,
+    agents,
+    claude,
+    locks,
+    procs,
+    registry,
+    repos,
+    runs,
+    sessions,
+)
 
 
 @dataclass
@@ -37,6 +49,25 @@ def route(path: str) -> Route:
         temporary=repos.is_temporary(directory),
         directory=str(directory),
     )
+
+
+def allocation_lock() -> AbstractContextManager[None]:
+    return locks.exclusive(registry.state_dir() / "allocation.lock", 15)
+
+
+def taken_names(live: list[sessions.Session]) -> list[str | None]:
+    """Reserve between plan publication and exec, then for the launcher lifetime."""
+    names = [s.name for s in live]
+    for tab in runs.all_records():
+        if tab.kind == "command" or tab.ended_at is not None:
+            continue
+        if (
+            tab.running
+            or tab.awaited
+            or (tab.pid is None and time.time() - tab.created_at < 90)
+        ):
+            names.append(tab.name)
+    return names
 
 
 def unique_session_name(base: str, taken: Iterable[str | None]) -> str:
@@ -71,7 +102,7 @@ def session_name_for(
     parent = opener(live, handed_over_by) if handed_over_by else None
     if parent is not None and not _same_repository(directory, parent.cwd):
         name = f"{parent.name or repos.name_for(parent.cwd)} > {name}"
-    return unique_session_name(name, (s.name for s in live))
+    return unique_session_name(name, taken_names(live))
 
 
 def _same_repository(directory: str | Path, other: str | Path) -> bool:

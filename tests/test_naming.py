@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+import pytest
+
+from cc_tty import delegate, runs
+from cc_tty.commands.codex_shell import SCRIPT
+from tests.test_commands import FAKE_SERVER
+from tests.test_runs import _exec_run
+
+
+@pytest.mark.spawns
+def test_timeout_stops_at_known_thread(isolated_home, monkeypatch):
+    binary = isolated_home / "codex"
+    binary.write_text(
+        f"#!{sys.executable}\nimport json,sys,time\n"
+        + FAKE_SERVER.replace(
+            "        if 'id'",
+            "        if msg.get('id') == 3: time.sleep(20)\n        if 'id'",
+        )
+    )
+    binary.chmod(0o700)
+    record = runs.create(
+        "codex", isolated_home, f"{binary} --no-daemon", "api", prompt="private"
+    )
+    command = _exec_run(record.run_id)
+    command[-1] = command[-1].replace(
+        "from cc_tty.cli",
+        "from cc_tty import naming; naming.TIMEOUT=1; from cc_tty.cli",
+    )
+    result = subprocess.run(command, capture_output=True, timeout=6)
+    assert result.returncode == 1
+    assert b"timed out" in result.stderr
+    assert b"resume 00000000-0000-0000-0000-000000000001" in result.stderr
+    assert b"private" not in result.stderr
+    assert (
+        b"already been used"
+        in subprocess.run(command, capture_output=True, timeout=4).stderr
+    )
+    assert (isolated_home / "rpc").read_text().count("thread/start") == 1
+    assert record.reload().end_reason == runs.FAILED
+    assert "api" not in delegate.taken_names([])
+
+
+@pytest.mark.spawns
+@pytest.mark.parametrize(
+    "args", [[], ["--no-daemon"], ["exec", "space here"], ["resume"], ["--version"]]
+)
+def test_shell_forwarding(isolated_home, args):
+    binary = isolated_home / "codex"
+    binary.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 31\n')
+    binary.chmod(0o700)
+    for call in ("codex", "command codex", "unset -f codex; codex"):
+        result = subprocess.run(
+            ["/bin/bash", "-c", SCRIPT + "\n" + call + ' "$@"', "shell", *args],
+            env={"PATH": str(isolated_home), "TERM_PROGRAM": "ghostty"},
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 31
+        assert result.stdout == "\n".join(args) + "\n"
+
+
+def test_pending_and_live_reservations(isolated_home):
+    base = isolated_home.name
+    first = runs.create("claude", isolated_home, "claude", base)
+    other = runs.create("codex", isolated_home, "codex", base + "2")
+    other.pid = os.getpid()
+    other.save()
+    assert delegate.session_name_for(isolated_home, live=[]) == base + "3"
+    runs.mark_closed(first)
+    assert delegate.session_name_for(isolated_home, live=[]) == base
+    assert other.reload().name == base + "2"
+    other.proc_start = "stale"
+    other.save()
+    assert other.name not in delegate.taken_names([])

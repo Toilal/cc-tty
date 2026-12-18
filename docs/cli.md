@@ -67,7 +67,7 @@ or a permission to answer) or `done` (its turn is over), `-` for a session that 
 reported none since the plugin loaded in it, and for command tabs. WHERE is the
 repository, and the directory inside it.
 
-Codex sessions keep the name chosen by `open-tab` or `open-tabs`. Sessions started by hand have names like `codex-api` and IDs starting with `codex_`. Use the full ID from `ps --json` if a name or prefix matches several tabs.
+Codex sessions keep the name chosen by `open-tab` or `open-tabs`. Without shell integration, sessions started by hand have names like `codex-api` and IDs starting with `codex_`. Use the full ID from `ps --json` if a name or prefix matches several tabs.
 
 ### `focus`
 
@@ -156,6 +156,27 @@ no `osascript` or Ghostty.app), `open-tab`, `open-tabs` and `split` open nothing
 they exit 1 with one line on stderr naming what is missing. `--dry-run` prints the
 commands they would run, terminal or not.
 
+### `codex-shell`
+
+To name conversations in the current Ghostty tab, add this line to
+`~/.bashrc` or `~/.zshrc` and start a fresh interactive shell.
+
+```sh
+eval "$(cc-tty codex-shell)"
+```
+
+Check that `type codex` reports a function. With the [Codex hooks](../README.md#optional-codex-cli-tracking)
+enabled, run `codex` or `codex --no-daemon` in a project subdirectory.
+The function uses `cc-tty codex-shell --launch` to name the conversation
+after the repository (otherwise the current directory). Additional sessions
+use the first free suffix starting at 2 across Claude and Codex.
+Check the title and `cc-tty ps` from another tab.
+
+Other arguments, non-interactive calls and calls outside Ghostty go directly to
+Codex. Use `command codex` to bypass the function. To uninstall, delete the
+line and start a fresh shell, or run `unset -f codex` and `unset CC_TTY_CODEX_SHELL`
+in the current one.
+
 ### `open-tab`
 
 ```sh
@@ -168,10 +189,13 @@ cc-tty open-tab /work/api --window               # ... in a new window
 ```
 
 Sessions default to Claude Code. Choose `--agent codex` to launch Codex CLI
-(tested with 0.172.0). cc-tty finds `codex` on your `PATH` before opening the tab
+(tested with 0.178.0). cc-tty finds `codex` on your `PATH` before opening the tab
 and also resolves `node` there for the npm launcher. It keeps your `CODEX_HOME` (default `~/.codex`). It uses `codex --no-daemon` so
 the session's hooks belong to that tab. Use the same flag when starting Codex
-by hand. A new conversation can start its hooks on the first turn.
+by hand. Fresh sessions use the local app server to create and name a thread
+before resuming its UUID with a spinner and thread name in the title. This
+changes no global settings. If naming fails, follow the recovery command
+in the tab to resume the known UUID or launch manually. Restore skips naming.
 
 Use `--prompt=--example` for a prompt starting with a dash. The launcher passes it
 as one argument after `--` and clears it from the private run record at startup.
