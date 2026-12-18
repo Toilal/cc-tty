@@ -58,6 +58,19 @@ def clients(monkeypatch, isolated_home):
     monkeypatch.setattr(procs, "info", table.get)
     # Use the fake process table on both platforms.
     monkeypatch.setattr(procs, "sys", SimpleNamespace(platform="linux"))
+
+    # Use an actual file descriptor and model its kernel snapshot.
+    proc = isolated_home / "proc"
+    for pid in (111, 222):
+        (proc / str(pid)).mkdir(parents=True)
+        (proc / str(pid) / "stat").write_text(str(pid))
+
+    def image(fd):
+        pid = int(os.pread(fd, 16, 0))
+        return table.get(pid), overrides[pid]
+
+    monkeypatch.setattr(procs, "PROC", proc)
+    monkeypatch.setattr(procs, "_linux_image", image)
     monkeypatch.setattr(procs, "tty_of", devices.get)
     monkeypatch.setattr(procs, "environ_var", lambda pid, k: env[pid].get(k))
     monkeypatch.setattr(procs, "codex_server", lambda: "777:server")
@@ -913,6 +926,14 @@ def test_move_after_ownership_scan(clients, monkeypatch, event, answer):
         "focus",
         "exit",
         "exit_final",
+        "focus_final",
+        "typing_final",
+        "resume_final",
+        "binding_typing",
+        "binding_resume",
+        "late_resume",
+        "late_duplicate",
+        "late_key",
         "reuse_final",
         "exec_final",
         "new_args_final",
@@ -935,6 +956,8 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
         codex.record({"hook_event_name": name, "session_id": thread, "turn_id": "one"})
         clients.read(111, thread)
 
+    previous = str(uuid4())
+    clients.read(111, previous)
     send("Stop")
     attention.set_options(key, "all")
     [target] = sessions.live()
@@ -953,15 +976,54 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
     samples = 0
     title = "source"
 
+    typed = False
+    reads = 0
+    original = state.read_json
+
+    def read_binding(path):
+        nonlocal typed, reads
+        data = original(path)
+        if path == bindings.path(target.launch) and samples >= 2:
+            reads += 1
+            if reads == 2:
+                if event == "binding_typing":
+                    typed = True
+                if event == "binding_resume":
+                    clients.read(111, previous)
+        return data
+
+    monkeypatch.setattr(state, "read_json", read_binding)
+    original_version = attention.version
+
+    def version(*args):
+        result = original_version(*args)
+        if samples == 3:
+            if event == "late_resume":
+                clients.read(111, previous)
+            if event == "late_duplicate":
+                clients.read(222, thread)
+            if event == "late_key":
+                state.write_text(files.state_dir() / "keyboard", str(now + 2))
+        return result
+
+    monkeypatch.setattr(attention, "version", version)
+
     def idle():
         nonlocal samples, title
         samples += 1
+        if samples == 3:
+            if event == "focus_final":
+                title = "elsewhere"
+            if event == "typing_final" or typed:
+                return 0
+            if event == "resume_final":
+                clients.read(111, previous)
         if samples == 3 and event == "exit_final":
             clients.table.pop(111)
         if samples == 3 and event == "exec_final":
             clients.table[111] = procs.ProcInfo(101, "sh", "start-111")
         if samples == 3 and event == "new_args_final":
-            monkeypatch.setattr(procs, "_codex_args", lambda pid: ["app-server"])
+            clients.overrides[111] = "tui.status_line=[]"
         if samples == 3 and event == "reuse_final":
             clients.table[111] = procs.ProcInfo(101, "codex", "new")
         if samples == 2 and event == "approval":
@@ -1124,11 +1186,9 @@ def test_no_process_query_after_input(clients, monkeypatch, event):
 
         monkeypatch.setattr(procs, "watch_process", watch)
 
-    original = procs.is_alive
-
-    def ps(pid, start):
+    def intercept(original, pid, *args):
         nonlocal late
-        result = original(pid, start)
+        result = original(pid, *args)
         if pid == 111 and samples >= 3 and not late and event != "quiet":
             late = True
             if event == "exit":
@@ -1137,7 +1197,10 @@ def test_no_process_query_after_input(clients, monkeypatch, event):
                 clients.read(pid, other)
         return result
 
-    monkeypatch.setattr(procs, "is_alive", ps)
+    from functools import partial
+
+    for name in ("is_alive", "info", "_codex_args"):
+        monkeypatch.setattr(procs, name, partial(intercept, getattr(procs, name)))
     monkeypatch.setattr(manager.backend, "focused_title", lambda: "source")
     monkeypatch.setattr(watcher.idle, "seconds", idle)
     live = [source, target]

@@ -66,6 +66,10 @@ skips the target. Activity remains visible during the usual ten-second window.
 Verified sessions also appear in Claude's band and the waiting queue.
 The same manual approval and opt-in completion switches described below
 apply. Use `cc-tty next` to visit a pending approval from another terminal.
+Before an automatic switch, cc-tty checks for input and changes to the
+displayed thread, activity and process. These checks and Ghostty's focus
+command are separate operations. A change after the last observation
+cannot cancel a command already being dispatched.
 
 ### Local sessions
 

@@ -184,13 +184,31 @@ def proc_start(pid: int) -> str | None:
     return found.start if found else None
 
 
+def _linux_image(fd: int) -> tuple[bytes, ...] | None:
+    """One kernel snapshot on the original task, including its executable.
+
+    Compare comm, start tick, code and stack addresses, and argument and
+    environment boundaries (proc_pid_stat fields 2, 22, 26-28 and 48-51).
+    An exec keeps the start tick. A zombie can still have a readable comm.
+    """
+    try:
+        name, _, row = os.pread(fd, 4096, 0).rpartition(b")")
+    except OSError:
+        return None
+    fields = row.split()
+    if len(fields) < 49 or fields[0] in (b"Z", b"X") or fields[25] == b"0":
+        return None
+    return (name, fields[19], *fields[23:26], *fields[45:49])
+
+
 @contextlib.contextmanager
 def watch_process(pid: int) -> Iterator[Callable[[], bool]]:
     """Arm before validating ownership, then check without spawning ps.
 
     On macOS a ps row can be stale by the time the subprocess returns.
     The kernel reports an exit or exec even if another client reuses
-    the PID. Linux exposes the current lifetime directly through /proc.
+    the PID. Linux opens stat once so that a later process with the
+    same PID cannot answer the final poll.
     """
     if sys.platform == "darwin":
         with contextlib.closing(select.kqueue()) as queue:
@@ -203,16 +221,10 @@ def watch_process(pid: int) -> Iterator[Callable[[], bool]]:
             changed = queue.control([event], 1, 0)
             yield lambda: not changed and not queue.control(None, 1, 0)
     else:
-        process, args = info(pid), _codex_args(pid)
-        # exec keeps the PID and start tick. Check the command and the
-        # launch marker as well, even for another Codex invocation.
-        yield (
-            lambda: (
-                process is not None
-                and _codex_args(pid) == args
-                and info(pid) == process
-            )
-        )
+        with (PROC / str(pid) / "stat").open("rb", buffering=0) as task:
+            fd = task.fileno()
+            image = _linux_image(fd)
+            yield lambda: image is not None and _linux_image(fd) == image
 
 
 def is_alive(pid: int, start: str | None) -> bool:

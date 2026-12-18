@@ -406,14 +406,55 @@ def test_the_boot_time_of_this_machine_is_before_this_test_started():
 
 @pytest.mark.spawns
 def test_client_watch_observes_a_real_exit() -> None:
-    with (
-        subprocess.Popen(
-            ["cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
-        ) as child,
-        procs.watch_process(child.pid) as alive,
-    ):
-        assert alive()
+    with subprocess.Popen(
+        ["cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as child:
         assert child.stdin is not None
-        child.stdin.close()
-        child.wait(timeout=5)
-        assert not alive()
+        assert child.stdout is not None
+        child.stdin.write(b"ready\n")
+        child.stdin.flush()
+        assert child.stdout.readline() == b"ready\n"
+        with procs.watch_process(child.pid) as alive:
+            assert alive()
+            child.stdin.close()
+            child.wait(timeout=5)
+            assert not alive()
+
+
+@pytest.mark.spawns
+@pytest.mark.skipif(not procs.LINUX, reason="Linux process images")
+@pytest.mark.parametrize("event", ["exit", "exec", "live"])
+def test_linux_watch_process_image(event, monkeypatch):
+    import os
+
+    # Start as a shell, then keep it, replace it or leave an unreaped zombie.
+    with subprocess.Popen(
+        [
+            "sh",
+            "-c",
+            'echo ready; read x; case "$x" in exec) exec cat;; live) cat;; esac',
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as child:
+        assert child.stdin is not None
+        assert child.stdout is not None
+        assert child.stdout.readline() == b"ready\n"
+        with procs.watch_process(child.pid) as alive:
+            child.stdin.write((event + "\n").encode())
+            child.stdin.flush()
+            if event == "exit":
+                os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+            else:
+                child.stdin.write(b"ready\n")
+                child.stdin.flush()
+                assert child.stdout.readline() == b"ready\n"
+
+            # Poll only the armed watch. No fresh process enumeration or argv
+            # lookup is safe after the input and binding checks.
+            def unexpected(*args):
+                pytest.fail("late process lookup")
+
+            monkeypatch.setattr(procs, "info", unexpected)
+            monkeypatch.setattr(procs, "_codex_args", unexpected)
+            assert alive() == (event == "live")
