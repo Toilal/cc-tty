@@ -267,3 +267,52 @@ def test_launch(monkeypatch, isolated_home):
             main(["codex", *args])
         assert calls[-1] == (["/bin/codex", *args], None)
     assert start == [["/bin/codex", "app-server", "daemon", "start"]] * 2
+
+
+@pytest.mark.parametrize(
+    "event",
+    ["none", "typing", "approval", "focus", "unknown", "paused", "disabled", "cancel"],
+)
+def test_shared_switch_rechecks(clients, monkeypatch, event):
+    from cc_tty.waiting import files
+
+    thread = str(uuid4())
+    key = "codex_" + thread
+    clients.read(111, thread)
+    [target] = sessions.live()
+    source = sessions.Session(
+        "source", 901, "/work", "source", None, None, None, "original", True
+    )
+    manager = watcher.Watcher(terminals.backend())
+    states = {
+        sid: attention.Attention("done", auto_switch="all") for sid in ("source", key)
+    }
+
+    def snapshot(changed):
+        current = event if changed else "none"
+        if current == "approval":
+            states[key].state = "waiting"
+        if current == "disabled":
+            states[key].auto_switch = "off"
+        return watcher.Seen(
+            100,
+            [source, target],
+            states,
+            current != "unknown",
+            20,
+            99 if current == "typing" else 10,
+            "source",
+            None if current == "focus" else "source",
+            roster.queue([target], states),
+            None,
+            current == "paused",
+        )
+
+    original = snapshot(False)
+    monkeypatch.setattr(manager, "observe", lambda now: snapshot(True))
+    monkeypatch.setattr(
+        files, "take_cancel", lambda: "cancel" if event == "cancel" else None
+    )
+    manager.pending = files.Pending("source", key, "tab", "done", 90, 95)
+    manager._switch(manager.pending, original)
+    assert clients.targets == (["111"] if event == "none" else [])

@@ -453,10 +453,14 @@ class MacOSBackend:
             return None
         return Terminal(ids[0], "", "")
 
-    def focus(self, session: Session) -> bool:
+    def focus(
+        self, session: Session, *, allowed: Callable[[], bool] | None = None
+    ) -> bool:
         try:
             terminal = self._target(session)
             if terminal is None:
+                return False
+            if allowed and not allowed():
                 return False
             return osascript(ON_TERMINAL, "focus", terminal.id) == "ok"
         except Error:

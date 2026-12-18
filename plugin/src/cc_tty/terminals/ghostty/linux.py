@@ -527,8 +527,12 @@ class LinuxBackend:
             time.sleep(CALLER_FOCUS_DELAY)
         return bool(surface)
 
-    def focus(self, session: Session) -> bool:
+    def focus(
+        self, session: Session, *, allowed: Callable[[], bool] | None = None
+    ) -> bool:
         if not session.terminal_id or not bindings.confirm(session):
+            return False
+        if allowed and not allowed():
             return False
         try:
             self.present_surface(session.terminal_id)
