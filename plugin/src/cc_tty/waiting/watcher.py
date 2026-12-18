@@ -426,18 +426,22 @@ class Watcher:
             # may have moved on during that wait.
             self._live_at = float("-inf")
             fresh = self.observe(time.time())
-            here = fresh.states.get(pending.from_session)
+            if (
+                fresh.by_id.get(pending.to_session) != target
+                or fresh.input_after(pending.announced_at)
+                or self.activity.input_after(pending.announced_at)
+                or files.take_cancel()
+            ):
+                return False
+            # Reuse the announcement rules, including the unattended return
+            # from an unanswered question, with the original countdown.
+            home = self.home if self.home in fresh.by_id else None
+            proposed = decide(fresh, None, home, self.switched_while_idle).announce
             return (
-                fresh.by_id.get(pending.to_session) == target
-                and not fresh.input_after(pending.announced_at)
-                and not self.activity.input_after(pending.announced_at)
-                and not files.take_cancel()
-                and here is not None
-                and here.auto_switch != attention.SETTING_OFF
-                and here.state != attention.WAITING
-                and fresh.idle_for >= here.delay
-                and decide(fresh, pending, self.home, self.switched_while_idle).switch
-                == pending
+                proposed is not None
+                and proposed.from_session == pending.from_session
+                and proposed.to_session == pending.to_session
+                and proposed.kind == pending.kind
             )
 
         focused = (
