@@ -285,3 +285,24 @@ def prune(max_age_seconds: float) -> None:
                 path.unlink()
         except OSError:
             continue
+
+
+def display(key: str, pid: int, start: str, value: str, since: float) -> bool:
+    """Mirror folded activity once, preserving visits and switch preferences."""
+    path = _path(key, pid)
+    changed = False
+
+    def change(data: Any) -> Any:
+        nonlocal changed
+        item = _parse(path, data) or Attention("", at=-1)
+        if (item.state, item.at) == (value, since):
+            return None
+        item.state = value
+        item.at = since
+        item.served = not value
+        item.other.update(codex_pid=pid, codex_start=start)
+        changed = True
+        return state.as_data(item)
+
+    state.update(path, change)
+    return changed

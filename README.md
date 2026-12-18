@@ -133,7 +133,8 @@ status line provider** → **cc-tty**. Open a second tracked session and submit
 a first prompt to see the [two-line band](https://github.com/Toilal/cc-tty/blob/main/docs/band.md#codex-activity).
 With the shared daemon, displayed threads appear in Codex footers in the same
 Codex home. They expire after ten seconds without a refresh. For tab navigation,
-Claude's band and restore, launch `codex --no-daemon`.
+install the shell CLI and launch [`cc-tty codex`](https://github.com/Toilal/cc-tty/blob/main/docs/cli.md#codex)
+in each Ghostty tab. For crash restore, keep using `codex --no-daemon`.
 Try `$cc-tty:sessions` to list sessions, focus one or visit the next waiting
 tab, `$cc-tty:tab` for a new Codex tab and `$cc-tty:doctor` to check the setup.
 

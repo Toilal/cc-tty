@@ -30,6 +30,9 @@ def run(args: argparse.Namespace) -> int:
     session = one_session(args.session)
     if session is None:
         return 1
+    if session.launch:
+        print("cc-tty: close shared Codex from its own tab", file=sys.stderr)
+        return 1
     if session.pid == procs.find_claude_pid() or (
         session.agent == "codex" and procs.has_ancestor(session.pid)
     ):

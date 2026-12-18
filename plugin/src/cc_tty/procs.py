@@ -507,7 +507,7 @@ def has_ancestor(target: int) -> bool:
     return False
 
 
-def _interactive_codex(args: list[str]) -> bool:
+def _interactive_codex(args: list[str], *, shared: bool = False) -> bool:
     # Process native argv, never words from a flattened prompt.
     values = {
         "-c",
@@ -577,4 +577,57 @@ def _interactive_codex(args: list[str]) -> bool:
             "help",
         }:
             return False
-    return local
+    return local != shared
+
+
+def shared_client(root: int, token: str) -> tuple[int, str] | None:
+    """The native TUI, directly exec'd or run by the npm shim."""
+    found = info(root)
+    if not found:
+        return None
+    pid = root
+    if found.comm != "codex":
+        if LINUX:
+            try:
+                children = (
+                    (PROC / str(root) / "task" / str(root) / "children")
+                    .read_text()
+                    .split()
+                )
+            except OSError:
+                return None
+            candidates = [
+                int(child)
+                for child in children
+                if child.isdigit() and _comm(int(child)) == "codex"
+            ]
+        else:
+            candidates = [
+                p
+                for p, proc in (_snapshot.table or _ps_table() or {}).items()
+                if proc.parent == root and proc.comm == "codex"
+            ]
+        if len(candidates) != 1:
+            return None
+        pid = candidates[0]
+        found = info(pid)
+        if not found or found.parent != root:
+            return None
+    args = _codex_args(pid)
+    if (
+        args[:4] != ["--remote", "unix://", "--profile", f"cc-tty-{token}"]
+        or not _interactive_codex(args, shared=True)
+        or environ_var(pid, "CC_TTY_CLIENT") != token
+    ):
+        return None
+    # An existing terminal device alone does not distinguish background jobs.
+    if LINUX:
+        try:
+            fields = (PROC / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+            if fields[2] != fields[5]:
+                return None
+        except (OSError, IndexError):
+            return None
+    elif "+" not in (_ps(pid, "stat") or ""):
+        return None
+    return (pid, found.start) if info(pid) == found else None

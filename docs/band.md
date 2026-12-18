@@ -47,9 +47,22 @@ Each daemon writes to its own files so a late update cannot replace newer data.
 Each hook appends its turn ID, activity and timestamps to a per-thread journal.
 The footer reads new records and replays the journal if an older event arrives late.
 
-Codex footers append shared threads in thread ID order after the local watcher list. Shared threads
-are view-only and do not appear in Claude's band, navigation or restore. The
-daemon cannot identify the client's terminal, so the footer assumes 60 columns.
+Codex footers append shared threads in thread ID order after the local watcher list. The
+footer assumes 60 columns. Ordinary shared sessions are view-only.
+
+For [`cc-tty codex`](cli.md#codex), each status line read associates the displayed
+thread with the random launch ID in its client profile. cc-tty checks the
+foreground client, process start, terminal device and Ghostty surface. It
+keeps one private file per launch under `codex/clients`, with those identifiers,
+workspace, Codex home, server and refresh time. A later launch removes files
+older than a day for clients that have exited. A binding expires after four
+seconds without refresh. Each focus waits up to 2.5 seconds for a fresh read.
+When the thread changes or no unique binding can be confirmed, navigation
+skips the target. Activity remains visible during the usual ten-second window.
+
+Verified sessions also appear in Claude's band and the waiting queue.
+The same manual approval and opt-in completion switches described below
+apply. Use `cc-tty next` to visit a pending approval from another terminal.
 
 ### Local sessions
 

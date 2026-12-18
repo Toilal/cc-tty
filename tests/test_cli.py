@@ -292,6 +292,7 @@ def test_closed_and_scan_exclude_each_other(isolated_home: Path) -> None:
 
 
 USER_COMMANDS = [
+    "codex",
     "ps",
     "focus",
     "waiting",

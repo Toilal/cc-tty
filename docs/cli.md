@@ -16,6 +16,29 @@ or without its `▶ `.
 
 ## Sessions
 
+### `codex`
+
+Launch the shared Codex CLI directly in a Ghostty tab with the cc-tty plugin
+installed and selected in `/statusline`. Trust its activity hooks. Use matching
+versions of the shell CLI and the plugin. Tested with Codex 0.178.0.
+Requires Ghostty 1.4 or newer for terminal identification on macOS.
+
+```sh
+cc-tty codex
+cc-tty codex resume --last
+cc-tty ps --json
+cc-tty focus codex_UUID
+```
+
+Use a full ID from the list when two tabs share a repository. The launcher
+starts the local daemon if needed, connects over its Unix socket and passes
+a fresh profile name to the client. The empty profile layers over the base
+configuration. The launcher writes no profile or global configuration file.
+Explicit profile, config, remote or `--no-daemon` options pass through to
+Codex unchanged and disable this shared navigation path. Ordinary `codex`
+keeps the [shared band](band.md#shared-daemon) without verified focus.
+Close shared sessions in Codex itself. The launcher does not add crash restore.
+
 ### `ps`
 
 ```sh

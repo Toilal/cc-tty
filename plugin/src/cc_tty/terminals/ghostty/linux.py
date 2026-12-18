@@ -37,7 +37,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from cc_tty import dbus, layout, locks, procs, registry, runs, sessions, state
+from cc_tty import bindings, dbus, layout, locks, procs, registry, runs, sessions, state
 from cc_tty.sessions import Session
 from cc_tty.terminals import (
     Beside,
@@ -528,7 +528,7 @@ class LinuxBackend:
         return bool(surface)
 
     def focus(self, session: Session) -> bool:
-        if not session.terminal_id:
+        if not session.terminal_id or not bindings.confirm(session):
             return False
         try:
             self.present_surface(session.terminal_id)

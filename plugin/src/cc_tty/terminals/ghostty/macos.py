@@ -21,7 +21,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from cc_tty import codex, layout, procs, sessions
+from cc_tty import bindings, codex, layout, procs, sessions
 from cc_tty.sessions import Session
 from cc_tty.terminals import (
     Beside,
@@ -446,6 +446,8 @@ class MacOSBackend:
             if row.partition("\t")[2] == device
         ]
         if len(ids) != 1 or not ids[0]:
+            return None
+        if not bindings.confirm(session):
             return None
         if session.agent == "codex" and not codex.owns(session.pid, session.session_id):
             return None
