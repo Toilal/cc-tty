@@ -75,9 +75,9 @@ class Backend(Protocol):
         holds; None when it cannot be told."""
 
     def focus(
-        self, session: Session, *, allowed: Callable[[], bool] | None = None
+        self, session: Session, *, allowed: Callable[[], str | None] | None = None
     ) -> bool:
-        """Run allowed after resolving the target, just before presenting it."""
+        """After resolving the target, require allowed to return the source title."""
 
     def close(self, session: Session, closing: Callable[[], None]) -> bool:
         """Close a session's terminal (tab or pane), calling `closing` once it is

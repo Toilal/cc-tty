@@ -469,12 +469,12 @@ class Watcher:
         # not separate the final process check from presenting the tab.
         try:
             with procs.watch_process(target.pid) as alive:
-                return self.backend.focus(
-                    target,
-                    allowed=lambda: (
-                        self._eligible_move(target, source, since, eligible) and alive()
-                    ),
-                )
+
+                def allowed() -> str | None:
+                    title = self._eligible_move(target, source, since, eligible)
+                    return title if title and alive() else None
+
+                return self.backend.focus(target, allowed=allowed)
         except OSError:
             return False
 
@@ -484,7 +484,7 @@ class Watcher:
         source: str,
         since: float,
         eligible: Callable[[Seen], bool],
-    ) -> bool:
+    ) -> str | None:
         """Require two independent observations to authorize the same move.
 
         The desktop, provider and watcher files cannot be read atomically.
@@ -495,7 +495,7 @@ class Watcher:
             # Process inspection can block on macOS. Finish it before
             # sampling input and deciding which question has priority.
             if not codex.owns(target.pid, target.session_id):
-                return False
+                return None
             self._live_at = float("-inf")
             now = time.time()
             live = self.live(now)
@@ -517,12 +517,12 @@ class Watcher:
                 or (files.last_keystroke() or 0) > since
                 or version != attention.version(live, source, target.session_id)
             ):
-                return False
+                return None
         # Parse the local records before the last desktop sample. The
         # files are atomically replaced, so a change while reading them
         # or sampling the desktop invalidates the whole observation.
         records = _move_records()
-        return (
+        if not (
             bindings.displayed(target)
             and not files.take_cancel()
             and eligible(fresh)
@@ -531,11 +531,23 @@ class Watcher:
             and (files.last_keystroke() or 0) <= since
             and self.sample(time.time())
             and not self.activity.input_after(since)
-            and roster.focused_session(self.backend.focused_title(), fresh.live)
-            == source
+        ):
+            return None
+        # The title query and local record scans may block while the user
+        # types. Sample input after them, then guard against publications
+        # during that sample. macOS checks the title in the focus script too.
+        title = self.backend.focused_title()
+        if (
+            roster.focused_session(title, fresh.live) == source
             and version == attention.version(live, source, target.session_id)
             and records == _move_records()
-        )
+            and self.sample(time.time())
+            and not self.activity.input_after(since)
+            and version == attention.version(live, source, target.session_id)
+            and records == _move_records()
+        ):
+            return title
+        return None
 
     def _switch(self, pending: files.Pending, seen: Seen) -> None:
         target = seen.by_id[pending.to_session]

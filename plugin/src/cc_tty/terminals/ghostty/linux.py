@@ -528,7 +528,7 @@ class LinuxBackend:
         return bool(surface)
 
     def focus(
-        self, session: Session, *, allowed: Callable[[], bool] | None = None
+        self, session: Session, *, allowed: Callable[[], str | None] | None = None
     ) -> bool:
         if not session.terminal_id or not bindings.confirm(session):
             return False

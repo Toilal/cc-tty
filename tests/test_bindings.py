@@ -926,6 +926,9 @@ def test_move_after_ownership_scan(clients, monkeypatch, event, answer):
         "focus",
         "exit",
         "exit_final",
+        "title_typing",
+        "records_typing",
+        "unknown_idle",
         "focus_final",
         "typing_final",
         "resume_final",
@@ -996,8 +999,11 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
     original_version = attention.version
 
     def version(*args):
+        nonlocal typed
         result = original_version(*args)
-        if samples == 3:
+        if samples >= 3:
+            if event == "records_typing":
+                typed = True
             if event == "late_resume":
                 clients.read(111, previous)
             if event == "late_duplicate":
@@ -1014,10 +1020,12 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
         if samples == 3:
             if event == "focus_final":
                 title = "elsewhere"
-            if event == "typing_final" or typed:
+            if event == "typing_final":
                 return 0
             if event == "resume_final":
                 clients.read(111, previous)
+        if samples == 4 and event == "unknown_idle":
+            return None
         if samples == 3 and event == "exit_final":
             clients.table.pop(111)
         if samples == 3 and event == "exec_final":
@@ -1053,7 +1061,7 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
                 clients.read(222, thread)
             if event == "unsupported":
                 attention.record("other", "waiting", auto_switch="all")
-        return 40
+        return 0 if typed else 40
 
     other.in_supported_terminal = event != "unsupported"
     live = [source, target] if event == "new" else [source, target, other]
@@ -1063,7 +1071,14 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
             attention.record("other", "waiting", auto_switch="all")
 
     monkeypatch.setattr(files, "take_cancel", cancel)
-    monkeypatch.setattr(manager.backend, "focused_title", lambda: title)
+
+    def focused_title():
+        nonlocal typed
+        if samples >= 3 and event == "title_typing":
+            typed = True
+        return title
+
+    monkeypatch.setattr(manager.backend, "focused_title", focused_title)
     monkeypatch.setattr(sessions, "live", lambda: live)
     monkeypatch.setattr(watcher.idle, "seconds", idle)
     seen = watcher.Seen(
@@ -1093,7 +1108,7 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
         assert not clients.targets
 
 
-@pytest.mark.parametrize("event", ["quiet", "typing", "approval"])
+@pytest.mark.parametrize("event", ["quiet", "typing", "approval", "focus_during_idle"])
 def test_mac_lookup_before_confirmation(clients, monkeypatch, event):
     from cc_tty.waiting import files
 
@@ -1115,12 +1130,28 @@ def test_mac_lookup_before_confirmation(clients, monkeypatch, event):
     now = watcher.time.time()
     typed = False
 
+    samples = 0
+    title = "source"
+
+    def idle():
+        nonlocal samples, title
+        samples += 1
+        if samples == 4 and event == "focus_during_idle":
+            title = "elsewhere"
+        return 0 if typed else 40
+
     def apple(script, *args):
         nonlocal typed
         if script == macos.LIST_TERMINAL_TTYS:
             return "a\t/dev/ttys111"
         if script == macos.FOCUSED_TITLE:
-            return "source"
+            return title
+        if (
+            script == macos.FOCUS_AT
+            and "name of front window" in script
+            and title != args[4]
+        ):
+            return ""
         if "repeat with w in windows" in script:
             typed = event == "typing"
             if event == "approval":
@@ -1133,7 +1164,7 @@ def test_mac_lookup_before_confirmation(clients, monkeypatch, event):
     live = [source, target]
     monkeypatch.setattr(macos, "osascript", apple)
     monkeypatch.setattr(sessions, "live", lambda: live)
-    monkeypatch.setattr(watcher.idle, "seconds", lambda: 0 if typed else 40)
+    monkeypatch.setattr(watcher.idle, "seconds", idle)
     seen = watcher.Seen(
         now,
         live,
@@ -1149,7 +1180,9 @@ def test_mac_lookup_before_confirmation(clients, monkeypatch, event):
     )
     manager.pending = files.Pending("source", key, "tab", "done", now - 6, now - 1)
     manager._switch(manager.pending, seen)
-    assert clients.targets == ([("a", "1", "2", "3")] if event == "quiet" else [])
+    assert clients.targets == (
+        [("a", "1", "2", "3", "source")] if event == "quiet" else []
+    )
 
 
 @pytest.mark.parametrize("event", ["quiet", "exit", "typing", "resume"])
