@@ -54,6 +54,11 @@ def allocation_lock() -> AbstractContextManager[None]:
     return locks.exclusive(registry.state_dir() / "allocation.lock", 15)
 
 
+def claim_lock() -> AbstractContextManager[None]:
+    """Only for the final expiry check and publishing or observing a PID."""
+    return locks.exclusive(registry.state_dir() / "claim.lock", 15)
+
+
 def taken_names(live: list[sessions.Session]) -> list[str | None]:
     """Reserve between plan publication and exec, then for the launcher lifetime."""
     names = [s.name for s in live]
@@ -61,7 +66,15 @@ def taken_names(live: list[sessions.Session]) -> list[str | None]:
     for tab in runs.all_records():
         if tab.kind == "command" or tab.ended_at is not None:
             continue
-        if tab.running or tab.awaited or tab.pending_launch(held):
+        if tab.pending_launch(held) or tab.awaited:
+            names.append(tab.name)
+            continue
+        if tab.kind == "codex" and tab.pid is None:
+            # A launcher may have passed its own expiry check just before
+            # this scan. Wait for its PID to be visible before reusing a name.
+            with claim_lock():
+                tab = tab.reload()
+        if tab.running:
             names.append(tab.name)
     return names
 

@@ -196,7 +196,7 @@ def test_claim_and_expiry_are_serialized(isolated_home, monkeypatch):
         valid = original(record)
         with (
             pytest.raises(locks.Held),
-            locks.exclusive(registry.state_dir() / "allocation.lock", 0),
+            locks.exclusive(registry.state_dir() / "claim.lock", 0),
         ):
             pass
         return valid
@@ -229,35 +229,49 @@ def test_slow_plan_handoff_uses_one_deadline(isolated_home, monkeypatch):
     assert not list(runs.runs_dir().glob(".opening-*"))
 
 
-@pytest.mark.parametrize("expires", [False, True])
-def test_claim_contention(isolated_home, monkeypatch, expires):
-    from contextlib import contextmanager
+@pytest.mark.parametrize(
+    ("age", "held"), [(0, False), (89, False), (100, False), (100, True)]
+)
+def test_claim_contention(isolated_home, monkeypatch, age, held, fake_clock):
     from types import SimpleNamespace
 
-    from cc_tty import locks
     from cc_tty.commands import exec_run
 
     tab = runs.create("codex", isolated_home, "codex --no-daemon", "api")
-    original = delegate.allocation_lock
+    fake_clock.slept = age
+    monkeypatch.setattr(runs, "time", fake_clock)
     calls = []
-
-    @contextmanager
-    def busy():
-        calls.append("lock")
-        if len(calls) == 1:
-            if expires:
-                monkeypatch.setattr(runs.time, "time", lambda: tab.created_at + 100)
-            raise locks.Held("another plan")
-        with original():
-            yield
 
     def create(*args):
         calls.append("helper")
         raise OSError("no helper")
 
-    monkeypatch.setattr(delegate, "allocation_lock", busy)
     monkeypatch.setattr(exec_run.naming, "create", create)
     monkeypatch.setattr(exec_run.signal, "signal", lambda *a: None)
     monkeypatch.chdir(isolated_home)
-    assert exec_run.run(SimpleNamespace(run_id=tab.run_id, direct=True)) == 1
-    assert calls == (["lock"] if expires else ["lock", "lock", "helper"])
+    # A slow independent plan owns the allocator for longer than the handoff.
+    with runs.hold_names([tab] if held else []), delegate.allocation_lock():
+        assert exec_run.run(SimpleNamespace(run_id=tab.run_id, direct=True)) == 1
+    assert calls == (["helper"] if held or age < 90 else [])
+
+
+def test_allocator_rechecks_expired_claim(isolated_home, monkeypatch, fake_clock):
+    from contextlib import contextmanager
+
+    tab = runs.create("codex", isolated_home, "codex --no-daemon", "api")
+    original = delegate.claim_lock
+    monkeypatch.setattr(runs, "time", fake_clock)
+    fake_clock.slept = 100
+
+    @contextmanager
+    def after_claim():
+        # The allocator read the expired snapshot while a launcher that had
+        # claimed in time was still publishing its PID.
+        with original():
+            tab.pid = os.getpid()
+            tab.save()
+        with original():
+            yield
+
+    monkeypatch.setattr(delegate, "claim_lock", after_claim)
+    assert delegate.taken_names([]) == ["api"]
