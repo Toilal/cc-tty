@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import selectors
+import shlex
 import signal
 import subprocess
 import time
@@ -62,6 +63,18 @@ class Server:
             raise TimeoutError
 
 
+def recovery(command: list[str], env: dict[str, str], thread: str | None) -> str:
+    """The terminal may inherit neither the original PATH nor CODEX_HOME."""
+    argv = ["env"]
+    if env.get("CODEX_HOME"):
+        argv.append("CODEX_HOME=" + env["CODEX_HOME"])
+    argv.extend(command)
+    argv.append("--no-daemon")
+    if thread:
+        argv.extend(["resume", thread])
+    return shlex.join(argv)
+
+
 def create(command: list[str], env: dict[str, str], cwd: str, name: str) -> str:
     """Never retry a request that may already have created a thread."""
     thread = None
@@ -90,11 +103,7 @@ def create(command: list[str], env: dict[str, str], cwd: str, name: str) -> str:
                     os.killpg(process.pid, signal.SIGKILL)
     except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
         reason = "timed out" if isinstance(error, TimeoutError) else "failed"
-        recovery = (
-            f"command codex --no-daemon resume {thread}"
-            if thread
-            else "command codex --no-daemon"
-        )
+        line = recovery(command, env, thread)
         raise OSError(
-            f"Codex naming {reason}. Run manually in this directory: {recovery}"
+            f"Codex naming {reason}. Run manually in this directory: {line}"
         ) from None
