@@ -227,3 +227,37 @@ def test_slow_plan_handoff_uses_one_deadline(isolated_home, monkeypatch):
     monkeypatch.setattr(runs.time, "time", lambda: now)
     assert not any(tab.pending_launch() for tab in tabs)
     assert not list(runs.runs_dir().glob(".opening-*"))
+
+
+@pytest.mark.parametrize("expires", [False, True])
+def test_claim_contention(isolated_home, monkeypatch, expires):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from cc_tty import locks
+    from cc_tty.commands import exec_run
+
+    tab = runs.create("codex", isolated_home, "codex --no-daemon", "api")
+    original = delegate.allocation_lock
+    calls = []
+
+    @contextmanager
+    def busy():
+        calls.append("lock")
+        if len(calls) == 1:
+            if expires:
+                monkeypatch.setattr(runs.time, "time", lambda: tab.created_at + 100)
+            raise locks.Held("another plan")
+        with original():
+            yield
+
+    def create(*args):
+        calls.append("helper")
+        raise OSError("no helper")
+
+    monkeypatch.setattr(delegate, "allocation_lock", busy)
+    monkeypatch.setattr(exec_run.naming, "create", create)
+    monkeypatch.setattr(exec_run.signal, "signal", lambda *a: None)
+    monkeypatch.chdir(isolated_home)
+    assert exec_run.run(SimpleNamespace(run_id=tab.run_id, direct=True)) == 1
+    assert calls == (["lock"] if expires else ["lock", "lock", "helper"])
