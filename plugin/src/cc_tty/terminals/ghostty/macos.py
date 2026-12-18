@@ -212,6 +212,8 @@ tell application "Ghostty"
     set t to tab ti of w
     set term to terminal si of t
     if (id of term as text) is not (item 1 of argv) then return ""
+    if not frontmost then return ""
+    if (name of front window as text) is not (item 5 of argv) then return ""
     activate window w
     select tab t
     focus term
@@ -485,7 +487,7 @@ class MacOSBackend:
         return Terminal(ids[0], "", "")
 
     def focus(
-        self, session: Session, *, allowed: Callable[[], bool] | None = None
+        self, session: Session, *, allowed: Callable[[], str | None] | None = None
     ) -> bool:
         try:
             terminal = self._target(session)
@@ -496,10 +498,10 @@ class MacOSBackend:
                 if (
                     len(position) != 3
                     or not all(i.isdigit() for i in position)
-                    or not allowed()
+                    or not (source := allowed())
                 ):
                     return False
-                return osascript(FOCUS_AT, terminal.id, *position) == "ok"
+                return osascript(FOCUS_AT, terminal.id, *position, source) == "ok"
             return osascript(ON_TERMINAL, "focus", terminal.id) == "ok"
         except Error:
             return False
