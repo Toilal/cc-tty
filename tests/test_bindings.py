@@ -56,6 +56,8 @@ def clients(monkeypatch, isolated_home):
         )
     monkeypatch.setattr(bindings, "clock", lambda: now[0])
     monkeypatch.setattr(procs, "info", table.get)
+    # Use the fake process table on both platforms.
+    monkeypatch.setattr(procs, "sys", SimpleNamespace(platform="linux"))
     monkeypatch.setattr(procs, "tty_of", devices.get)
     monkeypatch.setattr(procs, "environ_var", lambda pid, k: env[pid].get(k))
     monkeypatch.setattr(procs, "codex_server", lambda: "777:server")
@@ -912,6 +914,8 @@ def test_move_after_ownership_scan(clients, monkeypatch, event, answer):
         "exit",
         "exit_final",
         "reuse_final",
+        "exec_final",
+        "new_args_final",
         "reuse",
         "duplicate",
         "unsupported",
@@ -954,6 +958,10 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
         samples += 1
         if samples == 3 and event == "exit_final":
             clients.table.pop(111)
+        if samples == 3 and event == "exec_final":
+            clients.table[111] = procs.ProcInfo(101, "sh", "start-111")
+        if samples == 3 and event == "new_args_final":
+            monkeypatch.setattr(procs, "_codex_args", lambda pid: ["app-server"])
         if samples == 3 and event == "reuse_final":
             clients.table[111] = procs.ProcInfo(101, "codex", "new")
         if samples == 2 and event == "approval":
@@ -1080,3 +1088,119 @@ def test_mac_lookup_before_confirmation(clients, monkeypatch, event):
     manager.pending = files.Pending("source", key, "tab", "done", now - 6, now - 1)
     manager._switch(manager.pending, seen)
     assert clients.targets == ([("a", "1", "2", "3")] if event == "quiet" else [])
+
+
+@pytest.mark.parametrize("event", ["quiet", "exit", "typing", "resume"])
+def test_no_process_query_after_input(clients, monkeypatch, event):
+    from cc_tty.waiting import files
+
+    thread = str(uuid4())
+    key = "codex_" + thread
+    other = str(uuid4())
+    clients.read(111, other)
+    clients.read(111, thread)
+    [target] = sessions.live()
+    source = sessions.Session(
+        "source", 901, "/work", "source", None, None, None, "original", True
+    )
+    manager = watcher.Watcher(terminals.backend())
+    attention.record("source", "working", auto_switch="all")
+    now = watcher.time.time()
+    samples = 0
+    late = False
+
+    def idle():
+        nonlocal samples
+        samples += 1
+        return 0 if late and event == "typing" else 40
+
+    if event == "quiet":
+        from contextlib import contextmanager
+
+        @contextmanager
+        def watch(pid):
+            yield lambda: pid == 111
+            assert clients.targets == ["111"]  # still armed through dispatch
+
+        monkeypatch.setattr(procs, "watch_process", watch)
+
+    original = procs.is_alive
+
+    def ps(pid, start):
+        nonlocal late
+        result = original(pid, start)
+        if pid == 111 and samples >= 3 and not late and event != "quiet":
+            late = True
+            if event == "exit":
+                clients.table.pop(pid)
+            if event == "resume":
+                clients.read(pid, other)
+        return result
+
+    monkeypatch.setattr(procs, "is_alive", ps)
+    monkeypatch.setattr(manager.backend, "focused_title", lambda: "source")
+    monkeypatch.setattr(watcher.idle, "seconds", idle)
+    live = [source, target]
+    monkeypatch.setattr(sessions, "live", lambda: live)
+    seen = watcher.Seen(
+        now,
+        live,
+        attention.all_recorded(),
+        True,
+        40,
+        now - 40,
+        "source",
+        "source",
+        [],
+        None,
+        False,
+    )
+    files.write_answering(files.Answering("source", key, now - 5, True))
+    manager.answered = ("source", now - 3)
+    manager._back_from_answer(seen)
+    assert not late
+    assert clients.targets == ["111"]
+
+
+@pytest.mark.parametrize("event", ["quiet", "exit", "exec", "immediate", "missing"])
+def test_client_watch(monkeypatch, event):
+    changed = []
+    closed = []
+
+    class Queue:
+        def close(self):
+            closed.append(True)
+
+        def control(self, changes, count, timeout):
+            assert count == 1
+            assert timeout == 0
+            if changes:
+                assert changes == [(111, 1, 2, 12)]
+                if event == "missing":
+                    raise ProcessLookupError
+                if event == "immediate":
+                    return ["exit"]
+            return changed
+
+    monkeypatch.setattr(procs, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(
+        procs,
+        "select",
+        SimpleNamespace(
+            kqueue=Queue,
+            kevent=lambda pid, filter, flags, fflags: (pid, filter, flags, fflags),
+            KQ_FILTER_PROC=1,
+            KQ_EV_ADD=2,
+            KQ_NOTE_EXIT=4,
+            KQ_NOTE_EXEC=8,
+        ),
+    )
+    if event == "missing":
+        with pytest.raises(ProcessLookupError), procs.watch_process(111):
+            pytest.fail("unavailable process accepted")
+    else:
+        with procs.watch_process(111) as alive:
+            if event in ("exit", "exec"):
+                changed.append(event)
+            assert alive() == (event == "quiet")
+    assert closed == [True]

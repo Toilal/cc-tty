@@ -402,3 +402,18 @@ def test_the_boot_time_of_this_machine_is_before_this_test_started():
 
     assert booted is not None
     assert 0 < booted < time.time()
+
+
+@pytest.mark.spawns
+def test_client_watch_observes_a_real_exit() -> None:
+    with (
+        subprocess.Popen(
+            ["cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
+        ) as child,
+        procs.watch_process(child.pid) as alive,
+    ):
+        assert alive()
+        assert child.stdin is not None
+        child.stdin.close()
+        child.wait(timeout=5)
+        assert not alive()
