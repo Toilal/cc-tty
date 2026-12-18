@@ -927,6 +927,9 @@ def test_move_after_ownership_scan(clients, monkeypatch, event, answer):
         "exit",
         "exit_final",
         "title_typing",
+        "expired_title",
+        "expired_idle",
+        "still_fresh",
         "records_typing",
         "unknown_idle",
         "focus_final",
@@ -1026,6 +1029,8 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
                 clients.read(111, previous)
         if samples == 4 and event == "unknown_idle":
             return None
+        if samples == 4 and event == "expired_idle":
+            clients.now[0] += bindings.TTL
         if samples == 3 and event == "exit_final":
             clients.table.pop(111)
         if samples == 3 and event == "exec_final":
@@ -1074,6 +1079,10 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
 
     def focused_title():
         nonlocal typed
+        if samples >= 3 and event == "expired_title":
+            clients.now[0] += bindings.TTL
+        if samples >= 3 and event == "still_fresh":
+            clients.now[0] += bindings.TTL - 0.1
         if samples >= 3 and event == "title_typing":
             typed = True
         return title
@@ -1098,7 +1107,7 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
     manager.answered = ("source", now - 3)
     manager._back_from_answer(seen)
     assert clients.targets == (
-        ["111"] if event in ("quiet", "unsupported", "unrelated") else []
+        ["111"] if event in ("quiet", "unsupported", "unrelated", "still_fresh") else []
     )
     assert (files.read_answering() is not None) == (
         event in ("question", "new", "hold", "cancel_read")
