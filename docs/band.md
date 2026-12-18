@@ -52,8 +52,8 @@ footer assumes 60 columns. Ordinary shared sessions are view-only.
 
 For [`cc-tty codex`](cli.md#codex), each status line read associates the displayed
 thread with a random launch ID encoded as an ordered list of built-in status
-line items. The provider removes these items before rendering the default
-layout. Until the provider starts, the native footer may repeat items.
+line items. The provider removes this prefix before rendering the requested
+fields or the default layout. Until the provider starts, the native footer may repeat items.
 cc-tty checks the
 foreground client, process start, terminal device and Ghostty surface. It
 keeps one private file per launch under `codex/clients`, with those identifiers,

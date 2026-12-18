@@ -281,8 +281,8 @@ def test_launch(monkeypatch, isolated_home):
         ]
         items = json.loads(command[4].split("=", 1)[1])
         assert marker.decode(items) == token
-        assert not marker.decode(items[:-1])
-        assert not marker.decode([*items[:-1], "unknown"])
+        assert not marker.decode(items[1:])
+        assert not marker.decode([*items[:4], "unknown", *items[5:]])
         assert statusline.left(
             {"config": {"statusline_items": items}}, {"model": {"display_name": "test"}}
         ) == ["test"]
@@ -550,3 +550,125 @@ def test_shared_confirmation_order(clients, monkeypatch, event, answer):
         manager.pending = files.Pending("source", key, "tab", "done", now - 6, now - 1)
         manager._switch(manager.pending, seen)
     assert clients.targets == (["111"] if event == "none" else [])
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        [
+            "-c",
+            'tui.status_line=["model"]',
+            "resume",
+            "--last",
+            "-c",
+            'tui.status_line=["context-remaining"]',
+        ],
+        [
+            "resume",
+            "--last",
+            "--config",
+            'tui.status_line = ["context-remaining","model","context-remaining"]',
+        ],
+        [
+            "fork",
+            "--last",
+            '--config=tui.status_line=["context-remaining","model","context-remaining"]',
+        ],
+        ['-ctui.status_line=["context-remaining","model","context-remaining"]'],
+        ["-c=tui.status_line=['context-remaining',]"],
+        ["--config", "tui.status_line=[]"],
+        ["-c", "model=example", "--", '-ctui.status_line=["model"]'],
+        ["tui.status_line=[0]"],
+    ],
+)
+def test_launch_overrides(options, monkeypatch, isolated_home):
+    import ast
+
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "abc")
+    monkeypatch.setenv("TERM_PROGRAM", "ghostty")
+    for name in ("STY", "TMUX"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(procs, "tty_of", lambda pid: "/dev/pts/2")
+    monkeypatch.setattr(agents, "executable", lambda agent: "/bin/codex")
+    monkeypatch.setattr(procs, "proc_start", lambda pid: "start")
+    monkeypatch.setattr(
+        "cc_tty.commands.codex.subprocess.run",
+        lambda *a, **kw: SimpleNamespace(returncode=0),
+    )
+
+    def execute(cmd, args, env):
+        token = env["CC_TTY_CLIENT"]
+        assert args[1:5] == ["--remote", "unix://", "-c", marker.override(token)]
+        assert len(args[5:]) == len(options)
+        prompt = False
+        for old, new in zip(options, args[5:]):
+            prompt |= old == "--" or old == "tui.status_line=[0]"
+            if prompt or "tui.status_line" not in old:
+                assert old == new
+                continue
+            assert old.split("[")[0] == new.split("[")[0]
+            before = ast.literal_eval(old[old.index("[") :])
+            after = ast.literal_eval(new[new.index("[") :])
+            assert marker.decode(after) == token
+            thread = {
+                "model": {"display_name": "test"},
+                "usage": {"context": {"used_percentage": 15}},
+            }
+            assert statusline.left(
+                {"config": {"statusline_items": after}}, thread
+            ) == statusline.left({"config": {"statusline_items": before}}, thread)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(os, "execve", execute)
+    with pytest.raises(SystemExit):
+        main(["codex", *options])
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        '{status_line=["context-remaining"],animations=false}',
+        '{animations=false, "status_line" = ["context-remaining"]}',
+        "{'status_line'=['context-remaining']}",
+        '{status_line_provider={server="test",tool="statusline"}}',
+        "{}",
+    ],
+)
+def test_inline_table(table):
+    import ast
+
+    token = uuid4().hex
+    _, override = marker.options(["--config", "tui=" + table], token)
+    items = ast.literal_eval(override[override.index("[") : override.index("]") + 1])
+    assert marker.decode(items) == token
+    assert marker.visible(items) == (
+        ["context-remaining"] if "context-remaining" in table else marker.DEFAULT
+    )
+    assert ("animations=false" in override) == ("animations=false" in table)
+
+
+@pytest.mark.parametrize(
+    "profile", [[], ["--profile", "lab"], ["--profile=lab"], ["-plab"], ["-p", "lab"]]
+)
+def test_configured_layout(profile, monkeypatch, isolated_home):
+    from cc_tty.commands import codex as launcher
+
+    monkeypatch.setenv("CODEX_HOME", str(isolated_home))
+    monkeypatch.delenv("CODEX_PROFILE", raising=False)
+    (isolated_home / "config.toml").write_text(
+        '[tui]\nstatus_line=["reasoning","reasoning"]\n'
+    )
+    (isolated_home / "lab.config.toml").write_text(
+        "[tui]\nstatus_line=[\n 'context-remaining', # details\n 'model',\n]\n"
+    )
+    expected = ["context-remaining", "model"] if profile else ["reasoning", "reasoning"]
+    assert launcher.layout(profile) == expected
+    assert launcher.layout(["--profile", "missing"]) == ["reasoning", "reasoning"]
+    assert launcher.layout(["--", "--profile=lab"]) == ["reasoning", "reasoning"]
+
+
+def test_truncated_tag():
+    token = "c0000000000040008000000000000000"
+    items = json.loads(marker.override(token).split("=", 1)[1])
+    assert marker.decode(items) == token
+    assert marker.decode(items[1:]) is None

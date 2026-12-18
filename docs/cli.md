@@ -33,10 +33,15 @@ cc-tty focus codex_UUID
 Use a full ID from the list when two tabs share a repository. The launcher
 starts the local daemon if needed and connects over its Unix socket. It
 preserves the Codex profile and passes through options such as
-`--profile lab -c model=...`. For the lifetime of this client, it reserves
-`tui.status_line` to identify the tab and uses the default model and directory
-layout. It writes no configuration file. Replacing the status line items or
-provider prevents verification. Explicit `--remote` and `--no-daemon` options
+`--profile lab -c model=...`. The launcher reads the status line
+fields from the named profile or base Codex config, falling back to the
+default layout. On Python 3.9 and 3.10 it recognizes ordinary lists in
+the `[tui]` section. You can override the fields on the command line.
+For example,
+`cc-tty codex resume --last -c 'tui.status_line=["context-remaining"]'`
+keeps your chosen field. The launcher writes no configuration file. Changing
+the items during the session or replacing the provider prevents verification.
+Explicit `--remote` and `--no-daemon` options
 pass through without this shared navigation path. Ordinary `codex`
 keeps the [shared band](band.md#shared-daemon) without verified focus.
 Close shared sessions in Codex itself. The launcher does not add crash restore.

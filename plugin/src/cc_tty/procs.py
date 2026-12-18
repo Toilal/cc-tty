@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import calendar
 import contextlib
+import json
 import os
 import re
 import subprocess
@@ -617,8 +618,18 @@ def shared_client(root: int, token: str) -> tuple[int, str] | None:
             return None
     args = _codex_args(pid)
     if (
-        args[:4] != ["--remote", "unix://", "-c", marker.override(token)]
-        or not _interactive_codex(args, shared=True)
+        args[:3] != ["--remote", "unix://", "-c"]
+        or len(args) < 4
+        or not args[3].startswith("tui.status_line=[")
+    ):
+        return None
+    try:
+        if marker.decode(json.loads(args[3].partition("=")[2])) != token:
+            return None
+    except ValueError:
+        return None
+    if (
+        not _interactive_codex(args, shared=True)
         or environ_var(pid, "CC_TTY_CLIENT") != token
     ):
         return None
