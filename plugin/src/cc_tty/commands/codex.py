@@ -9,7 +9,7 @@ import sys
 import time
 from uuid import uuid4
 
-from cc_tty import agents, bindings, procs, state
+from cc_tty import agents, bindings, marker, procs, state
 
 
 def run(args: argparse.Namespace) -> int:
@@ -30,13 +30,12 @@ def run(args: argparse.Namespace) -> int:
         return 1
     try:
         exe = agents.executable("codex")
-        # Respect an explicitly chosen profile, transport or config layer.
-        # Overriding it could change the user's effective permissions.
-        if os.getenv("CODEX_PROFILE") or any(
-            flag.startswith(
-                ("-p", "--profile", "--remote", "--no-daemon", "-c", "--config")
-            )
-            for flag in args.arguments
+        options = args.arguments
+        if "--" in options:
+            options = options[: options.index("--")]
+        if any(
+            flag in ("--remote", "--no-daemon") or flag.startswith("--remote=")
+            for flag in options
         ):
             print(
                 "cc-tty: keeping explicit Codex configuration without shared tab focus",
@@ -65,17 +64,16 @@ def run(args: argparse.Namespace) -> int:
                 "at": time.time(),
             },
         )
-        # MCP server overrides cause Codex to start a local server. An empty
-        # named profile reaches the *existing* MCP provider through the TUI's
-        # snapshot, even after /resume. No profile or config file is written.
+        # Override only TUI display items. A per-client MCP environment
+        # would start a local server, and changing profile risks changing permissions.
         os.execve(
             exe,
             [
                 exe,
                 "--remote",
                 "unix://",
-                "--profile",
-                f"cc-tty-{token}",
+                "-c",
+                marker.override(token),
                 *args.arguments,
             ],
             {**os.environ, "CC_TTY_CLIENT": token},

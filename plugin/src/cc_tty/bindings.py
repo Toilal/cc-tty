@@ -70,17 +70,14 @@ def clock() -> float:
 
 
 def refresh(
-    profile: str,
+    token: str | None,
     home: Path,
     thread: dict[str, Any],
     server: str,
     received: float,
     peers: list[dict[str, Any]],
 ) -> None:
-    if not profile.startswith("cc-tty-"):
-        return
-    token = profile.removeprefix("cc-tty-")
-    if UUID(token).hex != token:
+    if not token or UUID(token).hex != token:
         return
     key = agents.reference("codex", str(UUID(thread["id"])))
     peer = next((x for x in peers if x["session"] == key), None)

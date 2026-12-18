@@ -14,7 +14,7 @@ import unicodedata
 from typing import Any
 from uuid import UUID
 
-from cc_tty import __version__, agents, bindings, codex, procs, shared_codex
+from cc_tty import __version__, agents, bindings, codex, marker, procs, shared_codex
 from cc_tty.waiting import files, roster
 
 Node = dict[str, Any]
@@ -99,6 +99,8 @@ def left(snapshot: Node, thread: Node) -> list[str]:
             }
         )
     items = snapshot.get("config", {}).get("statusline_items", [])
+    if marker.decode(items):
+        items = marker.DEFAULT
     return [fields[k] for k in items if fields.get(k)]
 
 
@@ -297,7 +299,9 @@ def respond(method: str, params: Node) -> Node:
                 OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError
             ):
                 bindings.refresh(
-                    snapshot.get("config", {}).get("profile", ""),
+                    marker.decode(
+                        snapshot.get("config", {}).get("statusline_items", [])
+                    ),
                     codex.home(),
                     snapshot["thread"],
                     server,

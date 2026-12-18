@@ -116,6 +116,7 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   - `agents.py` — session keys and launch and resume arguments for each agent
   - `codex.py` — Codex hook events and the index of live conversations
   - `bindings.py` — live Codex client identity and fresh focus checks.
+  - `marker.py` — encode and read the launch ID in Codex status line items.
   - `shared_codex.py` — view-only presence and turn state in Codex footers.
   - `claude.py` — read-only access to Claude Code's files (config dirs, accounts, live
     sessions, transcripts).

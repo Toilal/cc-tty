@@ -7,7 +7,17 @@ from uuid import uuid4
 
 import pytest
 
-from cc_tty import agents, attention, bindings, codex, procs, sessions, state, terminals
+from cc_tty import (
+    agents,
+    attention,
+    bindings,
+    codex,
+    marker,
+    procs,
+    sessions,
+    state,
+    terminals,
+)
 from cc_tty.cli import main
 from cc_tty.commands import statusline
 from cc_tty.terminals.ghostty import linux, macos
@@ -22,12 +32,12 @@ def clients(monkeypatch, isolated_home):
     table = {777: procs.ProcInfo(1, "codex", "server")}
     now = [100.0]
     devices = {}
-    profiles = {}
+    overrides = {}
     for pid in (111, 222):
         table[pid] = procs.ProcInfo(101, "codex", f"start-{pid}")
         devices[pid] = f"/dev/ttys{pid}"
         token = uuid4().hex
-        profiles[pid] = "cc-tty-" + token
+        overrides[pid] = marker.override(token)
         env[pid] = {
             "CC_TTY_CLIENT": token,
             "TERM_PROGRAM": "ghostty",
@@ -54,7 +64,7 @@ def clients(monkeypatch, isolated_home):
     monkeypatch.setattr(
         procs,
         "_codex_args",
-        lambda pid: ["--remote", "unix://", "--profile", profiles[pid]],
+        lambda pid: ["--remote", "unix://", "-c", overrides[pid]],
     )
     monkeypatch.setattr(procs, "LINUX", False)
     monkeypatch.setattr(procs, "_ps", lambda *a: "S+")
@@ -65,7 +75,7 @@ def clients(monkeypatch, isolated_home):
         now[0] += 0.01
         active[pid] = key
         snapshot = {
-            "config": {"profile": profiles[pid]},
+            "config": {"statusline_items": json.loads(overrides[pid].split("=", 1)[1])},
             "thread": {"id": key, "workspace": {"cwd": str(repo)}},
         }
         return statusline.respond(
@@ -96,7 +106,7 @@ def clients(monkeypatch, isolated_home):
         env=env,
         active=active,
         devices=devices,
-        profiles=profiles,
+        overrides=overrides,
     )
 
 
@@ -191,7 +201,7 @@ def test_ambiguous_or_unbound(clients, capsys):
     assert "no unique verified" in capsys.readouterr().err
     assert not terminals.backend().focus(old)
     assert not roster.queue(sessions.live(), attention.all_recorded())
-    clients.profiles[222] = "default"
+    clients.overrides[222] = "tui.status_line=[]"
     assert "[Codex]" in str(clients.read(222, b))
     assert main(["focus", "codex_" + b]) == 1
     assert not clients.targets
@@ -247,7 +257,16 @@ def test_launch(monkeypatch, isolated_home):
 
     monkeypatch.setattr(os, "execve", execute)
     monkeypatch.setattr(os, "execv", execute)
-    for args in (["resume", "--last"], ["--sandbox", "read-only", "hello world"]):
+    monkeypatch.setenv("CODEX_PROFILE", "default")
+    cases = (
+        ["--profile", "lab", "-c", "model=test"],
+        ["--config", "sandbox_mode=read-only"],
+        ["--", "-please summarize"],
+        ["--", "--no-daemon"],
+        ["resume", "--last"],
+        ["--sandbox", "read-only", "hello world"],
+    )
+    for args in cases:
         with pytest.raises(SystemExit):
             main(["codex", *args])
         command, env = calls[-1]
@@ -256,17 +275,24 @@ def test_launch(monkeypatch, isolated_home):
             "/bin/codex",
             "--remote",
             "unix://",
-            "--profile",
-            "cc-tty-" + token,
+            "-c",
+            marker.override(token),
             *args,
         ]
+        items = json.loads(command[4].split("=", 1)[1])
+        assert marker.decode(items) == token
+        assert not marker.decode(items[:-1])
+        assert not marker.decode([*items[:-1], "unknown"])
+        assert statusline.left(
+            {"config": {"statusline_items": items}}, {"model": {"display_name": "test"}}
+        ) == ["test"]
         assert "hello world" not in bindings.path(token).read_text()
-    assert len(list(bindings.directory().glob("*.json"))) == 2
-    for args in (["--profile", "other"], ["--no-daemon"], ["-c", "key=value"]):
+    assert len(list(bindings.directory().glob("*.json"))) == len(cases)
+    for args in (["--remote", "unix://other"], ["--no-daemon"]):
         with pytest.raises(SystemExit):
             main(["codex", *args])
         assert calls[-1] == (["/bin/codex", *args], None)
-    assert start == [["/bin/codex", "app-server", "daemon", "start"]] * 2
+    assert start == [["/bin/codex", "app-server", "daemon", "start"]] * len(cases)
 
 
 @pytest.mark.parametrize(

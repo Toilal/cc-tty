@@ -14,6 +14,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from cc_tty import marker
+
 PROC = Path("/proc")
 LINUX = sys.platform.startswith("linux")
 # `etime` counts whole seconds, and Claude Code writes its entry once started.
@@ -615,7 +617,7 @@ def shared_client(root: int, token: str) -> tuple[int, str] | None:
             return None
     args = _codex_args(pid)
     if (
-        args[:4] != ["--remote", "unix://", "--profile", f"cc-tty-{token}"]
+        args[:4] != ["--remote", "unix://", "-c", marker.override(token)]
         or not _interactive_codex(args, shared=True)
         or environ_var(pid, "CC_TTY_CLIENT") != token
     ):
