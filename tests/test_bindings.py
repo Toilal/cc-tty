@@ -343,3 +343,34 @@ def test_repeated_approval(clients, monkeypatch):
     assert attention.recorded(key).served
     send("Interrupt")
     assert not roster.queue(sessions.live(), attention.all_recorded())
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_ambiguous_restore(clients, mixed):
+    from cc_tty import registry, restore
+
+    thread = str(uuid4())
+    key = "codex_" + thread
+    record = registry.SessionRecord(
+        agent="codex",
+        session_id=key,
+        claude_pid=501,
+        proc_start="dead",
+        terminal_pid=503,
+        terminal_start="gone",
+        cwd=str(codex.home().parent),
+    )
+    assert record.save()
+    assert [r.session_id for r in restore.from_registry(0)] == [key]
+    clients.read(111, thread)
+    assert restore.from_registry(0) == []
+    if mixed:
+        record.claude_pid = 222
+        record.proc_start = "start-222"
+        state.write_json(codex._index(), [state.as_data(record)])
+    else:
+        clients.read(222, thread)
+    assert not sessions.live()
+    assert restore.from_registry(0) == []
+    clients.table.clear()
+    assert [r.session_id for r in restore.from_registry(0)] == [key]

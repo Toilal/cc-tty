@@ -57,7 +57,12 @@ def _path(session_id: str, pid: int | None = None) -> Path:
             from cc_tty import codex
 
             pid = next(
-                (r.claude_pid for r in codex.live() if r.session_id == session_id), None
+                (
+                    r.claude_pid
+                    for r in codex.selectable()
+                    if r.session_id == session_id
+                ),
+                None,
             )
         return state.record_path(_dir() / "codex", f"{pid}_{session_id}")
     return state.record_path(_dir(), session_id)
@@ -215,7 +220,7 @@ def all_recorded() -> dict[str, Attention]:
         from cc_tty import codex
 
         with procs.snapshot():
-            for record in codex.live():
+            for record in codex.selectable():
                 path = _path(record.session_id, record.claude_pid)
                 if item := _parse(path, state.read_json(path)):
                     found[record.session_id] = item
