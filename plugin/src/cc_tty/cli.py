@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import sys
 from collections.abc import Callable, Sequence
 from typing import cast
 
@@ -143,6 +144,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True, metavar="<command>")
 
+    codex = _add_command(sub, "codex", "launch Codex with verified Ghostty navigation")
+    codex.add_argument(
+        "arguments", nargs=argparse.REMAINDER, help="Codex options and prompt"
+    )
     ps = _add_command(sub, "ps", "list running Claude sessions, with their tab")
     ps.add_argument("--repo", metavar="PATH", help="only sessions in this repository")
     ps.add_argument(
@@ -449,7 +454,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["codex"] and argv[1:] not in (["-h"], ["--help"]):
+        args = build_parser().parse_args(["codex"])
+        args.arguments = argv[1:]
+    else:
+        args = build_parser().parse_args(argv)
     module, _, function = args.handler.partition(":")
     handler = cast("Handler", getattr(importlib.import_module(module), function))
     return handler(args)

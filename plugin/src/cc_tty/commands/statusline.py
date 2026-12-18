@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -13,7 +14,7 @@ import unicodedata
 from typing import Any
 from uuid import UUID
 
-from cc_tty import __version__, agents, codex, procs, shared_codex
+from cc_tty import __version__, agents, bindings, codex, procs, shared_codex
 from cc_tty.waiting import files, roster
 
 Node = dict[str, Any]
@@ -275,7 +276,9 @@ def respond(method: str, params: Node) -> Node:
         return {"resources": [dict(resource, name="footer")]}
     if method == "resources/read" and params.get("uri") == URI:
         snapshot = params.get("_meta", {}).get("com.openai/codex-statusline-state", {})
+        server = None
         try:
+            received = bindings.clock()
             server = procs.codex_server()
             peers = shared_codex.presence(
                 codex.home(), snapshot["thread"] if server else None, server
@@ -289,6 +292,18 @@ def respond(method: str, params: Node) -> Node:
             RecursionError,
         ):
             peers = []
+        if server and peers:
+            with contextlib.suppress(
+                OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError
+            ):
+                bindings.refresh(
+                    snapshot.get("config", {}).get("profile", ""),
+                    codex.home(),
+                    snapshot["thread"],
+                    server,
+                    received,
+                    peers,
+                )
         return {
             "contents": [
                 dict(resource, text=json.dumps(render(snapshot, columns(), peers)))

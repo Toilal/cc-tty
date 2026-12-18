@@ -44,7 +44,16 @@ def _live(entries: object) -> list[registry.SessionRecord]:
 def live() -> list[registry.SessionRecord]:
     """One selectable tab per thread, preferring the latest live owner."""
     active = _live(state.read_json(_index()))
-    return list({r.session_id: r for r in active}.values())
+    from cc_tty import bindings
+
+    selected = {r.session_id: r for r in active}
+    ambiguous = set()
+    for entry in bindings.live():
+        if entry.session_id in selected:
+            ambiguous.add(entry.session_id)
+        else:
+            selected[entry.session_id] = entry
+    return [r for key, r in selected.items() if key not in ambiguous]
 
 
 def _retire(

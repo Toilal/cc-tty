@@ -1,0 +1,269 @@
+from __future__ import annotations
+
+import json
+import os
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from cc_tty import agents, attention, bindings, codex, procs, sessions, state, terminals
+from cc_tty.cli import main
+from cc_tty.commands import statusline
+from cc_tty.terminals.ghostty import linux, macos
+from cc_tty.waiting import roster, watcher
+
+
+@pytest.fixture
+def clients(monkeypatch, isolated_home):
+    repo = isolated_home / "project"
+    (repo / ".git").mkdir(parents=True)
+    env = {}
+    table = {777: procs.ProcInfo(1, "codex", "server")}
+    now = [100.0]
+    devices = {}
+    profiles = {}
+    for pid in (111, 222):
+        table[pid] = procs.ProcInfo(101, "codex", f"start-{pid}")
+        devices[pid] = f"/dev/ttys{pid}"
+        token = uuid4().hex
+        profiles[pid] = "cc-tty-" + token
+        env[pid] = {
+            "CC_TTY_CLIENT": token,
+            "TERM_PROGRAM": "ghostty",
+            "GHOSTTY_SURFACE_ID": str(pid),
+        }
+        state.write_json(
+            bindings.path(token),
+            {
+                "root": pid,
+                "start": table[pid].start,
+                "surface": str(pid),
+                "terminal": "ghostty",
+                "tty": devices[pid],
+                "at": now[0],
+            },
+        )
+    monkeypatch.setattr(bindings, "clock", lambda: now[0])
+    monkeypatch.setattr(procs, "info", table.get)
+    monkeypatch.setattr(procs, "tty_of", devices.get)
+    monkeypatch.setattr(procs, "environ_var", lambda pid, k: env[pid].get(k))
+    monkeypatch.setattr(procs, "codex_server", lambda: "777:server")
+    monkeypatch.setattr(procs, "codex_tui", lambda: None)
+    monkeypatch.setattr(procs, "find_claude_pid", lambda: None)
+    monkeypatch.setattr(
+        procs,
+        "_codex_args",
+        lambda pid: ["--remote", "unix://", "--profile", profiles[pid]],
+    )
+    monkeypatch.setattr(procs, "LINUX", False)
+    monkeypatch.setattr(procs, "_ps", lambda *a: "S+")
+    monkeypatch.setattr(watcher, "ensure_watching", lambda: None)
+    active = {}
+
+    def read(pid, key):
+        now[0] += 0.01
+        active[pid] = key
+        snapshot = {
+            "config": {"profile": profiles[pid]},
+            "thread": {"id": key, "workspace": {"cwd": str(repo)}},
+        }
+        return statusline.respond(
+            "resources/read",
+            {
+                "uri": statusline.URI,
+                "_meta": {"com.openai/codex-statusline-state": snapshot},
+            },
+        )
+
+    def refresh(_):
+        now[0] += 0.1
+        for pid, key in active.items():
+            read(pid, key)
+
+    monkeypatch.setattr(
+        bindings, "time", SimpleNamespace(sleep=refresh, time=lambda: 50)
+    )
+    targets = []
+    backend = linux.LinuxBackend()
+    monkeypatch.setattr(backend, "present_surface", targets.append)
+    monkeypatch.setattr(terminals, "backend", lambda: backend)
+    return SimpleNamespace(
+        read=read,
+        targets=targets,
+        now=now,
+        table=table,
+        env=env,
+        active=active,
+        devices=devices,
+        profiles=profiles,
+    )
+
+
+def test_same_repo_and_title(clients, monkeypatch, capsys):
+    a, b = str(uuid4()), str(uuid4())
+    clients.read(111, a)
+    clients.read(222, b)
+    assert main(["focus", "codex-project"]) == 1
+    assert main(["focus", "codex_" + a]) == 0
+    assert main(["focus", "codex_" + b]) == 0
+    assert clients.targets == ["111", "222"]
+    assert main(["close", "codex_" + a]) == 1
+    assert main(["ps", "--json"]) == 0
+    output = capsys.readouterr().out
+    assert len(json.loads(output)) == 2
+    assert all(value["CC_TTY_CLIENT"] not in output for value in clients.env.values())
+
+    def apple(script, *args):
+        if script == macos.LIST_TERMINAL_TTYS:
+            return "a\t/dev/ttys111\nb\t/dev/ttys222"
+        clients.targets.append(args)
+        return "ok"
+
+    monkeypatch.setattr(macos, "osascript", apple)
+    monkeypatch.setattr(terminals, "backend", macos.MacOSBackend)
+    assert main(["focus", "codex_" + b]) == 0
+    assert clients.targets[-1] == ("focus", "b")
+
+
+def test_resume_during_focus(clients):
+    a, b = str(uuid4()), str(uuid4())
+    clients.read(111, a)
+    [old] = sessions.live()
+    clients.active[111] = b
+    assert not terminals.backend().focus(old)
+    assert not sessions.find("codex_" + a)
+    assert main(["focus", "codex_" + b]) == 0
+    assert clients.targets == ["111"]
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "closed",
+        "reused",
+        "daemon",
+        "device",
+        "surface",
+        "client",
+        "replacement",
+        "background",
+        "expired",
+        "stalled",
+    ],
+)
+def test_stale_focus(clients, reason, monkeypatch):
+    a = str(uuid4())
+    clients.read(111, a)
+    [old] = sessions.live()
+    if reason == "closed":
+        del clients.table[111]
+    elif reason == "reused":
+        clients.table[111] = procs.ProcInfo(101, "codex", "later")
+    elif reason == "daemon":
+        del clients.table[777]
+    elif reason == "device":
+        clients.devices[111] = "/dev/ttys002"
+    elif reason == "surface":
+        clients.env[111]["GHOSTTY_SURFACE_ID"] = "other"
+    elif reason == "client":
+        clients.env[111]["CC_TTY_CLIENT"] = "other"
+    elif reason == "replacement":
+        monkeypatch.setattr(procs, "_codex_args", lambda pid: ["app-server"])
+    elif reason == "background":
+        monkeypatch.setattr(procs, "_ps", lambda *a: "S")
+    else:
+        clients.active.clear()
+        if reason == "expired":
+            clients.now[0] += bindings.TTL
+    if reason != "stalled":
+        assert not sessions.live()
+    assert not terminals.backend().focus(old)
+    assert not clients.targets
+
+
+def test_ambiguous_or_unbound(clients, capsys):
+    a, b = str(uuid4()), str(uuid4())
+    clients.read(111, a)
+    [old] = sessions.live()
+    clients.read(222, a)
+    assert main(["focus", "codex_" + a]) == 1
+    assert "no unique verified" in capsys.readouterr().err
+    assert not terminals.backend().focus(old)
+    assert not roster.queue(sessions.live(), attention.all_recorded())
+    clients.profiles[222] = "default"
+    assert "[Codex]" in str(clients.read(222, b))
+    assert main(["focus", "codex_" + b]) == 1
+    assert not clients.targets
+
+
+def test_manual_and_auto_switch(clients):
+    thread = str(uuid4())
+    key = "codex_" + thread
+
+    def send(event):
+        codex.record({"hook_event_name": event, "session_id": thread, "turn_id": "one"})
+        clients.read(111, thread)
+
+    send("UserPromptSubmit")
+    send("PermissionRequest")
+    [entry] = roster.queue(sessions.live(), attention.all_recorded())
+    assert entry.state == "waiting"
+    assert main(["next"]) == 0
+    assert clients.targets == ["111"]
+    assert attention.recorded(key).served
+    send("Stop")
+    [entry] = roster.queue(sessions.live(), attention.all_recorded())
+    assert entry.state == "done"
+    assert not watcher._automatic(
+        entry, SimpleNamespace(states=attention.all_recorded())
+    )
+    attention.set_options(key, "all")
+    clients.read(111, thread)
+    assert watcher._automatic(entry, SimpleNamespace(states=attention.all_recorded()))
+    assert terminals.backend().focus(entry.session)
+
+
+def test_launch(monkeypatch, isolated_home):
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "abc")
+    monkeypatch.setenv("TERM_PROGRAM", "ghostty")
+    for name in ("STY", "TMUX", "CODEX_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(procs, "tty_of", lambda pid: "/dev/pts/2")
+    monkeypatch.setattr(agents, "executable", lambda agent: "/bin/codex")
+    monkeypatch.setattr(procs, "proc_start", lambda pid: "start")
+    start = []
+
+    def daemon(cmd, **kw):
+        start.append(cmd)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr("cc_tty.commands.codex.subprocess.run", daemon)
+    calls = []
+
+    def execute(cmd, args, env=None):
+        calls.append((args, env))
+        raise SystemExit(0)
+
+    monkeypatch.setattr(os, "execve", execute)
+    monkeypatch.setattr(os, "execv", execute)
+    for args in (["resume", "--last"], ["--sandbox", "read-only", "hello world"]):
+        with pytest.raises(SystemExit):
+            main(["codex", *args])
+        command, env = calls[-1]
+        token = env["CC_TTY_CLIENT"]
+        assert command == [
+            "/bin/codex",
+            "--remote",
+            "unix://",
+            "--profile",
+            "cc-tty-" + token,
+            *args,
+        ]
+        assert "hello world" not in bindings.path(token).read_text()
+    assert len(list(bindings.directory().glob("*.json"))) == 2
+    for args in (["--profile", "other"], ["--no-daemon"], ["-c", "key=value"]):
+        with pytest.raises(SystemExit):
+            main(["codex", *args])
+        assert calls[-1] == (["/bin/codex", *args], None)
+    assert start == [["/bin/codex", "app-server", "daemon", "start"]] * 2

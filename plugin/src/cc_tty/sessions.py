@@ -6,7 +6,7 @@ import contextlib
 import os
 import stat
 import tempfile
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 from pathlib import Path
 
 from cc_tty import agents, claude, codex, procs, registry, repos
@@ -27,6 +27,11 @@ class Session:
     remote_control: bool = False
     handed_over_by: str | None = None
     agent: agents.Agent = "claude"
+    launch_id: InitVar[str | None] = None
+
+    def __post_init__(self, launch_id: str | None) -> None:
+        # Private transient identity, never included in ps or route output.
+        self.launch = launch_id
 
 
 def known_config_dirs() -> list[str | None]:
@@ -89,6 +94,7 @@ def live(*, selected_pid: int | None = None) -> list[Session]:
                 in_supported_terminal=True,
                 started_at=record.started_at,
                 agent="codex",
+                launch_id=record.other.get("launch"),
             )
     return sorted(found.values(), key=lambda s: (s.repo or s.cwd, s.name or ""))
 
