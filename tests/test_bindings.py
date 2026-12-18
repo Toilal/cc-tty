@@ -450,3 +450,103 @@ def test_shared_return(clients, monkeypatch, event):
     manager._switch(manager.pending, original)
     assert clients.targets == (["111"] if event == "none" else [])
     assert returned == (["source"] if event == "none" else [])
+
+
+@pytest.mark.parametrize("event", ["updated", "failed", "same"])
+def test_publish_after_attention(clients, monkeypatch, event):
+    thread = str(uuid4())
+    key = "codex_" + thread
+    source = bindings.path(clients.env[111]["CC_TTY_CLIENT"])
+
+    def send(name):
+        codex.record({"hook_event_name": name, "session_id": thread, "turn_id": "one"})
+
+    send("Stop")
+    clients.read(111, thread)
+    old = state.read_json(source)["read"]
+    assert attention.recorded(key).state == "done"
+    if event != "same":
+        send("PermissionRequest")
+    original = attention.display
+    seen = []
+
+    def pause(*args):
+        seen.append((state.read_json(source)["read"], attention.recorded(key).state))
+        if event == "failed":
+            raise OSError("unable to publish")
+        return original(*args)
+
+    monkeypatch.setattr(attention, "display", pause)
+    clients.read(111, thread)
+    assert seen == [(old, "done")]
+    assert (state.read_json(source)["read"] > old) == (event != "failed")
+    assert attention.recorded(key).state == (
+        "waiting" if event == "updated" else "done"
+    )
+
+
+@pytest.mark.parametrize("event", ["none", "typing", "approval", "focus", "unknown"])
+@pytest.mark.parametrize("answer", [False, True])
+def test_shared_confirmation_order(clients, monkeypatch, event, answer):
+    from cc_tty.waiting import files
+
+    thread = str(uuid4())
+    key = "codex_" + thread
+    clients.read(111, thread)
+    [target] = sessions.live()
+    source = sessions.Session(
+        "source", 901, "/work", "source", None, None, None, "original", True
+    )
+    manager = watcher.Watcher(terminals.backend())
+    now = watcher.time.time()
+    queried = False
+
+    def title():
+        nonlocal queried
+        queried = True
+        return None if event == "focus" else "source"
+
+    def states():
+        return {
+            "source": attention.Attention("working", auto_switch="all"),
+            key: attention.Attention(
+                "waiting" if queried and event == "approval" else "done",
+                auto_switch="all",
+            ),
+        }
+
+    monkeypatch.setattr(manager.backend, "focused_title", title)
+    monkeypatch.setattr(sessions, "live", lambda: [source, target])
+    monkeypatch.setattr(attention, "all_recorded", states)
+    monkeypatch.setattr(
+        watcher.idle,
+        "seconds",
+        lambda: (
+            None
+            if queried and event == "unknown"
+            else 0
+            if queried and event == "typing"
+            else 40
+        ),
+    )
+    seen = watcher.Seen(
+        now,
+        [source, target],
+        states(),
+        True,
+        40,
+        now - 40,
+        "source",
+        "source",
+        [],
+        None,
+        False,
+    )
+    if answer:
+        files.write_answering(files.Answering("source", key, now - 5, True))
+        manager.answered = ("source", now - 3)
+        manager._back_from_answer(seen)
+    else:
+        manager.pending = files.Pending("source", key, "tab", "done", now - 6, now - 1)
+        manager._switch(manager.pending, seen)
+    assert clients.targets == (["111"] if event == "none" else [])
