@@ -34,7 +34,7 @@ import signal
 import subprocess
 import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
 from cc_tty import (
@@ -503,17 +503,13 @@ class LinuxBackend:
             layout.append(titles or [str(window.get("title") or "")])
         return layout
 
-    def source_active(self, title: str) -> bool:
-        # A WatchFired message can still be in transit. Confirm that
-        # Mutter saw no input during the window scan, then verify the
-        # same frame, with the input watch still armed through dispatch.
-        start = time.monotonic()
-        pid = terminal_pid()
-        frame = a11y.source_frame(pid, title) if pid else None
-        if not frame:
+    def source_active(self, title: str, started: float) -> bool:
+        # Complete every accessibility query before reading Mutter's idle
+        # clock. Both watches remain armed until we present the surface.
+        if self.focused_title() != title:
             return False
         quiet = idle.mutter_seconds()
-        return quiet > max(0.001, time.monotonic() - start) and frame()
+        return quiet > time.monotonic() - started + 0.001
 
     def focused_title(self) -> str | None:
         windows = accessible_windows(with_tabs=False)
@@ -556,9 +552,12 @@ class LinuxBackend:
         if not session.terminal_id or not bindings.confirm(session):
             return False
         try:
-            with idle.watch_input() if allowed else nullcontext() as input_seen:
-                if allowed and (not allowed() or not input_seen or input_seen()):
-                    return False
+            with ExitStack() as stack:
+                if allowed:
+                    input_seen = stack.enter_context(idle.watch_input())
+                    lost_focus = stack.enter_context(a11y.watch_focus(terminal_pid()))
+                    if not allowed() or lost_focus() or input_seen():
+                        return False
                 self.present_surface(session.terminal_id)
         except (Error, dbus.Error, OSError):
             return False

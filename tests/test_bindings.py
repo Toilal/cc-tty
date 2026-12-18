@@ -115,9 +115,7 @@ def clients(monkeypatch, isolated_home):
     monkeypatch.setattr(watcher.idle, "watch_input", lambda: nullcontext(lambda: False))
     monkeypatch.setattr(linux, "terminal_pid", lambda: 42)
     monkeypatch.setattr(
-        linux.a11y,
-        "source_frame",
-        lambda pid, name: lambda: backend.focused_title() == name,
+        linux.a11y, "watch_focus", lambda pid: nullcontext(lambda: False)
     )
     monkeypatch.setattr(linux.dbus, "call_uint", lambda *_: 40000)
     monkeypatch.setattr(backend, "present_surface", targets.append)
@@ -1447,6 +1445,9 @@ def test_publication_watch(tmp_path):
         "focus",
         "during_query",
         "delayed_input",
+        "late_input",
+        "previous_input",
+        "missing_focus_bus",
         "late_focus",
     ],
 )
@@ -1455,14 +1456,23 @@ def test_linux_source_guard(monkeypatch, event):
     title = None if event == "focus" else "tab"
     targets = []
     closed = []
-    monkeypatch.setattr(backend, "focused_title", lambda: title)
+    recent = False
+
+    def focused_title():
+        nonlocal recent
+        if event == "late_input":
+            recent = True
+        return title
+
+    monkeypatch.setattr(backend, "focused_title", focused_title)
     monkeypatch.setattr(linux, "terminal_pid", lambda: 42)
-    monkeypatch.setattr(
-        linux.a11y,
-        "source_frame",
-        lambda pid, name: lambda: backend.focused_title() == name,
-    )
-    monkeypatch.setattr(linux.dbus, "call_uint", lambda *_: 40000)
+
+    def watch(pid):
+        if event == "missing_focus_bus":
+            raise linux.dbus.Error("accessibility bus unavailable")
+        return nullcontext(lambda: title != "tab")
+
+    monkeypatch.setattr(linux.a11y, "watch_focus", watch)
     monkeypatch.setattr(backend, "present_surface", targets.append)
     monkeypatch.setattr(bindings, "confirm", lambda _: True)
 
@@ -1491,14 +1501,17 @@ def test_linux_source_guard(monkeypatch, event):
         nonlocal title
         if event == "late_focus":
             title = "editor"
-        return 1 if event == "delayed_input" else 40000
+        if event == "previous_input":
+            return 12
+        return 1 if recent or event == "delayed_input" else 40000
 
     monkeypatch.setattr(linux.dbus, "call_uint", idle_reply)
     monkeypatch.setattr(linux.dbus, "session_address", lambda: "bus")
     monkeypatch.setattr(linux.dbus, "Connection", Bus)
+    started = linux.time.monotonic() - 0.02
     backend.focus(
         SimpleNamespace(terminal_id="111"),
-        allowed=lambda: "tab" if backend.source_active("tab") else None,
+        allowed=lambda: "tab" if backend.source_active("tab", started) else None,
     )
     assert targets == (["111"] if event in ("quiet", "slow") else [])
     assert closed == [True]

@@ -501,6 +501,7 @@ class Watcher:
         A change while waiting on one of them must survive a complete second
         read before presentation. Never retry a failed eligibility check.
         """
+        started = time.monotonic()
         for _ in range(2):
             # Process inspection can block on macOS. Finish it before
             # sampling input and deciding which question has priority.
@@ -564,7 +565,7 @@ class Watcher:
                 version != attention.version(live, source, target.session_id)
                 or not self.sample(time.time())
                 or self.activity.input_after(since)
-                or not self.backend.source_active(title)
+                or not self.backend.source_active(title, started)
             ):
                 return None
             if not changed():

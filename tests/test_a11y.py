@@ -184,10 +184,36 @@ def test_focus_during_window_scan(calls, monkeypatch, event):
     )
 
 
-def test_source_frame(calls, monkeypatch):
-    assert a11y.source_frame(42, "✳ api") is None
-    active = a11y.source_frame(42, "✳ web")
-    assert active
-    assert active()
-    monkeypatch.setitem(NAMES, "/w2", "another tab")
-    assert not active()
+@pytest.mark.parametrize("event", ["quiet", "deactivate", "failure"])
+def test_focus_watch(calls, monkeypatch, event):
+    closed = []
+    matches = []
+
+    class Bus:
+        def __init__(self, address):
+            assert address == "unix:path=/a11y"
+
+        def call(self, *args):
+            matches.append(args[-1])
+            if event == "failure" and len(matches) == 2:
+                raise dbus.Error("subscription refused")
+
+        def pending(self):
+            return event == "deactivate"
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(dbus, "Connection", Bus)
+    if event == "failure":
+        with pytest.raises(dbus.Error), a11y.watch_focus(42):
+            pytest.fail("partial setup should abort")
+    else:
+        with a11y.watch_focus(42) as lost_focus:
+            assert lost_focus() == (event == "deactivate")
+        assert matches[0] == "window:deactivate"
+        assert "Deactivate" in matches[1]
+        assert "arg0='active'" in matches[2]
+        assert "arg0='accessible-name'" in matches[3]
+        assert "path='/w2'" in matches[3]
+    assert closed == [True]

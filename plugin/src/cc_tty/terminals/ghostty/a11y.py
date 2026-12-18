@@ -11,7 +11,8 @@ releases, and gnome-shell then spends its frames on the dead ones.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from typing import Any
 
 from cc_tty import dbus
@@ -110,20 +111,45 @@ def _active(address: str, name: str, path: str) -> bool:
     return bool(state) and bool(state[0] >> STATE_ACTIVE & 1)
 
 
-def source_frame(pid: int, title: str) -> Callable[[], bool] | None:
-    """Resolve the source once and return a check on that exact window."""
+@contextmanager
+def watch_focus(pid: int | None) -> Iterator[Callable[[], bool]]:
+    """Observe Ghostty losing focus without a late round trip to its windows.
+
+    A private bus connection owns the registration and signal matches.
+    Closing it releases them together, even after a partial setup.
+    """
     address = _bus_address()
-    app = _app_name(address, pid)
+    app = _app_name(address, pid) if pid else None
     if not app:
-        return None
+        raise dbus.Error("Ghostty has no accessibility connection")
     (frames,) = dbus.call(address, app, ROOT, ACCESSIBLE, "GetChildren")
-    active = [(name, path) for name, path in frames if _active(address, name, path)]
+    active = [path for name, path in frames if _active(address, name, path)]
     if len(active) != 1:
-        return None
-    name, path = active[0]
-    if _name(address, name, path) != title:
-        return None
-    return lambda: _name(address, name, path) == title and _active(address, name, path)
+        raise dbus.Error("No unique active Ghostty window")
+    with closing(dbus.Connection(address)) as bus:
+        bus.call(
+            REGISTRY,
+            "/org/a11y/atspi/registry",
+            REGISTRY,
+            "RegisterEvent",
+            "window:deactivate",
+        )
+        for rule in (
+            "interface='org.a11y.atspi.Event.Window',member='Deactivate'",
+            "interface='org.a11y.atspi.Event.Object',member='StateChanged',arg0='active'",
+            (
+                "interface='org.a11y.atspi.Event.Object',member='PropertyChange',"
+                f"arg0='accessible-name',path='{active[0]}'"
+            ),
+        ):
+            bus.call(
+                BUS,
+                "/org/freedesktop/DBus",
+                BUS,
+                "AddMatch",
+                f"type='signal',sender='{app}',{rule}",
+            )
+        yield bus.pending
 
 
 def _windows(pid: int, with_tabs: bool) -> list[dict[str, Any]]:
