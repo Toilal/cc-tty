@@ -164,10 +164,10 @@ def live() -> list[registry.SessionRecord]:
     return found
 
 
-def displayed(session: Session) -> bool:
-    """Reject a changed or contested display even during a desktop query."""
+def displayed_until(session: Session) -> float | None:
+    """Return the exclusive deadline of a verified, uncontested display."""
     if not session.launch:
-        return False
+        return None
     source = path(session.launch)
     data = state.read_json(source)
     if not (
@@ -178,7 +178,7 @@ def displayed(session: Session) -> bool:
         and isinstance(data.get("read"), (float, int))
         and 0 <= clock() - data["read"] < TTL
     ):
-        return False
+        return None
     for sibling in directory().glob("*.json"):
         if sibling == source:
             continue
@@ -189,8 +189,8 @@ def displayed(session: Session) -> bool:
             and isinstance(other.get("read"), (float, int))
             and 0 <= clock() - other["read"] < TTL
         ):
-            return False
-    return True
+            return None
+    return float(data["read"]) + TTL
 
 
 def confirm(session: Session) -> bool:

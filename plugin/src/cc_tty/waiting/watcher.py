@@ -512,7 +512,7 @@ class Watcher:
                 or there is None
                 or there.state == attention.WAITING
                 or not eligible(fresh)
-                or not bindings.displayed(target)
+                or bindings.displayed_until(target) is None
                 or files.take_cancel()
                 or (files.last_keystroke() or 0) > since
                 or version != attention.version(live, source, target.session_id)
@@ -522,8 +522,9 @@ class Watcher:
         # files are atomically replaced, so a change while reading them
         # or sampling the desktop invalidates the whole observation.
         records = _move_records()
+        deadline = bindings.displayed_until(target)
         if not (
-            bindings.displayed(target)
+            deadline is not None
             and not files.take_cancel()
             and eligible(fresh)
             and files.paused_until() is None
@@ -545,6 +546,7 @@ class Watcher:
             and not self.activity.input_after(since)
             and version == attention.version(live, source, target.session_id)
             and records == _move_records()
+            and bindings.clock() < deadline
         ):
             return title
         return None
