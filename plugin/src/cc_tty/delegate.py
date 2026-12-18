@@ -57,10 +57,11 @@ def allocation_lock() -> AbstractContextManager[None]:
 def taken_names(live: list[sessions.Session]) -> list[str | None]:
     """Reserve between plan publication and exec, then for the launcher lifetime."""
     names = [s.name for s in live]
+    held = runs.opening_names()
     for tab in runs.all_records():
         if tab.kind == "command" or tab.ended_at is not None:
             continue
-        if tab.running or tab.awaited or tab.pending_launch():
+        if tab.running or tab.awaited or tab.pending_launch(held):
             names.append(tab.name)
     return names
 

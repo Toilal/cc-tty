@@ -32,6 +32,7 @@ import os
 import re
 import shlex
 import subprocess
+import tempfile
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
@@ -151,32 +152,13 @@ class RunRecord:
         """When it ended, as recorded: by its launcher, else once found gone."""
         return self.ended_at or self.lost_at
 
-    @contextmanager
-    def hold_name(self) -> Iterator[None]:
-        """Keep a batch reservation alive through arbitrarily slow pane operations.
-
-        The launcher replaces the file atomically when it takes ownership, so
-        touching this original descriptor never refreshes a running or ended tab.
-        """
-        with _path(self.run_id).open("rb") as handle:
-            fcntl.flock(handle, fcntl.LOCK_SH)
-            try:
-                yield
-            finally:
-                os.utime(handle.fileno())
-
-    def pending_launch(self) -> bool:
+    def pending_launch(self, held: set[str] | None = None) -> bool:
         if self.pid is not None or self.ended_at is not None:
             return False
-        try:
-            with _path(self.run_id).open("rb") as handle:
-                try:
-                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    return True
-                return time.time() - os.fstat(handle.fileno()).st_mtime < 90
-        except FileNotFoundError:
-            return False
+        return (
+            self.run_id in (opening_names() if held is None else held)
+            or time.time() - self.created_at < 90
+        )
 
     def written_at(self) -> float:
         """Its record's last write: the last sign of a tab that records no end."""
@@ -209,6 +191,49 @@ class RunRecord:
 
     def reload(self) -> RunRecord:
         return get(self.run_id) or self
+
+
+@contextmanager
+def hold_names(tabs: list[RunRecord]) -> Iterator[None]:
+    """Publish one lease per plan under the allocator lock, until handoff.
+
+    Only the opener takes an exclusive lock. Readers are compatible with
+    each other, and a crashed opener releases its lock automatically.
+    """
+    ids = [tab.run_id for tab in tabs if tab.kind != "command"]
+    if not ids:
+        yield
+        return
+    with tempfile.NamedTemporaryFile(
+        mode="w", dir=runs_dir(), prefix=".opening-", delete=False
+    ) as lease:
+        fcntl.flock(lease, fcntl.LOCK_EX)
+        lease.write("\n".join(ids))
+        lease.flush()
+        try:
+            yield
+        finally:
+            # One deadline for every handoff, even in a very large plan.
+            os.utime(lease.fileno())
+
+
+def opening_names() -> set[str]:
+    held: set[str] = set()
+    for path in runs_dir().glob(".opening-*"):
+        try:
+            with path.open() as lease:
+                try:
+                    fcntl.flock(lease, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    pass
+                else:
+                    if time.time() - os.fstat(lease.fileno()).st_mtime >= 90:
+                        path.unlink(missing_ok=True)
+                        continue
+                held.update(lease.read().splitlines())
+        except FileNotFoundError:
+            continue
+    return held
 
 
 def create(

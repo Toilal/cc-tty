@@ -11,7 +11,17 @@ import time
 from pathlib import Path
 from types import FrameType
 
-from cc_tty import agents, claude, naming, procs, registry, runs, sessions, state
+from cc_tty import (
+    agents,
+    claude,
+    delegate,
+    naming,
+    procs,
+    registry,
+    runs,
+    sessions,
+    state,
+)
 
 FOLLOW_INTERVAL_SECONDS = 5.0
 
@@ -322,7 +332,17 @@ def run(args: argparse.Namespace) -> int:
         record.ended_at = record.end_reason = None
         return True
 
-    record = runs.update(run_id, started_here)
+    if initial.kind == "codex" and not initial.session_id:
+        # Keep the expiry check and publication of our PID indivisible
+        # to an allocator reusing a late launcher's name.
+        try:
+            with delegate.allocation_lock():
+                record = runs.update(run_id, started_here)
+        except OSError as error:
+            print(f"cc-tty: {error}", file=sys.stderr)
+            return 1
+    else:
+        record = runs.update(run_id, started_here)
     if record is None:
         return _no_run(run_id)
 

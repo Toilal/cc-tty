@@ -168,3 +168,62 @@ def test_allocate_displayed_name(isolated_home, directory, base, monkeypatch):
         base + "2",
     ]
     assert delegate.session_name_for(repo, live=[]) == base + "3"
+
+
+def test_expired_launch_readers(isolated_home, monkeypatch):
+    import fcntl
+
+    tab = runs.create("codex", isolated_home, "codex --no-daemon", "api")
+    now = tab.created_at + 100
+    monkeypatch.setattr(runs.time, "time", lambda: now)
+    path = runs.runs_dir() / (tab.run_id + ".json")
+    with path.open("rb") as reader:
+        fcntl.flock(reader, fcntl.LOCK_EX)
+        assert not tab.pending_launch()
+    assert not tab.pending_launch()
+
+
+def test_claim_and_expiry_are_serialized(isolated_home, monkeypatch):
+    from types import SimpleNamespace
+
+    from cc_tty import locks, registry
+    from cc_tty.commands import exec_run
+
+    tab = runs.create("codex", isolated_home, "codex --no-daemon", "api")
+    original = runs.RunRecord.pending_launch
+
+    def check_claim(record):
+        valid = original(record)
+        with (
+            pytest.raises(locks.Held),
+            locks.exclusive(registry.state_dir() / "allocation.lock", 0),
+        ):
+            pass
+        return valid
+
+    def fail(*args):
+        raise OSError("no helper")
+
+    monkeypatch.setattr(runs.RunRecord, "pending_launch", check_claim)
+    monkeypatch.setattr(exec_run.naming, "create", fail)
+    monkeypatch.setattr(exec_run.signal, "signal", lambda *a: None)
+    monkeypatch.chdir(isolated_home)
+    assert exec_run.run(SimpleNamespace(run_id=tab.run_id, direct=True)) == 1
+    assert tab.reload().end_reason == runs.FAILED
+
+
+def test_slow_plan_handoff_uses_one_deadline(isolated_home, monkeypatch):
+    tabs = [
+        runs.create("codex", isolated_home, "codex --no-daemon", name)
+        for name in ("api", "api2")
+    ]
+    with runs.hold_names(tabs):
+        for tab in tabs:
+            path = runs.runs_dir() / (tab.run_id + ".json")
+            os.utime(path, (1, 1))
+            tab.created_at = 1
+    assert all(tab.pending_launch() for tab in tabs)
+    now = runs.time.time() + 100
+    monkeypatch.setattr(runs.time, "time", lambda: now)
+    assert not any(tab.pending_launch() for tab in tabs)
+    assert not list(runs.runs_dir().glob(".opening-*"))
