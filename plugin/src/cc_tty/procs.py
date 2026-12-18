@@ -7,11 +7,12 @@ import contextlib
 import json
 import os
 import re
+import select
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -181,6 +182,37 @@ def proc_start(pid: int) -> str | None:
     """Start time of a process, to tell a live pid from a recycled one."""
     found = info(pid)
     return found.start if found else None
+
+
+@contextlib.contextmanager
+def watch_process(pid: int) -> Iterator[Callable[[], bool]]:
+    """Arm before validating ownership, then check without spawning ps.
+
+    On macOS a ps row can be stale by the time the subprocess returns.
+    The kernel reports an exit or exec even if another client reuses
+    the PID. Linux exposes the current lifetime directly through /proc.
+    """
+    if sys.platform == "darwin":
+        with contextlib.closing(select.kqueue()) as queue:
+            event = select.kevent(
+                pid,
+                filter=select.KQ_FILTER_PROC,
+                flags=select.KQ_EV_ADD,
+                fflags=select.KQ_NOTE_EXIT | select.KQ_NOTE_EXEC,
+            )
+            changed = queue.control([event], 1, 0)
+            yield lambda: not changed and not queue.control(None, 1, 0)
+    else:
+        process, args = info(pid), _codex_args(pid)
+        # exec keeps the PID and start tick. Check the command and the
+        # launch marker as well, even for another Codex invocation.
+        yield (
+            lambda: (
+                process is not None
+                and _codex_args(pid) == args
+                and info(pid) == process
+            )
+        )
 
 
 def is_alive(pid: int, start: str | None) -> bool:

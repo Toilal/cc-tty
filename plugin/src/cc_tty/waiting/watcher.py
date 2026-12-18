@@ -287,16 +287,7 @@ class Watcher:
             retry = next_question(fresh) is not None
             return not retry
 
-        focused = (
-            self.backend.focus(
-                origin,
-                allowed=lambda: self._confirmed_move(
-                    origin, answering.target, now, eligible
-                ),
-            )
-            if origin.launch
-            else self.backend.focus(origin)
-        )
+        focused = self._confirmed_move(origin, answering.target, now, eligible)
         if origin.launch and not focused and not retry:
             # A concurrent publication can invalidate the whole observation.
             # Keep the chain for the next tick if a question arrived meanwhile.
@@ -472,6 +463,28 @@ class Watcher:
         since: float,
         eligible: Callable[[Seen], bool],
     ) -> bool:
+        if not target.launch:
+            return self.backend.focus(target)
+        # Keep the watch armed through dispatch. Closing a kqueue must
+        # not separate the final process check from presenting the tab.
+        try:
+            with procs.watch_process(target.pid) as alive:
+                return self.backend.focus(
+                    target,
+                    allowed=lambda: (
+                        self._eligible_move(target, source, since, eligible) and alive()
+                    ),
+                )
+        except OSError:
+            return False
+
+    def _eligible_move(
+        self,
+        target: sessions.Session,
+        source: str,
+        since: float,
+        eligible: Callable[[Seen], bool],
+    ) -> bool:
         """Require two independent observations to authorize the same move.
 
         The desktop, provider and watcher files cannot be read atomically.
@@ -545,15 +558,8 @@ class Watcher:
                 and proposed.kind == pending.kind
             )
 
-        focused = (
-            self.backend.focus(
-                target,
-                allowed=lambda: self._confirmed_move(
-                    target, pending.from_session, pending.announced_at, eligible
-                ),
-            )
-            if target.launch
-            else self.backend.focus(target)
+        focused = self._confirmed_move(
+            target, pending.from_session, pending.announced_at, eligible
         )
         self._set_pending(None)
         self.switched_while_idle = True

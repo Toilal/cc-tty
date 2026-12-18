@@ -175,7 +175,6 @@ def displayed(session: Session) -> bool:
         and data.get("session") == session.session_id
         and data.get("pid") == session.pid
         and data.get("client_start")
-        and procs.is_alive(session.pid, data["client_start"])
         and isinstance(data.get("read"), (float, int))
         and 0 <= clock() - data["read"] < TTL
     ):
