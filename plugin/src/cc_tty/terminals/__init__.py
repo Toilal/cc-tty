@@ -74,8 +74,10 @@ class Backend(Protocol):
         """How many tabs the window this process runs in (or its Claude session's)
         holds; None when it cannot be told."""
 
-    def focus(self, session: Session) -> bool:
-        """Bring a session's terminal to the front; False when it is not found."""
+    def focus(
+        self, session: Session, *, allowed: Callable[[], bool] | None = None
+    ) -> bool:
+        """Run allowed after resolving the target, just before presenting it."""
 
     def close(self, session: Session, closing: Callable[[], None]) -> bool:
         """Close a session's terminal (tab or pane), calling `closing` once it is

@@ -419,9 +419,35 @@ class Watcher:
         return True
 
     def _switch(self, pending: files.Pending, seen: Seen) -> None:
+        target = seen.by_id[pending.to_session]
+
+        def allowed() -> bool:
+            # Confirmation waits for a new footer read. The user or target
+            # may have moved on during that wait.
+            self._live_at = float("-inf")
+            fresh = self.observe(time.time())
+            here = fresh.states.get(pending.from_session)
+            return (
+                fresh.by_id.get(pending.to_session) == target
+                and not fresh.input_after(pending.announced_at)
+                and not self.activity.input_after(pending.announced_at)
+                and not files.take_cancel()
+                and here is not None
+                and here.auto_switch != attention.SETTING_OFF
+                and here.state != attention.WAITING
+                and fresh.idle_for >= here.delay
+                and decide(fresh, pending, self.home, self.switched_while_idle).switch
+                == pending
+            )
+
+        focused = (
+            self.backend.focus(target, allowed=allowed)
+            if target.launch
+            else self.backend.focus(target)
+        )
         self._set_pending(None)
         self.switched_while_idle = True
-        if not self.backend.focus(seen.by_id[pending.to_session]):
+        if not focused:
             files.log_event(f"could not focus {pending.to_name}")
             return
         files.log_event(f"switched to {pending.to_name}")
