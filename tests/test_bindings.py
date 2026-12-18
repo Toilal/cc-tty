@@ -910,6 +910,8 @@ def test_move_after_ownership_scan(clients, monkeypatch, event, answer):
         "manual",
         "focus",
         "exit",
+        "exit_final",
+        "reuse_final",
         "reuse",
         "duplicate",
         "unsupported",
@@ -950,6 +952,10 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
     def idle():
         nonlocal samples, title
         samples += 1
+        if samples == 3 and event == "exit_final":
+            clients.table.pop(111)
+        if samples == 3 and event == "reuse_final":
+            clients.table[111] = procs.ProcInfo(101, "codex", "new")
         if samples == 2 and event == "approval":
             send("PermissionRequest")
         if samples == 2 and event == "question":

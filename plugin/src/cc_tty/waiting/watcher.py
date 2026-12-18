@@ -506,12 +506,12 @@ class Watcher:
             ):
                 return False
         # No more process enumeration after this desktop sample. Recheck
-        # only local files for changes made during the blocking queries.
+        # the chosen client and local files for changes during the queries.
         return (
             roster.focused_session(self.backend.focused_title(), fresh.live) == source
             and self.sample(time.time())
             and not self.activity.input_after(since)
-            and bindings.displayed(target, check_process=False)
+            and bindings.displayed(target)
             and not files.take_cancel()
             and eligible(fresh)
             and files.paused_until() is None
