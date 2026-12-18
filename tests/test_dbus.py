@@ -297,3 +297,18 @@ def test_a_bus_that_rejects_the_authentication(bus) -> None:  # type: ignore[no-
     with pytest.raises(dbus.Error, match="refused the authentication"):
         _idle_time()
     assert dbus._connections == {}
+
+
+def test_pending_on_private_connection():
+    connection = dbus.Connection.__new__(dbus.Connection)
+    connection._sock, peer = socket.socketpair()
+    with connection._sock, peer:
+        connection._buffer = b"signal"
+        assert connection.pending()
+        connection._buffer = b""
+        assert not connection.pending()
+        peer.sendall(b"signal")
+        assert connection.pending()
+        assert connection._read(6) == b"signal"
+        peer.close()
+        assert connection.pending()

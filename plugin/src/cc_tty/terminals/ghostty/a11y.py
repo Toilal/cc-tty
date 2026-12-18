@@ -111,12 +111,26 @@ def _windows(pid: int, with_tabs: bool) -> list[dict[str, Any]]:
         return []
     (frames,) = dbus.call(address, app, ROOT, ACCESSIBLE, "GetChildren")
     tabs = _tabs(address, app) if with_tabs else {}
+
+    def active(name: str, path: str) -> bool:
+        (state,) = dbus.call(address, name, path, ACCESSIBLE, "GetState")
+        return bool(state) and bool(state[0] >> STATE_ACTIVE & 1)
+
     found = []
     for name, path in frames:
         title = _name(address, name, path)
-        (state,) = dbus.call(address, name, path, ACCESSIBLE, "GetState")
-        active = bool(state) and bool(state[0] >> STATE_ACTIVE & 1)
-        found.append({"title": title, "active": active, "tabs": tabs.get(path, [])})
+        found.append(
+            {"title": title, "active": active(name, path), "tabs": tabs.get(path, [])}
+        )
+    if not with_tabs:
+        # A window visited early may have lost focus during the remaining
+        # round trips. Finish the scan on the candidate itself.
+        indices = [i for i, window in enumerate(found) if window["active"]]
+        if len(indices) == 1 and indices[0] < len(found) - 1:
+            window = found[indices[0]]
+            name, path = frames[indices[0]]
+            title = _name(address, name, path)
+            window["active"] = window["title"] == title and active(name, path)
     return found
 
 

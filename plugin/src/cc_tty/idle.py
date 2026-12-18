@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 
 from cc_tty import dbus, procs
 
@@ -32,18 +34,29 @@ def _output(argv: list[str]) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
-def mutter_seconds() -> float:
-    """Get desktop idle on the session bus, without launching a process."""
-    return (
-        dbus.call_uint(_IDLE_MONITOR, _IDLE_CORE, _IDLE_MONITOR, "GetIdletime") / 1000
-    )
+@contextmanager
+def watch_input() -> Iterator[Callable[[], bool]]:
+    """Arm before sampling the desktop, then poll without a blocking query.
+
+    Mutter unicasts WatchFired to the requesting connection and removes
+    its watch on disconnect. Keep this socket private so any pending
+    message or disconnect invalidates the observation.
+    """
+    with closing(dbus.Connection(dbus.session_address())) as bus:
+        reply = bus.call(_IDLE_MONITOR, _IDLE_CORE, _IDLE_MONITOR, "AddUserActiveWatch")
+        if len(reply) != 1 or not isinstance(reply[0], int) or reply[0] <= 0:
+            raise dbus.Error("Mutter refused the input watch")
+        yield bus.pending
 
 
 def seconds() -> float | None:
     """Seconds since the last keyboard or mouse input, None when it cannot be told."""
     if procs.LINUX:
         try:
-            return mutter_seconds()
+            return (
+                dbus.call_uint(_IDLE_MONITOR, _IDLE_CORE, _IDLE_MONITOR, "GetIdletime")
+                / 1000
+            )
         except dbus.Refused:
             # No idle monitor on this desktop: `gdbus` would get the same answer.
             return None

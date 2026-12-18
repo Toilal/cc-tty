@@ -8,6 +8,7 @@ Calls take string arguments only; replies are decoded whatever their signature.
 from __future__ import annotations
 
 import os
+import select
 import socket
 import struct
 from pathlib import Path
@@ -184,6 +185,12 @@ class Connection:
 
     def close(self) -> None:
         self._sock.close()
+
+    def pending(self) -> bool:
+        """Is any data buffered, readable or the connection closed?"""
+        poll = select.poll()
+        poll.register(self._sock, select.POLLIN)
+        return bool(self._buffer or poll.poll(0))
 
     def _read(self, size: int) -> bytes:
         while len(self._buffer) < size:

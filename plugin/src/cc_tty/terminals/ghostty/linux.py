@@ -34,7 +34,7 @@ import signal
 import subprocess
 import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 
 from cc_tty import (
@@ -504,19 +504,7 @@ class LinuxBackend:
         return layout
 
     def source_active(self, title: str) -> bool:
-        # A different application can take focus without any keyboard input.
-        # Cover the accessibility lookup with a direct Mutter query. Never
-        # wait on a subprocess here, or accept a stale desktop observation.
-        started = time.monotonic()
-        if self.focused_title() != title:
-            return False
-        queried = time.monotonic()
-        try:
-            quiet = idle.mutter_seconds()
-        except dbus.Error:
-            return False
-        now = time.monotonic()
-        return now - queried <= 0.05 and quiet > now - started
+        return self.focused_title() == title
 
     def focused_title(self) -> str | None:
         windows = accessible_windows(with_tabs=False)
@@ -558,11 +546,12 @@ class LinuxBackend:
     ) -> bool:
         if not session.terminal_id or not bindings.confirm(session):
             return False
-        if allowed and not allowed():
-            return False
         try:
-            self.present_surface(session.terminal_id)
-        except Error:
+            with idle.watch_input() if allowed else nullcontext() as input_seen:
+                if allowed and (not allowed() or not input_seen or input_seen()):
+                    return False
+                self.present_surface(session.terminal_id)
+        except (Error, dbus.Error, OSError):
             return False
         return True
 

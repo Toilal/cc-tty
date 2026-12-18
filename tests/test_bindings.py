@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import nullcontext
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -111,7 +112,7 @@ def clients(monkeypatch, isolated_home):
     )
     targets = []
     backend = linux.LinuxBackend()
-    monkeypatch.setattr(watcher.idle.dbus, "call_uint", lambda *_: 40000)
+    monkeypatch.setattr(watcher.idle, "watch_input", lambda: nullcontext(lambda: False))
     monkeypatch.setattr(backend, "present_surface", targets.append)
     monkeypatch.setattr(terminals, "backend", lambda: backend)
     return SimpleNamespace(
@@ -1167,9 +1168,7 @@ def test_publication_during_final_sample(clients, monkeypatch, event):
         return title
 
     monkeypatch.setattr(manager.backend, "focused_title", focused_title)
-    monkeypatch.setattr(
-        watcher.idle.dbus, "call_uint", lambda *_: 0 if typed else 40000
-    )
+    monkeypatch.setattr(watcher.idle, "watch_input", lambda: nullcontext(lambda: typed))
     monkeypatch.setattr(sessions, "live", lambda: live)
     monkeypatch.setattr(watcher.idle, "seconds", idle)
     seen = watcher.Seen(
@@ -1431,19 +1430,44 @@ def test_publication_watch(tmp_path):
     assert set(os.listdir("/dev/fd")) == before
 
 
-@pytest.mark.parametrize("event", ["quiet", "slow", "missing", "typing", "focus"])
+@pytest.mark.parametrize(
+    "event", ["quiet", "slow", "missing", "typing", "focus", "during_query"]
+)
 def test_linux_source_guard(monkeypatch, event):
     backend = linux.LinuxBackend()
-    ticks = iter([0.0, 0.1, 0.2 if event == "slow" else 0.101])
-    monkeypatch.setattr(linux, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
-    monkeypatch.setattr(
-        backend, "focused_title", lambda: None if event == "focus" else "tab"
+    title = None if event == "focus" else "tab"
+    targets = []
+    closed = []
+    monkeypatch.setattr(backend, "focused_title", lambda: title)
+    monkeypatch.setattr(backend, "present_surface", targets.append)
+    monkeypatch.setattr(bindings, "confirm", lambda _: True)
+
+    class Bus:
+        def __init__(self, address):
+            assert address == "bus"
+
+        def call(self, *args):
+            nonlocal title
+            assert args[-1] == "AddUserActiveWatch"
+            if event == "missing":
+                raise linux.dbus.Error("Mutter unavailable")
+            if event == "during_query":
+                title = "editor"
+            if event == "slow":
+                linux.time.sleep(0.06)
+            return [42]
+
+        def pending(self):
+            return event == "typing"
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(linux.dbus, "session_address", lambda: "bus")
+    monkeypatch.setattr(linux.dbus, "Connection", Bus)
+    backend.focus(
+        SimpleNamespace(terminal_id="111"),
+        allowed=lambda: "tab" if backend.source_active("tab") else None,
     )
-
-    def query():
-        if event == "missing":
-            raise linux.dbus.Error("Mutter unavailable")
-        return 0.01 if event == "typing" else 3.0
-
-    monkeypatch.setattr(linux.idle, "mutter_seconds", query)
-    assert backend.source_active("tab") == (event == "quiet")
+    assert targets == (["111"] if event in ("quiet", "slow") else [])
+    assert closed == [True]

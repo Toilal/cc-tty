@@ -159,3 +159,26 @@ def test_no_accessibility_service_is_no_reason(
     monkeypatch.setattr(dbus, "call", fail)
 
     assert a11y.unreachable() is None
+
+
+@pytest.mark.parametrize("event", ["quiet", "lost", "renamed"])
+def test_focus_during_window_scan(calls, monkeypatch, event):
+    original = dbus.call
+    scanned = False
+
+    def call(address, dest, path, interface, member, *args):
+        nonlocal scanned
+        if path == "/w2":
+            scanned = True
+        if member == "GetState":
+            active = path == "/w1" and not (scanned and event == "lost")
+            return [[int(active) << a11y.STATE_ACTIVE, 0]]
+        if path == "/w1" and member == "Get" and scanned and event == "renamed":
+            return ["another tab"]
+        return original(address, dest, path, interface, member, *args)
+
+    monkeypatch.setattr(dbus, "call", call)
+    windows = a11y.windows(42, with_tabs=False)
+    assert [w["title"] for w in windows if w["active"]] == (
+        ["✳ api"] if event == "quiet" else []
+    )
