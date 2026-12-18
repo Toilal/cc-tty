@@ -672,3 +672,63 @@ def test_truncated_tag():
     items = json.loads(marker.override(token).split("=", 1)[1])
     assert marker.decode(items) == token
     assert marker.decode(items[1:]) is None
+
+
+@pytest.mark.parametrize("event", ["claude", "codex", "unsupported"])
+def test_question_during_return(clients, monkeypatch, event):
+    from cc_tty.waiting import files
+
+    thread = str(uuid4())
+    key = "codex_" + thread
+    clients.read(111, thread)
+    [origin] = sessions.live()
+    source = sessions.Session(
+        "source", 901, "/work", "source", None, None, None, "original", True
+    )
+    other = sessions.Session(
+        "other",
+        902,
+        "/work",
+        "other",
+        None,
+        None,
+        None,
+        "next",
+        event != "unsupported",
+        agent="codex" if event == "codex" else "claude",
+    )
+    manager = watcher.Watcher(terminals.backend())
+    states = {
+        "source": attention.Attention("working"),
+        key: attention.Attention("done"),
+    }
+    before = watcher.Seen(
+        100, [source, origin], states, True, 40, 60, "source", "source", [], None, False
+    )
+    after = watcher.Seen(
+        102,
+        [source, origin, other],
+        {**states, "other": attention.Attention("waiting")},
+        True,
+        42,
+        60,
+        "source",
+        "source",
+        [],
+        None,
+        False,
+    )
+    monkeypatch.setattr(manager, "observe", lambda now: after)
+    current = files.Answering("source", key, 95, True)
+    files.write_answering(current)
+    manager.answered = ("source", 97)
+    manager._back_from_answer(before)
+    if event == "claude":
+        assert not clients.targets
+        assert files.read_answering() == current
+        manager._back_from_answer(after)
+        assert clients.targets == ["next"]
+        assert files.read_answering().target == "other"
+    else:
+        assert clients.targets == ["111"]
+        assert files.read_answering() is None
