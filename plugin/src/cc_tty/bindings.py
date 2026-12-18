@@ -109,7 +109,9 @@ def refresh(
             cwd=thread["workspace"]["cwd"],
         )
         state.write_json(source, prior)
-        changed = attention.display(key, pid, start, peer["state"], peer["since"])
+        changed = attention.display(
+            key, pid, start, peer["state"], peer["since"], peer.get("order")
+        )
     if changed or resumed:
         from cc_tty.waiting import watcher
 

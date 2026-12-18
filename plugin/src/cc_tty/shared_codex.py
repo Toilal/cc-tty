@@ -77,14 +77,20 @@ def _apply(item: Row, event: Row) -> None:
     turn = event["turn"]
     previous = item.get("turn")
     if previous == turn:
-        if event["new_turn"] or item["state"] in ("", event["state"]):
+        if (
+            event["new_turn"]
+            or not item["state"]
+            or (item["state"] == event["state"] and item["state"] != "waiting")
+        ):
             return
     elif previous:
         retired = item.setdefault("retired", set())
         if not event["new_turn"] or turn in retired:
             return
         retired.add(previous)
-    item.update(turn=turn, state=event["state"], since=event["since"])
+    item.update(
+        turn=turn, state=event["state"], since=event["since"], order=event["order"]
+    )
 
 
 @dataclass
@@ -222,6 +228,7 @@ def presence(home: Path, thread: Row | None, server: str | None = None) -> list[
                 "name": item["name"],
                 "state": turn.get("state", ""),
                 "since": turn.get("since", 0),
+                "order": turn.get("order"),
                 "queued": False,
             }
         )
