@@ -1595,3 +1595,25 @@ def test_each_chord_across_shared_windows(clients, monkeypatch):
         assert stream.feed(b"draft\x1b[1;5" + letter.encode() + b"!") == b"draft!"
         nav.worker.join(3)
         assert clients.targets == ([] if letter == "H" else ["222"])
+
+
+def test_focus_loss_during_confirmation(clients, monkeypatch):
+    from cc_tty.codex_keys import Input
+
+    nav, _ = _key_client(clients, monkeypatch)
+    stream = Input(nav.take, nav.cancel)
+    refresh = bindings.time.sleep
+
+    def leave(delay):
+        assert stream.feed(b"\x1b[") == b""
+        assert stream.feed(b"O") == b"\x1b[O"
+        refresh(delay)
+
+    monkeypatch.setattr(bindings.time, "sleep", leave)
+    assert stream.feed(b"\x1b[1;5C") == b""
+    nav.worker.join(3)
+    assert clients.targets == []
+    monkeypatch.setattr(bindings.time, "sleep", refresh)
+    assert stream.feed(b"\x1b[I\x1b[1;5C") == b"\x1b[I"
+    nav.worker.join(3)
+    assert clients.targets == ["222"]
