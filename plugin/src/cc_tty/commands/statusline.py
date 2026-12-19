@@ -179,7 +179,13 @@ def _local_entries() -> list[Node]:
         return []
 
 
-def band(thread: Node, size: int, labels: list[str], peers: list[Node]) -> list[Node]:
+def band(
+    thread: Node,
+    size: int,
+    labels: list[str],
+    peers: list[Node],
+    navigation: list[tuple[str, str]] | None = None,
+) -> list[Node]:
     key = agents.reference("codex", str(UUID(thread["id"])))
     entries = _local_entries()
     local = {item["session"] for item in entries}
@@ -238,17 +244,23 @@ def band(thread: Node, size: int, labels: list[str], peers: list[Node]) -> list[
         *dots,
     ]
     split = (len(labels) + 1) // 2
-    return [row(labels[:split], top, size), row(labels[split:], bottom, size)]
+    rows = [row(labels[:split], top, size), row(labels[split:], bottom, size)]
+    if navigation is not None:
+        navigation.extend(zip(ids, states))
+    return rows
 
 
 def render(
-    snapshot: Node, columns: int, peers: list[Node] | None = None
+    snapshot: Node,
+    columns: int,
+    peers: list[Node] | None = None,
+    navigation: list[tuple[str, str]] | None = None,
 ) -> Node | None:
     thread = snapshot.get("thread", {})
     labels = left(snapshot, thread)
     size = max(1, columns - 6)
     try:
-        rows = band(thread, size, labels, peers or [])
+        rows = band(thread, size, labels, peers or [], navigation)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         rows = []
     if not rows:
@@ -292,6 +304,8 @@ def respond(method: str, params: Node) -> Node:
             RecursionError,
         ):
             peers = []
+        navigation: list[tuple[str, str]] = []
+        rendered = render(snapshot, columns(), peers, navigation)
         if server and peers:
             with contextlib.suppress(
                 OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError
@@ -305,12 +319,9 @@ def respond(method: str, params: Node) -> Node:
                     server,
                     received,
                     peers,
+                    navigation,
                 )
-        return {
-            "contents": [
-                dict(resource, text=json.dumps(render(snapshot, columns(), peers)))
-            ]
-        }
+        return {"contents": [dict(resource, text=json.dumps(rendered))]}
     raise KeyError(method)
 
 

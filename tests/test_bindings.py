@@ -1515,3 +1515,83 @@ def test_linux_source_guard(monkeypatch, event):
     )
     assert targets == (["111"] if event in ("quiet", "slow") else [])
     assert closed == [True]
+
+
+def _key_client(clients, monkeypatch):
+    from cc_tty.codex_keys import Navigator
+
+    pid = os.getpid()
+    clients.table[pid] = procs.ProcInfo(1, "cc-tty", "relay")
+    clients.table[111] = procs.ProcInfo(pid, "codex", "start-111")
+    clients.devices[pid] = "/dev/outer"
+    clients.env[pid] = clients.env[111].copy()
+    token = clients.env[111]["CC_TTY_CLIENT"]
+    path = bindings.path(token)
+    data = state.read_json(path)
+    data.update(relay=pid, relay_start="relay", outer_tty="/dev/outer")
+    state.write_json(path, data)
+    a, b = sorted([str(uuid4()), str(uuid4())])
+    clients.read(111, a)
+    nav = Navigator(token)
+    assert not nav.take("C")
+    clients.read(222, b)
+    clients.read(111, a)
+    assert (
+        bindings.terminal_device(next(s for s in sessions.live() if s.pid == 111))
+        == "/dev/outer"
+    )
+    return nav, path
+
+
+@pytest.mark.parametrize(
+    "event",
+    ["normal", "resume", "lost", "target-resume", "ambiguous", "expired", "background"],
+)
+def test_keys_across_windows(clients, monkeypatch, event):
+    from cc_tty.codex_keys import Input
+
+    nav, path = _key_client(clients, monkeypatch)
+    if event == "resume":
+        clients.active[111] = str(uuid4())
+    if event == "target-resume":
+        clients.active[222] = str(uuid4())
+    if event == "lost":
+        clients.devices[222] = "/dev/changed"
+    if event == "background":
+        monkeypatch.setattr(procs, "foreground", lambda pid: pid != os.getpid())
+    if event == "ambiguous":
+        clients.read(222, clients.active[111])
+    if event == "expired":
+        clients.now[0] += bindings.TTL
+    seq = b"\x1b[1;5C"
+    typed = Input(nav.take).feed(b"draft" + seq)
+    if event == "expired":
+        assert typed == b"draft" + seq
+        return
+    assert typed == b"draft"
+    nav.worker.join(3)
+    assert clients.targets == (["222"] if event == "normal" else [])
+    assert "draft" not in path.read_text()
+
+
+def test_each_chord_across_shared_windows(clients, monkeypatch):
+    from cc_tty.codex_keys import Input
+
+    nav, _ = _key_client(clients, monkeypatch)
+    stream = Input(nav.take)
+    for letter in "CDHFBA":
+        if letter in "BA":
+            event = "UserPromptSubmit" if letter == "B" else "PermissionRequest"
+            codex.record(
+                {
+                    "hook_event_name": event,
+                    "session_id": clients.active[222],
+                    "turn_id": "one",
+                }
+            )
+            clients.read(222, clients.active[222])
+            clients.read(111, clients.active[111])
+        clients.targets.clear()
+        assert stream.feed(b"draft\x1b[1;5" + letter.encode() + b"!") == b"draft!"
+        nav.worker.join(3)
+        assert clients.targets == ([] if letter == "H" else ["222"])

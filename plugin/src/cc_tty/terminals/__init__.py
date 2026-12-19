@@ -75,7 +75,11 @@ class Backend(Protocol):
         holds; None when it cannot be told."""
 
     def focus(
-        self, session: Session, *, allowed: Callable[[], str | None] | None = None
+        self,
+        session: Session,
+        *,
+        allowed: Callable[[], str | None] | None = None,
+        still_current: Callable[[], bool] | None = None,
     ) -> bool:
         """After resolving the target, require allowed to return the source title."""
 

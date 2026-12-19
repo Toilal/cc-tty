@@ -48,6 +48,20 @@ def _client(data: dict[str, Any], token: str) -> tuple[int, str] | None:
         or not procs.is_alive(root, data["start"])
     ):
         return None
+    if "relay" in data:
+        relay = data["relay"]
+        child = procs.info(root)
+        if (
+            not child
+            or child.parent != relay
+            or not procs.is_alive(relay, data["relay_start"])
+            or not procs.foreground(relay)
+            or not data["outer_tty"]
+            or procs.tty_of(relay) != data["outer_tty"]
+            or procs.environ_var(relay, "GHOSTTY_SURFACE_ID") != data["surface"]
+            or procs.environ_var(relay, "TERM_PROGRAM") != data["terminal"]
+        ):
+            return None
     client = procs.shared_client(root, token)
     if not client:
         return None
@@ -76,6 +90,7 @@ def refresh(
     server: str,
     received: float,
     peers: list[dict[str, Any]],
+    band: list[tuple[str, str]] | None = None,
 ) -> None:
     if not token or UUID(token).hex != token:
         return
@@ -105,6 +120,8 @@ def refresh(
             home=str(home),
             cwd=thread["workspace"]["cwd"],
         )
+        if "relay" in prior:
+            prior["band"] = band
         changed = attention.display(
             key, pid, start, peer["state"], peer["since"], peer.get("order")
         )
@@ -216,3 +233,16 @@ def confirm(session: Session) -> bool:
             )
         time.sleep(0.05)
     return False
+
+
+def terminal_device(session: Session) -> str | None:
+    if session.launch:
+        data = state.read_json(path(session.launch))
+        if isinstance(data, dict) and "relay" in data:
+            if (
+                data.get("session") != session.session_id
+                or data.get("pid") != session.pid
+            ):
+                return None
+            return str(data["outer_tty"]) if data.get("outer_tty") else None
+    return procs.tty_of(session.pid)

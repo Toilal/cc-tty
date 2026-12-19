@@ -547,7 +547,11 @@ class LinuxBackend:
         return bool(surface)
 
     def focus(
-        self, session: Session, *, allowed: Callable[[], str | None] | None = None
+        self,
+        session: Session,
+        *,
+        allowed: Callable[[], str | None] | None = None,
+        still_current: Callable[[], bool] | None = None,
     ) -> bool:
         if not session.terminal_id or not bindings.confirm(session):
             return False
@@ -558,6 +562,8 @@ class LinuxBackend:
                     lost_focus = stack.enter_context(a11y.watch_focus(terminal_pid()))
                     if not allowed() or lost_focus() or input_seen():
                         return False
+                if still_current and not still_current():
+                    return False
                 self.present_surface(session.terminal_id)
         except (Error, dbus.Error, OSError):
             return False

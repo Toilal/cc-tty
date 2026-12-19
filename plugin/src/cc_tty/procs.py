@@ -513,7 +513,11 @@ def codex_server() -> str | None:
     parent = _codex_parent()
     if (
         parent
-        and parent[2][:3] == ["app-server", "--listen", "unix://"]
+        and (
+            parent[2][:3] == ["app-server", "--listen", "unix://"]
+            or parent[2][:4]
+            == ["app-server", "--remote-control", "--listen", "unix://"]
+        )
         and _codex_parent() == parent
     ):
         # Scope turn activity to one daemon lifetime, never a terminal.
@@ -677,14 +681,18 @@ def shared_client(root: int, token: str) -> tuple[int, str] | None:
         or environ_var(pid, "CC_TTY_CLIENT") != token
     ):
         return None
+    return (pid, found.start) if foreground(pid) and info(pid) == found else None
+
+
+def foreground(pid: int) -> bool:
     # An existing terminal device alone does not distinguish background jobs.
     if LINUX:
         try:
             fields = (PROC / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
             if fields[2] != fields[5]:
-                return None
+                return False
         except (OSError, IndexError):
-            return None
+            return False
     elif "+" not in (_ps(pid, "stat") or ""):
-        return None
-    return (pid, found.start) if info(pid) == found else None
+        return False
+    return True
