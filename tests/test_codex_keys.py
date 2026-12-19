@@ -81,7 +81,12 @@ import os,sys,termios
 from cc_tty import codex_keys
 attrs=termios.tcgetattr(0)
 code=codex_keys.run('a'*32,dict(root=os.getpid(),start='start',tty=os.ttyname(0)),sys.argv[1:],os.environ.copy())
-assert attrs==termios.tcgetattr(0)
+restored=termios.tcgetattr(0)
+# Compare the editing flags changed by raw mode. Darwin tracks additional
+# transient flags while switching line disciplines.
+mask=termios.ICANON|termios.ISIG|termios.ECHO|termios.IEXTEN
+assert attrs[3]&mask==restored[3]&mask
+assert attrs[0:2]==restored[0:2] and attrs[6]==restored[6],(attrs,restored)
 sys.exit(code)
 """
 CLIENT = """
@@ -132,8 +137,47 @@ def test_nested_pty(failure):
                     os.write(master, b"draft")
                     expect(b"received")
                     proc.send_signal(signal.SIGINT)
-                assert proc.wait(timeout=6) == (127 if failure else 23)
+                assert proc.wait(timeout=6) == (127 if failure else 23), (
+                    proc.stderr.read()
+                )
                 assert b"draft" not in proc.stderr.read()
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+@pytest.mark.spawns
+def test_suspend():
+    master, slave = os.openpty()
+    client = "import os,signal;os.kill(os.getpid(),signal.SIGSTOP);exit(14)"
+    try:
+        before = termios.tcgetattr(slave)
+        with subprocess.Popen(
+            [sys.executable, "-c", PROBE, sys.executable, "-c", client],
+            stdin=slave,
+            stdout=slave,
+            stderr=subprocess.PIPE,
+            env={**os.environ, "PYTHONPATH": str(Path(keys.__file__).parents[1])},
+        ) as proc:
+            try:
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    pid, status = os.waitpid(proc.pid, os.WNOHANG | os.WUNTRACED)
+                    if pid:
+                        assert os.WIFSTOPPED(status)
+                        break
+                    time.sleep(0.02)
+                else:
+                    pytest.fail("relay never stopped")
+                assert (
+                    termios.tcgetattr(slave)[3] & termios.ICANON
+                    == before[3] & termios.ICANON
+                )
+                proc.send_signal(signal.SIGCONT)
+                assert proc.wait(timeout=5) == 14, proc.stderr.read()
             finally:
                 if proc.poll() is None:
                     proc.kill()
