@@ -1617,3 +1617,32 @@ def test_focus_loss_during_confirmation(clients, monkeypatch):
     assert stream.feed(b"\x1b[I\x1b[1;5C") == b"\x1b[I"
     nav.worker.join(3)
     assert clients.targets == ["222"]
+
+
+def test_key_after_cancel(clients, monkeypatch):
+    from cc_tty.codex_keys import Input
+
+    nav, _ = _key_client(clients, monkeypatch)
+    stream = Input(nav.take, nav.cancel)
+    pending = []
+
+    class Held:
+        def __init__(self, *, target, args, daemon):
+            self.args = args
+
+        def start(self):
+            pending.append(self.args)
+
+        def is_alive(self):
+            return True
+
+    monkeypatch.setattr("cc_tty.codex_keys.threading.Thread", Held)
+    key = b"\x1b[1;5C"
+    assert stream.feed(key * 2) == b""
+    assert len(pending) == 1
+    assert stream.feed(b"\x1b[O\x1b[I" + key) == b"\x1b[O\x1b[I"
+    assert len(pending) == 2
+    nav.move(*pending[0])
+    assert not clients.targets
+    nav.move(*pending[1])
+    assert clients.targets == ["222"]

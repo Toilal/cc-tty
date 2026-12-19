@@ -105,6 +105,7 @@ class Navigator:
         self.worker: threading.Thread | None = None
 
         self.generation = 0
+        self.worker_generation = 0
 
     def cancel(self) -> None:
         self.generation += 1
@@ -124,7 +125,12 @@ class Navigator:
         ):
             return False
         # Coalesce repeats while the destination confirms its next display.
-        if not self.worker or not self.worker.is_alive():
+        if (
+            self.worker_generation != self.generation
+            or not self.worker
+            or not self.worker.is_alive()
+        ):
+            self.worker_generation = self.generation
             self.worker = threading.Thread(
                 target=self.move, args=(key, data, self.generation), daemon=True
             )
