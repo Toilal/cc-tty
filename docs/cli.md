@@ -25,10 +25,14 @@ Requires Ghostty 1.4 or newer for terminal identification on macOS.
 
 ```sh
 cc-tty codex
-cc-tty codex resume --last
+cc-tty codex --keys resume --last
 cc-tty ps --json
 cc-tty focus codex_UUID
 ```
+
+Put `--keys` first to enable [keyboard navigation](band.md#codex-keyboard-navigation).
+Omit it to keep native Codex editing. Explicit `--remote` and `--no-daemon`
+launches bypass navigation.
 
 Use a full ID from the list when two tabs share a repository. The launcher
 starts the local daemon if needed and connects over its Unix socket. It
@@ -38,7 +42,7 @@ fields from the named profile or base Codex config, falling back to the
 default layout. On Python 3.9 and 3.10 it recognizes ordinary lists in
 the `[tui]` section. You can override the fields on the command line.
 For example,
-`cc-tty codex resume --last -c 'tui.status_line=["context-remaining"]'`
+`cc-tty codex --keys resume --last -c 'tui.status_line=["context-remaining"]'`
 keeps your chosen field. The launcher writes no configuration file. Changing
 the items during the session or replacing the provider prevents verification.
 Explicit `--remote` and `--no-daemon` options

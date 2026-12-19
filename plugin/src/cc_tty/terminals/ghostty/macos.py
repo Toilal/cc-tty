@@ -459,7 +459,7 @@ class MacOSBackend:
         # mixed terminals use the device on both sides, independent of titles.
         if session.agent != "codex" and not codex.live():
             return find_terminal(self.terminals(), session)
-        device = procs.tty_of(session.pid)
+        device = bindings.terminal_device(session)
         if not device:
             return None
         try:
@@ -489,11 +489,15 @@ class MacOSBackend:
         return Terminal(ids[0], "", "")
 
     def focus(
-        self, session: Session, *, allowed: Callable[[], str | None] | None = None
+        self,
+        session: Session,
+        *,
+        allowed: Callable[[], str | None] | None = None,
+        still_current: Callable[[], bool] | None = None,
     ) -> bool:
         try:
             terminal = self._target(session)
-            if terminal is None:
+            if terminal is None or (still_current and not still_current()):
                 return False
             if allowed:
                 position = osascript(ON_TERMINAL, "locate", terminal.id).split("\t")

@@ -105,8 +105,31 @@ from its snapshot. The right side shows neighbours and the current session above
 the working count, pending questions and dots. Short names or counts take over
 as space runs out. Without a matching session and at least one neighbour,
 only available left fields remain. Codex refreshes about once per second.
-Use the sessions skill to navigate. Claude's key bindings are unavailable here.
+Use the sessions skill or enable keyboard navigation.
 If the provider fails, reselect it in `/statusline` or choose **Default status line**.
+
+### Codex keyboard navigation
+
+Start each client with `cc-tty codex --keys` in Ghostty on Linux or macOS
+(1.4+ on macOS). Enable cc-tty in `/statusline` and trust the activity hooks.
+Use the local shared daemon directly, outside terminal multiplexers.
+Omit `--keys` to disable the relay. The flag must come first.
+
+While the two-line band is active, Ctrl+Left and Ctrl+Right cycle through
+tracked sessions in display order. Ctrl+Home and Ctrl+End jump to the ends.
+Ctrl+Up finds the next waiting session and Ctrl+Down the next working one.
+Untracked threads remain view-only. A missing destination leaves you in place.
+The relay can take up to four seconds to detect that updates stopped.
+
+These keys take precedence over word movement even inside dialogs and
+editors while the band is active. Codex does not report those modes.
+With one session, keys go to Codex as usual. The relay uses a private
+pseudo-terminal for Codex and forwards other input and bracketed paste
+without recording it. Repeats during a switch are coalesced.
+Only the standard Ctrl sequences (CSI 1;5 followed by A/B/C/D/H/F)
+are recognized. Alternative encodings and custom mappings are unsupported.
+Mission Control on macOS and desktop or terminal shortcuts may intercept
+the keys first. Check those bindings if nothing happens.
 
 ## Keys
 

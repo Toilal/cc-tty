@@ -59,6 +59,9 @@ def layout(args: list[str]) -> list[str]:
 
 
 def run(args: argparse.Namespace) -> int:
+    keys = args.arguments[:1] == ["--keys"]
+    if keys:
+        args.arguments = args.arguments[1:]
     surface = os.getenv("GHOSTTY_SURFACE_ID")
     terminal = os.getenv("TERM_PROGRAM")
     pid = os.getpid()
@@ -99,31 +102,29 @@ def run(args: argparse.Namespace) -> int:
             return 1
         token = uuid4().hex
         bindings.cleanup()
-        state.write_json(
-            bindings.path(token),
-            {
-                "root": pid,
-                "start": start,
-                "tty": tty,
-                "surface": surface,
-                "terminal": terminal,
-                "at": time.time(),
-            },
-        )
-        # Override only TUI display items. A per-client MCP environment
-        # would start a local server, and changing profile risks changing permissions.
-        os.execve(
+        launch: dict[str, object] = {
+            "root": pid,
+            "start": start,
+            "tty": tty,
+            "surface": surface,
+            "terminal": terminal,
+            "at": time.time(),
+        }
+        argv = [
             exe,
-            [
-                exe,
-                "--remote",
-                "unix://",
-                "-c",
-                marker.override(token, layout(options)),
-                *marker.options(args.arguments, token),
-            ],
-            {**os.environ, "CC_TTY_CLIENT": token},
-        )
+            "--remote",
+            "unix://",
+            "-c",
+            marker.override(token, layout(options)),
+            *marker.options(args.arguments, token),
+        ]
+        env = {**os.environ, "CC_TTY_CLIENT": token}
+        if keys:
+            from cc_tty import codex_keys
+
+            return codex_keys.run(token, launch, argv, env)
+        state.write_json(bindings.path(token), launch)
+        os.execve(exe, argv, env)
     except OSError as error:
         print(f"cc-tty: {error}", file=sys.stderr)
         return 1

@@ -146,7 +146,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     codex = _add_command(sub, "codex", "launch Codex with verified Ghostty navigation")
     codex.add_argument(
-        "arguments", nargs=argparse.REMAINDER, help="Codex options and prompt"
+        "arguments",
+        nargs=argparse.REMAINDER,
+        help="optional --keys first for band navigation, then Codex options and prompt",
     )
     ps = _add_command(sub, "ps", "list running Claude sessions, with their tab")
     ps.add_argument("--repo", metavar="PATH", help="only sessions in this repository")
