@@ -184,3 +184,18 @@ def test_suspend():
     finally:
         os.close(master)
         os.close(slave)
+
+
+@pytest.mark.parametrize("redirected", [0, 1])
+def test_redirected(monkeypatch, redirected, capsys):
+    from cc_tty import agents
+    from cc_tty.cli import main
+
+    monkeypatch.setattr(os, "isatty", lambda fd: fd != redirected)
+    monkeypatch.setattr(procs, "tty_of", lambda pid: "/dev/fake")
+    monkeypatch.setattr(procs, "proc_start", lambda pid: "start")
+    monkeypatch.setenv("TERM_PROGRAM", "ghostty")
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "abc")
+    monkeypatch.setattr(agents, "executable", lambda _: pytest.fail("tried to launch"))
+    assert main(["codex", "--keys"]) == 1
+    assert "stdin and stdout" in capsys.readouterr().err

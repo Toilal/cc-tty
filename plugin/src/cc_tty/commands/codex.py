@@ -62,6 +62,12 @@ def run(args: argparse.Namespace) -> int:
     keys = args.arguments[:1] == ["--keys"]
     if keys:
         args.arguments = args.arguments[1:]
+        if not (os.isatty(0) and os.isatty(1) and os.ttyname(0) == os.ttyname(1)):
+            print(
+                "cc-tty: --keys requires stdin and stdout on the same terminal",
+                file=sys.stderr,
+            )
+            return 1
     surface = os.getenv("GHOSTTY_SURFACE_ID")
     terminal = os.getenv("TERM_PROGRAM")
     pid = os.getpid()
