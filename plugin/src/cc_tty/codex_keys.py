@@ -145,7 +145,7 @@ def resize(master: int) -> None:
     fcntl.ioctl(master, termios.TIOCSWINSZ, size)
 
 
-def relay(pid: int, master: int, keys: Input) -> int | None:
+def relay(pid: int, master: int, keys: Input, saved: list[Any]) -> int | None:
     os.set_blocking(master, False)
     pending = bytearray()
     while True:
@@ -173,9 +173,15 @@ def relay(pid: int, master: int, keys: Input) -> int | None:
         if writable:
             with suppress(BlockingIOError):
                 del pending[: os.write(master, pending)]
-        if not ready:
-            child, status = os.waitpid(pid, os.WNOHANG)
-            if child:
+        if master not in ready:
+            child, status = os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
+            if child and os.WIFSTOPPED(status):
+                termios.tcsetattr(0, termios.TCSANOW, saved)
+                os.kill(os.getpid(), signal.SIGSTOP)
+                tty.setraw(0, termios.TCSANOW)
+                resize(master)
+                os.killpg(pid, signal.SIGCONT)
+            elif child:
                 return status
 
 
@@ -222,7 +228,7 @@ def run(
             resize(master)
             stack.callback(termios.tcsetattr, 0, termios.TCSANOW, saved)
             tty.setraw(0, termios.TCSANOW)
-            status = relay(pid, master, Input(Navigator(token).take))
+            status = relay(pid, master, Input(Navigator(token).take), saved)
     finally:
         deadline = time.monotonic() + 1
         while status is None:
