@@ -26,7 +26,10 @@ PREFIXES = {seq[:i] for seq in KEYS for i in range(1, len(seq))}
 
 
 class Input:
-    def __init__(self, take: Callable[[str], bool]):
+    def __init__(
+        self, take: Callable[[str], bool], cancel: Callable[[], None] | None = None
+    ):
+        self.cancel = cancel
         self.take = take
         self.pending = b""
         self.pasting = False
@@ -42,6 +45,10 @@ class Input:
             elif self.marker:
                 self.marker += bytes([byte])
                 delimiter = END if self.pasting else PASTE
+                # Codex enables terminal focus reports. Observe focus-out
+                # even across reads and still pass the report to Codex.
+                if self.marker == b"\x1b[O" and not self.pasting and self.cancel:
+                    self.cancel()
                 if self.marker == delimiter:
                     self.pasting = not self.pasting
                     self.marker = b""
@@ -95,6 +102,11 @@ class Navigator:
         self.token = token
         self.worker: threading.Thread | None = None
 
+        self.generation = 0
+
+    def cancel(self) -> None:
+        self.generation += 1
+
     def take(self, key: str) -> bool:
         data = state.read_json(bindings.path(self.token))
         if (
@@ -112,12 +124,12 @@ class Navigator:
         # Coalesce repeats while the destination confirms its next display.
         if not self.worker or not self.worker.is_alive():
             self.worker = threading.Thread(
-                target=self.move, args=(key, data), daemon=True
+                target=self.move, args=(key, data, self.generation), daemon=True
             )
             self.worker.start()
         return True
 
-    def move(self, key: str, data: dict[str, Any]) -> None:
+    def move(self, key: str, data: dict[str, Any], generation: int) -> None:
         with suppress(Exception):
             live = sessions.live()
             current = next(
@@ -135,6 +147,7 @@ class Navigator:
                         and latest.get("band")
                         and latest.get("session") == current.session_id
                         and bindings.displayed_until(current)
+                        and generation == self.generation
                     )
 
                 terminals.backend().focus(target, still_current=still_current)
@@ -176,6 +189,8 @@ def relay(pid: int, master: int, keys: Input, saved: list[Any]) -> int | None:
         if master not in ready:
             child, status = os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
             if child and os.WIFSTOPPED(status):
+                if keys.cancel:
+                    keys.cancel()
                 termios.tcsetattr(0, termios.TCSANOW, saved)
                 os.kill(os.getpid(), signal.SIGSTOP)
                 tty.setraw(0, termios.TCSANOW)
@@ -228,7 +243,8 @@ def run(
             resize(master)
             stack.callback(termios.tcsetattr, 0, termios.TCSANOW, saved)
             tty.setraw(0, termios.TCSANOW)
-            status = relay(pid, master, Input(Navigator(token).take), saved)
+            navigator = Navigator(token)
+            status = relay(pid, master, Input(navigator.take, navigator.cancel), saved)
     finally:
         deadline = time.monotonic() + 1
         while status is None:
