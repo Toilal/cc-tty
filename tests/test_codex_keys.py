@@ -199,3 +199,17 @@ def test_redirected(monkeypatch, redirected, capsys):
     monkeypatch.setattr(agents, "executable", lambda _: pytest.fail("tried to launch"))
     assert main(["codex", "--keys"]) == 1
     assert "stdin and stdout" in capsys.readouterr().err
+
+
+def test_delayed_fragment(monkeypatch):
+    calls = []
+    parser = keys.Input(lambda key: calls.append(key) is None)
+    monkeypatch.setattr(keys, "time", SimpleNamespace(monotonic=lambda: 1.0))
+    assert parser.feed(b"\x1b[") == b""
+    monkeypatch.setattr(keys.time, "monotonic", lambda: 1.15)
+    assert parser.expire() == b""
+    assert parser.feed(b"1;5C") == b""
+    assert calls == ["C"]
+    assert parser.feed(b"\x1b") == b""
+    monkeypatch.setattr(keys.time, "monotonic", lambda: 2.0)
+    assert parser.expire() == b"\x1b"

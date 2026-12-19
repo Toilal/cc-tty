@@ -59,7 +59,9 @@ class Input:
                 continue
             self.pending += bytes([byte])
             if self.pending in PREFIXES:
-                self.deadline = time.monotonic() + 0.08
+                self.deadline = time.monotonic() + (
+                    0.08 if len(self.pending) == 1 else 1.0
+                )
                 continue
             key = KEYS.get(self.pending)
             if not key or self.pasting or not self.take(key):
