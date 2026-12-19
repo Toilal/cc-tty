@@ -213,3 +213,12 @@ def test_delayed_fragment(monkeypatch):
     assert parser.feed(b"\x1b") == b""
     monkeypatch.setattr(keys.time, "monotonic", lambda: 2.0)
     assert parser.expire() == b"\x1b"
+
+
+def test_restart_escape(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(keys, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    parser = keys.Input(lambda _: True)
+    assert parser.feed(b"\x1b[\x1b") == b"\x1b["
+    clock[0] = 0.15
+    assert parser.expire() == b"\x1b"
