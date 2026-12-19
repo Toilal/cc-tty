@@ -62,12 +62,6 @@ def run(args: argparse.Namespace) -> int:
     keys = args.arguments[:1] == ["--keys"]
     if keys:
         args.arguments = args.arguments[1:]
-        if not (os.isatty(0) and os.isatty(1) and os.ttyname(0) == os.ttyname(1)):
-            print(
-                "cc-tty: --keys requires stdin and stdout on the same terminal",
-                file=sys.stderr,
-            )
-            return 1
     surface = os.getenv("GHOSTTY_SURFACE_ID")
     terminal = os.getenv("TERM_PROGRAM")
     pid = os.getpid()
@@ -84,7 +78,6 @@ def run(args: argparse.Namespace) -> int:
         print("cc-tty: run cc-tty codex directly in a Ghostty tab", file=sys.stderr)
         return 1
     try:
-        exe = agents.executable("codex")
         options = args.arguments
         if "--" in options:
             options = options[: options.index("--")]
@@ -96,7 +89,17 @@ def run(args: argparse.Namespace) -> int:
                 "cc-tty: keeping explicit Codex configuration without shared tab focus",
                 file=sys.stderr,
             )
+            exe = agents.executable("codex")
             os.execv(exe, [exe, *args.arguments])
+        if keys and not (
+            os.isatty(0) and os.isatty(1) and os.ttyname(0) == os.ttyname(1)
+        ):
+            print(
+                "cc-tty: --keys requires stdin and stdout on the same terminal",
+                file=sys.stderr,
+            )
+            return 1
+        exe = agents.executable("codex")
         # --remote does not bootstrap a missing daemon. Starting an existing
         # server is a no-op, leaving other clients connected.
         status = subprocess.run(

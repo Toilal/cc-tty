@@ -222,3 +222,24 @@ def test_restart_escape(monkeypatch):
     assert parser.feed(b"\x1b[\x1b") == b"\x1b["
     clock[0] = 0.15
     assert parser.expire() == b"\x1b"
+
+
+@pytest.mark.parametrize("flag", ["--no-daemon", "--remote=unix://other"])
+def test_keys_bypass(monkeypatch, flag):
+    from cc_tty import agents
+    from cc_tty.cli import main
+
+    monkeypatch.setattr(os, "isatty", lambda fd: False)
+    monkeypatch.setattr(procs, "tty_of", lambda pid: "/dev/fake")
+    monkeypatch.setattr(procs, "proc_start", lambda pid: "start")
+    monkeypatch.setenv("TERM_PROGRAM", "ghostty")
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "abc")
+    monkeypatch.setattr(agents, "executable", lambda _: "codex")
+
+    def execv(exe, args):
+        assert args == ["codex", flag]
+        raise SystemExit
+
+    monkeypatch.setattr(os, "execv", execv)
+    with pytest.raises(SystemExit):
+        main(["codex", "--keys", flag])
