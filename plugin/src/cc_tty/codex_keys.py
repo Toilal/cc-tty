@@ -68,6 +68,7 @@ class Input:
                 if self.pending.endswith(b"\x1b"):
                     out.extend(self.pending[:-1])
                     self.pending = b"\x1b"
+                    self.deadline = time.monotonic() + 0.08
                     continue
                 out.extend(self.pending)
             self.pending = b""
