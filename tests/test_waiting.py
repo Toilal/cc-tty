@@ -608,7 +608,7 @@ def test_linux_focused_title_is_the_active_window(
         {"title": "✳ web", "active": False, "tabs": []},
         {"title": "◑ api", "active": True, "tabs": []},
     ]
-    monkeypatch.setattr(linux, "accessible_windows", lambda with_tabs=True: windows)
+    monkeypatch.setattr(linux, "accessible_windows", lambda **_: windows)
 
     assert linux.LinuxBackend().focused_title() == "◑ api"
 

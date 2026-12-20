@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from cc_tty import attention, registry
+from cc_tty.terminals.ghostty import a11y, linux
 from tests.integration.conftest import LINUX, Ghostty, color_share, wait_for
 
 MIN_SHARE = 0.05
@@ -182,6 +183,69 @@ def test_tabs_open_in_the_callers_window_while_the_focus_moves(
     everywhere = [t.lstrip("✳ ") for w in ghostty.windows() for t in w["tabs"]]
     assert sorted(t for t in everywhere if t in near) == near
     ghostty.screenshot("tabs-in-the-callers-window")
+
+
+@pytest.fixture
+def read_tabs(
+    ghostty: Ghostty, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[], list[str]]:
+    """Reads the only window's tabs from one process all along, as the watcher does."""
+    monkeypatch.setenv(
+        "DBUS_SESSION_BUS_ADDRESS", ghostty.env["DBUS_SESSION_BUS_ADDRESS"]
+    )
+    assert ghostty.pid is not None
+    pid = ghostty.pid
+
+    def read() -> list[str]:
+        (window,) = a11y.windows(pid) or [{"tabs": []}]
+        return [t.lstrip("✳ ") for t in window["tabs"]]
+
+    return read
+
+
+@pytest.mark.skipif(not LINUX, reason="the accessibility tree is Linux's")
+def test_tabs_never_shown_are_read(
+    ghostty: Ghostty, read_tabs: Callable[[], list[str]]
+) -> None:
+    ghostty.cli("open-tab", str(ghostty.repo("home")), "--window")
+    surface = int(ghostty.started("home")["terminal_id"], 16)
+    names = [f"quick{n}" for n in range(5)]
+    for name in names:
+        command = f"['-e', '/bin/bash', '-c', 'exec claude --name {name}']"
+        subprocess.run(
+            [
+                "gdbus", "call", "--session", "--dest", linux.DBUS_NAME,
+                "--object-path", linux.DBUS_PATH,
+                "--method", "org.gtk.Actions.Activate",
+                "new-tab", f"[<(uint64 {surface}, {command})>]", "{}",
+            ],
+            env=ghostty.env,
+            check=True,
+            capture_output=True,
+            timeout=20,
+        )  # fmt: skip
+
+    ghostty.started(names[-1])
+    wait_for(lambda: names[-1] in read_tabs(), 15, "the shown tab's title")
+
+    assert set(names) - ghostty.started_names(), "every tab was shown"
+    assert len(read_tabs()) == 1 + len(names)
+    assert (read_tabs()[0], read_tabs()[-1]) == ("home", names[-1])
+
+
+@pytest.mark.skipif(not LINUX, reason="the accessibility tree is Linux's")
+def test_a_tab_bar_is_followed_as_it_comes_and_goes(
+    ghostty: Ghostty, read_tabs: Callable[[], list[str]]
+) -> None:
+    ghostty.cli("open-tab", str(ghostty.repo("home")), "--window")
+    ghostty.started("home")
+    assert len(read_tabs()) <= 1
+
+    for _ in range(2):
+        ghostty.cli("open-tab", str(ghostty.repo("next")))
+        wait_for(lambda: read_tabs() == ["home", "next"], 20, "the bar's two tabs")
+        ghostty.cli("close", "next")
+        wait_for(lambda: len(read_tabs()) <= 1, 20, "the bar to go")
 
 
 def test_split_opens_a_pane_beside_the_focused_one(ghostty: Ghostty) -> None:
