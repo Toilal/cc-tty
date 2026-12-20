@@ -253,18 +253,20 @@ def window_paths() -> list[str]:
     return [f"{DBUS_PATH}/window/{n}" for n in numbers]
 
 
-def accessible_windows(with_tabs: bool = True) -> list[dict[str, object]] | None:
+def accessible_windows(
+    with_tabs: bool = True, confirm_active: bool = False
+) -> list[dict[str, object]] | None:
     """Ghostty's windows from the accessibility tree, with their tabs, or None where
     it cannot be read (no accessibility bus)."""
     pid = terminal_pid()
-    return None if pid is None else a11y.windows(pid, with_tabs)
+    return None if pid is None else a11y.windows(pid, with_tabs, confirm_active)
 
 
 def active_window_path() -> str:
     paths = window_paths()
     if len(paths) == 1:
         return paths[0]
-    windows = accessible_windows()
+    windows = accessible_windows(with_tabs=False)
     if windows is None or len(windows) != len(paths):
         why = a11y.unreachable() if windows is None else None
         if why:
@@ -346,7 +348,7 @@ def _known_tab_surface(title: str) -> str | None:
 def _focused_known_surface() -> str | None:
     """The surface of the active window's focused tab (the window takes its title),
     when cc-tty can tell it."""
-    active = [w for w in accessible_windows() or [] if w.get("active")]
+    active = [w for w in accessible_windows(with_tabs=False) or [] if w.get("active")]
     if len(active) != 1:
         return None
     return _known_tab_surface(str(active[0].get("title") or ""))
@@ -512,7 +514,7 @@ class LinuxBackend:
         return quiet > time.monotonic() - started + 0.001
 
     def focused_title(self) -> str | None:
-        windows = accessible_windows(with_tabs=False)
+        windows = accessible_windows(with_tabs=False, confirm_active=True)
         active = [w for w in windows or [] if w.get("active")]
         if len(active) != 1:
             return None

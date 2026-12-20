@@ -6,6 +6,10 @@ in order (the order of its `/com/mitchellh/ghostty/window/N` objects). Only the
 accessibility bus, its registry and Ghostty are asked: libatspi opens a direct
 connection to every application it meets, which at-spi2-core before 2.62 never
 releases, and gnome-shell then spends its frames on the dead ones.
+
+Tabs are found walking down from each window, never with the `GetItems` of GTK's cache:
+it describes a closed tab's page that is still alive too, whose missing parent
+libadwaita does not check, and Ghostty logs two GLib errors a call.
 """
 
 from __future__ import annotations
@@ -13,6 +17,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
 from typing import Any
 
 from cc_tty import dbus
@@ -20,16 +25,33 @@ from cc_tty import dbus
 ACCESSIBLE = "org.a11y.atspi.Accessible"
 ROOT = "/org/a11y/atspi/accessible/root"
 REGISTRY = "org.a11y.atspi.Registry"
-CACHE, CACHE_PATH = "org.a11y.atspi.Cache", "/org/a11y/atspi/cache"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 BUS = "org.freedesktop.DBus"
+ROLE_LABEL = 29
 ROLE_PAGE_TAB = 37
 ROLE_PAGE_TAB_LIST = 38
+ROLE_PUSH_BUTTON = 43
+ROLE_SEPARATOR = 50
+ROLE_TOGGLE_BUTTON = 62
+# No tab nor tab list is below these.
+NOT_ENTERED = {ROLE_LABEL, ROLE_PUSH_BUTTON, ROLE_SEPARATOR, ROLE_TOGGLE_BUTTON}
 STATE_ACTIVE = 1
 MAX_DEPTH = 30
 
 _address: str | None = None
 _app: tuple[int, str] | None = None
+
+
+@dataclass
+class _Seen:
+    """What a read of a window's tabs keeps for the next one: its tab lists, and the
+    role of each object met, which never changes."""
+
+    tab_lists: list[str] = field(default_factory=list)
+    roles: dict[str, int] = field(default_factory=dict)
+
+
+_seen: dict[str, _Seen] = {}
 
 
 def _bus_address() -> str:
@@ -61,44 +83,45 @@ def _app_name(address: str, pid: int) -> str | None:
     return None
 
 
-def _tabs(address: str, app: str) -> dict[str, list[str]]:
-    """Each window's tab titles, by its path. The whole tree in one call finds each
-    window's tab bar; the bar's tabs are asked of the bar itself, since the cache
-    leaves out some of a window's tabs until they are drawn."""
-    (items,) = dbus.call(address, app, CACHE_PATH, CACHE, "GetItems")
-    roles: dict[str, tuple[int, str]] = {}
-    children: dict[str, list[tuple[int, str]]] = {}
-    for item in items:
-        if len(item) != 10:
-            return {}
-        (_, path), _, (_, parent), index, _, _, label, role, _, _ = item
-        roles[path] = (role, label)
-        children.setdefault(parent, []).append((index, path))
+def _tabs(address: str, app: str, window: str) -> list[str]:
+    """A window's tab titles, in order. A window can have several tab lists (the pinned
+    tabs', then the others'). Those the last read found are asked again; the window is
+    walked when they hold no tab: its bar is hidden, gone or not there yet."""
+    before = _seen.get(window, _Seen())
+    now = _seen[window] = _Seen()
 
-    def bar_tabs(bar: str) -> list[str]:
-        found = []
-        (entries,) = dbus.call(address, app, bar, ACCESSIBLE, "GetChildren")
-        for _, entry in entries:
-            (inside,) = dbus.call(address, app, entry, ACCESSIBLE, "GetChildren")
-            for _, tab in [(app, entry), *inside]:
-                (role,) = dbus.call(address, app, tab, ACCESSIBLE, "GetRole")
-                if role == ROLE_PAGE_TAB:
-                    found.append(_name(address, app, tab))
-                    break
-        return found
+    def role(path: str) -> int:
+        if path not in now.roles:
+            known = before.roles.get(path)
+            if known is None:
+                (known,) = dbus.call(address, app, path, ACCESSIBLE, "GetRole")
+            now.roles[path] = int(known)
+        return now.roles[path]
 
-    def walk(path: str, found: list[str], depth: int = 0) -> list[str]:
-        role, label = roles.get(path, (-1, ""))
-        if role == ROLE_PAGE_TAB_LIST:
-            found.extend(bar_tabs(path))
-        elif role == ROLE_PAGE_TAB:
-            found.append(label)
-        elif depth < MAX_DEPTH:
-            for _, child in sorted(children.get(path, [])):
-                walk(child, found, depth + 1)
-        return found
+    def find(wanted: int, path: str, depth: int = 0) -> Iterator[str]:
+        try:
+            (children,) = dbus.call(address, app, path, ACCESSIBLE, "GetChildren")
+        except dbus.Refused:  # gone since its parent listed it
+            return
+        for _, child in children:
+            try:
+                found = role(child)
+            except dbus.Refused:
+                continue
+            if found == wanted:
+                yield child
+            elif found not in NOT_ENTERED and depth < MAX_DEPTH:
+                yield from find(wanted, child, depth + 1)
 
-    return {path: walk(path, []) for _, path in children.get(ROOT, [])}
+    def tabs() -> list[str]:
+        return [tab for bar in now.tab_lists for tab in find(ROLE_PAGE_TAB, bar)]
+
+    now.tab_lists = before.tab_lists
+    found = tabs()
+    if not found:
+        now.tab_lists = list(find(ROLE_PAGE_TAB_LIST, window))
+        found = tabs()
+    return [_name(address, app, tab) for tab in found]
 
 
 def _name(address: str, app: str, path: str) -> str:
@@ -162,13 +185,14 @@ def watch_focus(pid: int | None) -> Iterator[Callable[[], bool]]:
         yield bus.pending
 
 
-def _windows(pid: int, with_tabs: bool) -> list[dict[str, Any]]:
+def _windows(pid: int, with_tabs: bool, confirm_active: bool) -> list[dict[str, Any]]:
     address = _bus_address()
     app = _app_name(address, pid)
     if app is None:
         return []
     (frames,) = dbus.call(address, app, ROOT, ACCESSIBLE, "GetChildren")
-    tabs = _tabs(address, app) if with_tabs else {}
+    for closed in _seen.keys() - {path for _, path in frames}:
+        del _seen[closed]
 
     found = []
     for name, path in frames:
@@ -177,10 +201,10 @@ def _windows(pid: int, with_tabs: bool) -> list[dict[str, Any]]:
             {
                 "title": title,
                 "active": _active(address, name, path),
-                "tabs": tabs.get(path, []),
+                "tabs": _tabs(address, app, path) if with_tabs else [],
             }
         )
-    if not with_tabs:
+    if confirm_active:
         # A window visited early may have lost focus during the remaining
         # round trips. Finish the scan on the candidate itself.
         indices = [i for i, window in enumerate(found) if window["active"]]
@@ -209,13 +233,18 @@ def unreachable() -> str | None:
     )
 
 
-def windows(pid: int, with_tabs: bool = True) -> list[dict[str, Any]] | None:
+def windows(
+    pid: int, with_tabs: bool = True, confirm_active: bool = False
+) -> list[dict[str, Any]] | None:
     """Ghostty's windows, `{"title", "active", "tabs"}` each, in creation order
-    (`tabs` empty unless `with_tabs`); None where the tree cannot be read."""
+    (`tabs` empty unless `with_tabs`); None where the tree cannot be read. With
+    `confirm_active`, a window that lost the focus or changed title during the read
+    is not active."""
     global _address, _app
     for _ in (1, 2):
         try:
-            return _windows(pid, with_tabs)
+            return _windows(pid, with_tabs, confirm_active)
         except dbus.Error:
             _address, _app = None, None
+            _seen.clear()
     return None

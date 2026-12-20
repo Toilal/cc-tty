@@ -11,49 +11,69 @@ from cc_tty.terminals.ghostty import a11y
 GHOSTTY, OTHER, ROOT = ":1.2", ":1.1", a11y.ROOT
 
 
-def _item(path: str, parent: str, index: int, role: int, name: str) -> tuple:
-    return (
-        (GHOSTTY, path), (GHOSTTY, ROOT), (GHOSTTY, parent), index, 0,
-        [a11y.ACCESSIBLE], name, role, "", [0, 0],
-    )  # fmt: skip
+GENERIC, GROUP = 39, 99
+LIST, TAB, BUTTON = a11y.ROLE_PAGE_TAB_LIST, a11y.ROLE_PAGE_TAB, a11y.ROLE_PUSH_BUTTON
 
 
-# The cache leaves out the first of w2's tabs: its bar is asked for them.
-ITEMS = [
-    _item("/w2/box", "/w2", 0, 39, ""),
-    _item("/w2/box/bar", "/w2/box", 0, a11y.ROLE_PAGE_TAB_LIST, ""),
-    _item("/w1/tab", "/w1", 0, a11y.ROLE_PAGE_TAB, "✳ api"),
-    _item("/w2/box/bar/b", "/w2/box/bar", 2, 99, ""),
-    _item("/w2/box/bar/b/tab", "/w2/box/bar/b", 0, a11y.ROLE_PAGE_TAB, "▶ web dev"),
-    _item("/w1", ROOT, 0, 23, "✳ api"),
-    _item("/w2", ROOT, 1, 23, "✳ web"),
-]
-BAR = {
-    "/w2/box/bar": ["/w2/box/bar/a", "/w2/box/bar/sep", "/w2/box/bar/b"],
-    "/w2/box/bar/a": ["/w2/box/bar/a/tab"],
-    "/w2/box/bar/sep": [],
-    "/w2/box/bar/b": ["/w2/box/bar/b/tab"],
-}
-ROLES = {
-    "/w2/box/bar/a/tab": a11y.ROLE_PAGE_TAB,
-    "/w2/box/bar/b/tab": a11y.ROLE_PAGE_TAB,
-}
-NAMES = {
-    "/w1": "✳ api",
-    "/w2": "✳ web",
-    "/w2/box/bar/a/tab": "✳ web",
-    "/w2/box/bar/b/tab": "▶ web dev",
-}
+class Tree:
+    """Ghostty's accessible objects: each one's children, role and name."""
+
+    def __init__(self) -> None:
+        self.children: dict[str, list[str]] = {ROOT: []}
+        self.roles: dict[str, int] = {}
+        self.names: dict[str, str] = {}
+
+    def add(self, path: str, role: int, name: str = "") -> str:
+        parent = path.rpartition("/")[0] or ROOT
+        self.children[parent].append(path)
+        self.children[path] = []
+        self.roles[path], self.names[path] = role, name
+        return path
+
+    def remove(self, path: str) -> None:
+        self.children[path.rpartition("/")[0] or ROOT].remove(path)
+        for gone in [p for p in self.children if f"{p}/".startswith(f"{path}/")]:
+            del self.children[gone], self.roles[gone], self.names[gone]
+
+    def window(self, path: str, title: str) -> None:
+        self.add(path, 23, title)
+        self.add(f"{path}/box", GENERIC)
+        self.add(f"{path}/box/button", BUTTON)
+        self.add(f"{path}/box/button/icon", GENERIC)
+
+    def bar(self, path: str, *titles: str) -> None:
+        """A window's tab bar: the pinned tabs' list, empty, then the others'."""
+        self.add(path, GROUP)
+        self.add(f"{path}/pinned", LIST)
+        self.add(f"{path}/pinned/end", GROUP)
+        self.add(f"{path}/tabs", LIST)
+        for title in titles:
+            self.tab(path, title)
+
+    def tab(self, bar: str, title: str) -> None:
+        entry = self.add(f"{bar}/tabs/{title}", GROUP)
+        self.add(f"{entry}/tab", TAB, title)
+        self.add(f"{entry}/tab/close", BUTTON)
+        self.add(f"{bar}/tabs/{title}-separator", 50)
 
 
 @pytest.fixture
-def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    asked: list[tuple[str, str]] = []
+def tree() -> Tree:
+    tree = Tree()
+    tree.window("/w1", "✳ api")
+    tree.window("/w2", "✳ web")
+    tree.bar("/w2/box/bar", "✳ web", "▶ web dev")
+    return tree
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch, tree: Tree) -> list[tuple[str, str, str]]:
+    asked: list[tuple[str, str, str]] = []
 
     def call(
         address: str, dest: str, path: str, interface: str, member: str, *args: str
     ) -> list[Any]:
-        asked.append((dest, member))
+        asked.append((dest, member, path))
         if member == "GetAddress":
             return ["unix:path=/a11y"]
         if member == "GetConnectionUnixProcessID":
@@ -61,18 +81,18 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
         if dest == a11y.REGISTRY:
             return [[(OTHER, ROOT), (GHOSTTY, ROOT)]]
         assert dest == GHOSTTY
-        if member == "GetChildren" and path == ROOT:
-            return [[(GHOSTTY, "/w1"), (GHOSTTY, "/w2")]]
+        if member == "GetItems":
+            return [[]]
+        if path not in tree.children:
+            raise dbus.Refused(member)
         if member == "GetChildren":
-            return [[(GHOSTTY, child) for child in BAR[path]]]
+            return [[(GHOSTTY, child) for child in tree.children[path]]]
         if member == "GetRole":
-            return [ROLES.get(path, 99)]
+            return [tree.roles[path]]
         if member == "Get":
-            return [NAMES[path]]
+            return [tree.names[path]]
         if member == "GetState":
             return [[1 << a11y.STATE_ACTIVE if path == "/w2" else 0, 0]]
-        if member == "GetItems":
-            return [ITEMS]
         raise AssertionError(member)
 
     monkeypatch.setattr(dbus, "session_address", lambda: "unix:path=/session")
@@ -80,36 +100,163 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     return asked
 
 
-def test_windows_and_their_tabs_in_order(calls: list[tuple[str, str]]) -> None:
+def test_windows_and_their_tabs_in_order(calls: list[tuple[str, str, str]]) -> None:
     assert a11y.windows(42) == [
-        {"title": "✳ api", "active": False, "tabs": ["✳ api"]},
+        {"title": "✳ api", "active": False, "tabs": []},
         {"title": "✳ web", "active": True, "tabs": ["✳ web", "▶ web dev"]},
     ]
 
 
 def test_only_ghostty_is_asked_never_the_other_applications(
-    calls: list[tuple[str, str]],
+    calls: list[tuple[str, str, str]],
 ) -> None:
     a11y.windows(42)
 
-    assert OTHER not in {dest for dest, _ in calls}
+    assert OTHER not in {dest for dest, _, _ in calls}
 
 
-def test_the_tabs_are_read_only_when_asked(calls: list[tuple[str, str]]) -> None:
+def test_the_tabs_are_read_only_when_asked(calls: list[tuple[str, str, str]]) -> None:
     assert [w["tabs"] for w in a11y.windows(42, with_tabs=False) or []] == [[], []]
-    assert all(member != "GetItems" for _, member in calls)
+    assert all(member != "GetRole" for _, member, _ in calls)
 
 
-def test_ghostty_is_found_once(calls: list[tuple[str, str]]) -> None:
+def test_the_cache_of_every_object_is_never_asked_for(
+    calls: list[tuple[str, str, str]],
+) -> None:
+    a11y.windows(42)
+
+    assert all(member != "GetItems" for _, member, _ in calls)
+
+
+def _tabs() -> list[list[str]]:
+    return [w["tabs"] for w in a11y.windows(42) or []]
+
+
+def test_a_tab_bar_that_appears_is_read(
+    calls: list[tuple[str, str, str]], tree: Tree
+) -> None:
+    assert _tabs()[0] == []
+
+    tree.bar("/w1/box/bar", "✳ api", "◐ db")
+
+    assert _tabs()[0] == ["✳ api", "◐ db"]
+
+
+def test_a_tab_bar_hidden_then_shown_again_is_read(
+    calls: list[tuple[str, str, str]], tree: Tree
+) -> None:
+    _tabs()
+    shown = tree.children["/w2/box/bar/tabs"]
+    tree.children["/w2/box"].remove("/w2/box/bar")
+    tree.children["/w2/box/bar/tabs"] = []
+
+    assert _tabs()[1] == []
+
+    tree.children["/w2/box"].append("/w2/box/bar")
+    tree.children["/w2/box/bar/tabs"] = shown
+
+    assert _tabs()[1] == ["✳ web", "▶ web dev"]
+
+
+def test_a_tab_bar_replaced_is_read(
+    calls: list[tuple[str, str, str]], tree: Tree
+) -> None:
+    _tabs()
+    tree.remove("/w2/box/bar")
+    tree.bar("/w2/box/other", "◐ db", "✳ web")
+
+    assert _tabs()[1] == ["◐ db", "✳ web"]
+
+
+def test_tabs_opened_closed_and_moved_are_read(
+    calls: list[tuple[str, str, str]], tree: Tree
+) -> None:
+    _tabs()
+    tree.tab("/w2/box/bar", "◐ db")
+    tree.remove("/w2/box/bar/tabs/✳ web")
+    tree.children["/w2/box/bar/tabs"].reverse()
+
+    assert _tabs()[1] == ["◐ db", "▶ web dev"]
+
+
+def test_a_window_whose_tab_bar_is_known_is_not_walked_again(
+    calls: list[tuple[str, str, str]],
+) -> None:
+    first = _tabs()
+    calls.clear()
+
+    assert _tabs() == first
+    inside = {path for _, _, path in calls if path.startswith("/w2/")}
+    assert inside
+    assert all(path.startswith("/w2/box/bar/") for path in inside)
+    assert all(member != "GetRole" for _, member, _ in calls)
+
+
+def test_nothing_below_a_button_or_a_tab_is_visited(
+    calls: list[tuple[str, str, str]],
+) -> None:
+    _tabs()
+
+    visited = {path for _, member, path in calls if member == "GetChildren"}
+    assert not any(path.endswith(("/button", "/tab")) for path in visited)
+
+
+@pytest.mark.parametrize("with_tabs", [True, False])
+def test_a_closed_window_is_forgotten(
+    calls: list[tuple[str, str, str]], tree: Tree, with_tabs: bool
+) -> None:
+    _tabs()
+    tree.remove("/w2")
+
+    a11y.windows(42, with_tabs=with_tabs)
+
+    assert set(a11y._seen) == {"/w1"}
+
+
+def test_a_closed_tab_is_forgotten(
+    calls: list[tuple[str, str, str]], tree: Tree
+) -> None:
+    _tabs()
+    tree.remove("/w2/box/bar/tabs/▶ web dev")
+
+    _tabs()
+
+    assert not any("web dev/" in path for path in a11y._seen["/w2"].roles)
+
+
+@pytest.mark.parametrize("refused", ["GetRole", "GetChildren"])
+def test_an_object_gone_during_the_walk_is_passed_over(
+    calls: list[tuple[str, str, str]],
+    tree: Tree,
+    monkeypatch: pytest.MonkeyPatch,
+    refused: str,
+) -> None:
+    gone = tree.add("/w2/box/gone", GENERIC)
+    tree.children["/w2/box"].reverse()
+    answer = dbus.call
+
+    def call(
+        address: str, dest: str, path: str, interface: str, member: str, *args: str
+    ) -> list[Any]:
+        if (path, member) == (gone, refused):
+            raise dbus.Refused(member)
+        return answer(address, dest, path, interface, member, *args)
+
+    monkeypatch.setattr(dbus, "call", call)
+
+    assert _tabs()[1] == ["✳ web", "▶ web dev"]
+
+
+def test_ghostty_is_found_once(calls: list[tuple[str, str, str]]) -> None:
     a11y.windows(42, with_tabs=False)
     calls.clear()
 
     a11y.windows(42, with_tabs=False)
 
-    assert all(member != "GetConnectionUnixProcessID" for _, member in calls)
+    assert all(member != "GetConnectionUnixProcessID" for _, member, _ in calls)
 
 
-def test_no_ghostty_on_the_bus_is_no_window(calls: list[tuple[str, str]]) -> None:
+def test_no_ghostty_on_the_bus_is_no_window(calls: list[tuple[str, str, str]]) -> None:
     assert a11y.windows(7) == []
 
 
@@ -178,7 +325,7 @@ def test_focus_during_window_scan(calls, monkeypatch, event):
         return original(address, dest, path, interface, member, *args)
 
     monkeypatch.setattr(dbus, "call", call)
-    windows = a11y.windows(42, with_tabs=False)
+    windows = a11y.windows(42, with_tabs=False, confirm_active=True)
     assert [w["title"] for w in windows if w["active"]] == (
         ["✳ api"] if event == "quiet" else []
     )

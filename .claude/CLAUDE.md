@@ -381,8 +381,16 @@ Ghostty:
   D-Bus name: dead end for targeting a window.
 - A window's title is its focused tab's focused pane's: AT-SPI's active frame names
   the terminal that has the keyboard. Over the accessibility bus, the frames' names
-  and states take under a millisecond, every tab (`org.a11y.atspi.Cache.GetItems`,
-  the whole tree in one call) about 10 ms.
+  and states take under a millisecond; every tab, walked down to with `GetChildren`
+  and `GetRole`, about 40 ms with 4 windows and 13 tabs, 140 ms for a process's first
+  read.
+- Never call `org.a11y.atspi.Cache.GetItems`: the cache also holds a closed tab's page
+  that something keeps alive, and libadwaita (1.9.1,
+  `adw_tab_page_accessible_get_accessible_parent`) takes a reference on its missing
+  parent, two `g_object_ref` criticals in Ghostty's journal a call. No window leads to
+  such a page.
+- A tab bar has two tab lists, the pinned tabs' (empty) then the others', and a window
+  with one tab shows none.
 - Never use libatspi (PyGObject's `Atspi`): it opens a direct connection to every
   application it meets, which at-spi2-core before 2.62 (Ubuntu 26.04 ships 2.60)
   never releases. Each client process leaves 3 pidfds and a main-loop source in

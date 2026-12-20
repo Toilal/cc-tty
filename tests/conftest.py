@@ -243,6 +243,7 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setattr(linux, "_ghostty", None)
     monkeypatch.setattr(a11y, "_address", None)
     monkeypatch.setattr(a11y, "_app", None)
+    monkeypatch.setattr(a11y, "_seen", {})
     claude.account_email.cache_clear()
     yield home
     claude.account_email.cache_clear()

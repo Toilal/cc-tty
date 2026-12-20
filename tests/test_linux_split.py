@@ -135,7 +135,7 @@ def test_active_window_is_found_through_accessibility(
     monkeypatch.setattr(
         linux,
         "accessible_windows",
-        lambda: [{"active": False}, {"active": True}],
+        lambda with_tabs: [{"active": False}, {"active": True}],
     )
 
     assert linux.active_window_path() == "/w/4"
@@ -145,7 +145,7 @@ def test_active_window_needs_accessibility_with_several_windows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(linux, "window_paths", lambda: ["/w/1", "/w/4"])
-    monkeypatch.setattr(linux, "accessible_windows", lambda: None)
+    monkeypatch.setattr(linux, "accessible_windows", lambda with_tabs: None)
     monkeypatch.setattr(a11y, "unreachable", lambda: None)
 
     with pytest.raises(Unsupported, match="accessibility bus does not answer"):
@@ -156,7 +156,7 @@ def test_active_window_tells_the_accessibility_socket_gone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(linux, "window_paths", lambda: ["/w/1", "/w/4"])
-    monkeypatch.setattr(linux, "accessible_windows", lambda: None)
+    monkeypatch.setattr(linux, "accessible_windows", lambda with_tabs: None)
     monkeypatch.setattr(a11y, "unreachable", lambda: "its socket is gone")
 
     with pytest.raises(Unsupported, match="its socket is gone"):
@@ -170,7 +170,9 @@ def test_split_gives_the_focus_back_to_the_tab_that_had_it(
     monkeypatch.setenv("GHOSTTY_SURFACE_ID", "0x10")
     monkeypatch.setattr(linux, "active_window_path", lambda: "/w/2")
     monkeypatch.setattr(
-        linux, "accessible_windows", lambda: [{"title": "✳ web", "active": True}]
+        linux,
+        "accessible_windows",
+        lambda with_tabs: [{"title": "✳ web", "active": True}],
     )
     monkeypatch.setattr(
         linux.sessions,
