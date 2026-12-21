@@ -37,6 +37,8 @@ class Tab:
     launch: str | None = None
     thread: str | None = None
     name: str = ""
+    # Its conversation still has the name cc-tty gave it in another tab.
+    misnamed: bool = False
     entry: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -157,7 +159,7 @@ def _found(known: dict[tuple[int, str], dict[str, Any]]) -> list[Tab]:
     for tab in found:
         tab.entry = dict(known.get((tab.pid, tab.start), {}))
         if tab.entry.get("thread") != tab.thread:
-            for told in ("titled", "resumed", "asked"):
+            for told in ("titled", "resumed", "asked", "ours"):
                 tab.entry.pop(told, None)
     return sorted(found, key=lambda tab: (tab.started_at, tab.pid))
 
@@ -248,19 +250,31 @@ def _name(found: list[Tab], live: list[str | None]) -> None:
     unnamed = []
     for tab in found:
         history = titles[tab.home].get(tab.thread or "", [])
+        last = history[-1] if history else None
         if "resumed" not in tab.entry and tab.thread:
             tab.entry["resumed"] = bool(history) and tab.thread == tab.resumed
+            if last and names.stem(last, _base(tab)):
+                tab.entry["ours"] = last
+        ours = last is not None and last == tab.entry.get("ours")
         tab.entry["titled"] = bool(history or tab.entry.get("titled"))
         run = _launcher(tab)
         # Codex titles by itself, once, a conversation that has no name: only a
         # name it was resumed under, or a second one, is somebody's choice.
-        chosen = len(set(history)) > 1 or (tab.entry.get("resumed") and not run)
-        name = history[-1] if chosen else run.name if run else tab.entry.get("name")
+        chosen = not ours and (
+            len(set(history)) > 1 or (tab.entry.get("resumed") and not run)
+        )
+        name = last if chosen else run.name if run else tab.entry.get("name")
         tab.name = runs.clean_name(name or "")
         if not tab.name:
             unnamed.append(tab)
-    if not unnamed:
-        return
+        tab.misnamed = ours
+    if unnamed:
+        _name_new(found, unnamed, live)
+    for tab in found:
+        tab.misnamed = tab.misnamed and tab.entry["ours"] != tab.name
+
+
+def _name_new(found: list[Tab], unnamed: list[Tab], live: list[str | None]) -> None:
     try:
         with names.allocation_lock():
             _allocate(found, unnamed, live)
@@ -281,6 +295,10 @@ def _name(found: list[Tab], live: list[str | None]) -> None:
         _allocate(found, unnamed, live)
 
 
+def _base(tab: Tab) -> str:
+    return runs.clean_name(repos.name_for(tab.cwd)) or "session"
+
+
 def _launcher(tab: Tab) -> runs.RunRecord | None:
     """The running Codex tab cc-tty opened, whose name is the tab's."""
     run_id = procs.environ_var(tab.pid, runs.RUN_ID_ENV)
@@ -292,9 +310,11 @@ def _allocate(found: list[Tab], unnamed: list[Tab], live: list[str | None]) -> N
     given = {(e["pid"], e["start"]): e["name"] for e in names.given()}
     taken = names.taken([*live, *(tab.name for tab in found if tab not in unnamed)])
     for tab in unnamed:
+        ours = tab.entry.get("ours")
+        base = ours and (ours if ours not in taken else names.stem(ours, _base(tab)))
         # Another command may have named it since it was read.
         tab.name = given.get((tab.pid, tab.start)) or names.unique(
-            runs.clean_name(repos.name_for(tab.cwd)) or "session", taken
+            base or _base(tab), taken
         )
         taken.add(tab.name)
 
@@ -307,7 +327,7 @@ def _show(found: list[Tab]) -> None:
         for tab in found
         if tab.shared
         and tab.thread
-        and not tab.entry["titled"]
+        and (tab.misnamed or not tab.entry["titled"])
         and tab.entry.get("shown") != tab.thread
         and (tab.due() or tab.entry.get("thread") != tab.thread)
         and codex_config.title_shows_name(
@@ -322,3 +342,4 @@ def _show(found: list[Tab]) -> None:
             for tab in here:
                 daemon.request("thread/name/set", threadId=tab.thread, name=tab.name)
                 tab.entry["shown"] = tab.thread
+                tab.entry["ours"] = tab.name

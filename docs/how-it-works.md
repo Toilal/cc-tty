@@ -189,7 +189,9 @@ When Codex's title shows the conversation's name (`thread-name` in
 gets its tab's, which the title then shows. With a title that leaves the name out,
 the conversation is not renamed: Codex titles it by itself after the first prompt,
 and that title is not taken for a name of yours. A name you gave a conversation
-(`/rename` in Codex) or resumed it under is kept, and counts as taken.
+(`/rename` in Codex) or resumed it under is kept, and counts as taken. A resumed
+conversation still named as cc-tty names tabs (`api`, `api2`) keeps that name when no
+other tab has it, and takes the next free number otherwise.
 
 ## Sessions waiting for you
 
