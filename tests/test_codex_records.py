@@ -661,6 +661,28 @@ def test_a_command_comes_back_once_the_codex_it_ran_was_left(
     assert (thread in out) == (comes_back == "resume")
 
 
+@pytest.mark.parametrize("ids", ["command", "conversation", "all"])
+def test_a_codex_left_before_its_command_closed_is_a_choice_of_its_own(
+    desk, capsys, ids
+) -> None:
+    run = launched("command", "./dev.sh")
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.close(10)
+    registry._update(
+        f"codex_{thread}",
+        lambda r: registry.replace(
+            r, ended_at=time.time() - 60, end_reason=registry.TAB_CLOSED
+        ),
+    )
+    runs.end(run.run_id, registry.CLOSED)
+    chosen = {"command": run.key, "conversation": f"codex_{thread}", "all": "--all"}
+    main(["restore", "--closed", "--dry-run", chosen[ids]])
+    out = capsys.readouterr().out
+    assert ("./dev.sh" in out) == (ids != "conversation")
+    assert (thread in out) == (ids != "command")
+
+
 def test_a_command_closed_with_its_codex_is_offered_as_the_conversation(
     desk, capsys
 ) -> None:
