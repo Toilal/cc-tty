@@ -5,6 +5,7 @@ import type { EngineInterface } from 'claude-code'
 
 const KEPT_HERE = { plugin: 'cc-tty', key: 'keptHere' } as const
 const KEPT_EVERYWHERE = { plugin: 'cc-tty', key: 'keptEverywhere' } as const
+const SENT_TO_TAB = { plugin: 'cc-tty', key: 'sentToTab' } as const
 
 /** How long "Keep working here" holds for a repository this session leaves alone. */
 const KEEP_HERE_MS = 60 * 60 * 1000
@@ -46,4 +47,16 @@ export async function leaveHere($: EngineInterface, root: string): Promise<void>
   const { value } = await $.state.get(KEPT_EVERYWHERE)
   if (!value || value.but.includes(root)) return
   await $.state.set(KEPT_EVERYWHERE, { but: [...value.but, root] }, { lasts: 'transcript' })
+}
+
+/** Whether the user sent the work on `root` to a tab, and did not have it done here
+ * since. */
+export async function isSentToTab($: EngineInterface, root: string): Promise<boolean> {
+  return ((await $.state.get(SENT_TO_TAB)).value ?? []).includes(root)
+}
+
+export async function noteSentToTab($: EngineInterface, root: string): Promise<void> {
+  if (await isSentToTab($, root)) return
+  const { value = [] } = await $.state.get(SENT_TO_TAB)
+  await $.state.set(SENT_TO_TAB, [...value, root], { lasts: 'transcript' })
 }

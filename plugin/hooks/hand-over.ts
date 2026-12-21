@@ -8,7 +8,7 @@ import { toolTargets } from './bash-targets'
 import { cli, CommandFailed, currentRoot, inSupportedTerminal, resolvePath, route, routeOf } from './cli'
 import type { Route, TabSession } from './cli'
 import { settledInContext } from './context'
-import { forgetKeptHere, keepEverywhere, keepHere, keepsHere, leaveHere } from './kept-here'
+import { forgetKeptHere, keepEverywhere, keepHere, keepsHere, leaveHere, noteSentToTab } from './kept-here'
 import type { Options } from './options'
 import { basename, dirname } from './paths'
 import { RUN_TOOL } from './run'
@@ -172,7 +172,10 @@ const staysHere = (handed: HandedOver) => !handed.went && handed.refused === und
  * the next question. */
 async function noteLeft($: EngineInterface, s: Session, root: string, handed: HandedOver): Promise<void> {
   if (handed.inWords) s.stayAt = undefined
-  else s.handedOver.set(root, s.prompts)
+  else {
+    s.handedOver.set(root, s.prompts)
+    await noteSentToTab($, root).catch(() => undefined)
+  }
   await leaveHere($, root).catch(() => undefined)
 }
 
