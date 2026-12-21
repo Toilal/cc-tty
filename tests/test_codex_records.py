@@ -469,7 +469,10 @@ def test_a_crash_is_one_batch_whatever_the_daemon_wrote_since(
     os.utime(rollout, (written, written))
     sessions.live()
     registry._update(
-        f"codex_{thread}", lambda r: registry.replace(r, started_at=crashed - 600)
+        f"codex_{thread}",
+        lambda r: registry.replace(
+            r, started_at=crashed - 600, transcript_path=str(rollout)
+        ),
     )
     desk.crash()
     main(["restore", "--dry-run"])
