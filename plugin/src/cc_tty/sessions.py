@@ -9,7 +9,7 @@ import tempfile
 from dataclasses import InitVar, dataclass
 from pathlib import Path
 
-from cc_tty import agents, claude, codex, procs, registry, repos
+from cc_tty import agents, claude, codex_tabs, procs, registry, repos
 
 
 @dataclass
@@ -75,26 +75,24 @@ def live(*, selected_pid: int | None = None) -> list[Session]:
                 remote_control=entry.remote_control,
                 handed_over_by=procs.environ_var(entry.pid, "CC_TTY_HANDED_OVER_BY"),
             )
-        for record in codex.selectable():
-            if record.claude_pid is None or (
-                selected_pid is not None and record.claude_pid != selected_pid
-            ):
+        named = [e.name for e in entries if e.kind in (None, "interactive")]
+        for tab in codex_tabs.tabs(named):
+            if selected_pid is not None and tab.pid != selected_pid:
                 continue
-            root = repos.repo_root(record.cwd)
-            found[record.session_id] = Session(
-                session_id=record.session_id,
-                pid=record.claude_pid,
-                cwd=record.cwd,
-                name=codex.tab_name(record.claude_pid, record.session_id)
-                or f"codex-{repos.name_for(Path(record.cwd))}",
+            root = repos.repo_root(tab.cwd)
+            found[tab.session_id] = Session(
+                session_id=tab.session_id,
+                pid=tab.pid,
+                cwd=tab.cwd,
+                name=tab.name,
                 account=None,
-                config_dir=record.config_dir,
+                config_dir=str(tab.home),
                 repo=str(root) if root else None,
-                terminal_id=record.terminal_id,
+                terminal_id=tab.terminal_id,
                 in_supported_terminal=True,
-                started_at=record.started_at,
+                started_at=tab.started_at,
                 agent="codex",
-                launch_id=record.other.get("launch"),
+                launch_id=tab.launch,
             )
     return sorted(found.values(), key=lambda s: (s.repo or s.cwd, s.name or ""))
 

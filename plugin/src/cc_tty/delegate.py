@@ -4,17 +4,14 @@ from __future__ import annotations
 
 import os
 import shlex
-from collections.abc import Iterable
-from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from itertools import count
 from pathlib import Path
 
 from cc_tty import (
     accounts,
     agents,
     claude,
-    locks,
+    names,
     procs,
     registry,
     repos,
@@ -50,43 +47,6 @@ def route(path: str) -> Route:
     )
 
 
-def allocation_lock() -> AbstractContextManager[None]:
-    return locks.exclusive(registry.state_dir() / "allocation.lock", 15)
-
-
-def claim_lock() -> AbstractContextManager[None]:
-    """Only for the final expiry check and publishing or observing a PID."""
-    return locks.exclusive(registry.state_dir() / "claim.lock", 15)
-
-
-def taken_names(live: list[sessions.Session]) -> list[str | None]:
-    """Reserve between plan publication and exec, then for the launcher lifetime."""
-    names = [s.name for s in live]
-    held = runs.opening_names()
-    for tab in runs.all_records():
-        if tab.kind == "command" or tab.ended_at is not None:
-            continue
-        if tab.pending_launch(held) or tab.awaited:
-            names.append(tab.name)
-            continue
-        if tab.kind == "codex" and tab.pid is None:
-            # A launcher may have passed its own expiry check just before
-            # this scan. Wait for its PID to be visible before reusing a name.
-            with claim_lock():
-                tab = tab.reload()
-        if tab.running:
-            names.append(tab.name)
-    return names
-
-
-def unique_session_name(base: str, taken: Iterable[str | None]) -> str:
-    """`base`, or `base2`, `base3`… when a running session already has that name."""
-    names = set(taken)
-    if base not in names:
-        return base
-    return next(f"{base}{n}" for n in count(2) if f"{base}{n}" not in names)
-
-
 def opener(
     live: list[sessions.Session], handed_over_by: str | None = None
 ) -> sessions.Session | None:
@@ -111,7 +71,9 @@ def session_name_for(
     parent = opener(live, handed_over_by) if handed_over_by else None
     if parent is not None and not _same_repository(directory, parent.cwd):
         name = f"{parent.name or repos.name_for(parent.cwd)} > {name}"
-    return unique_session_name(runs.clean_name(name) or "session", taken_names(live))
+    return names.unique(
+        runs.clean_name(name) or "session", names.taken(s.name for s in live)
+    )
 
 
 def _same_repository(directory: str | Path, other: str | Path) -> bool:

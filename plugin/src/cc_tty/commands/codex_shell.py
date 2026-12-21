@@ -6,14 +6,14 @@ import argparse
 import sys
 from pathlib import Path
 
-from cc_tty import delegate
+from cc_tty import delegate, names
 from cc_tty.commands import exec_run, open_tab
 
 SCRIPT = """export CC_TTY_CODEX_SHELL=1
 function codex {
   if [[ $- == *i* && -t 0 && -t 1 && ${TERM_PROGRAM-} == ghostty &&
         ( $# == 0 || ( $# == 1 && ${1-} == --no-daemon ) ) ]]; then
-    command cc-tty codex-shell --launch
+    command cc-tty codex-shell --launch "$@"
   else
     command codex "$@"
   fi
@@ -26,9 +26,11 @@ def run(args: argparse.Namespace) -> int:
         return 0
     try:
         directory = Path.cwd()
-        with delegate.allocation_lock():
+        with names.allocation_lock():
             name = delegate.session_name_for(directory)
-            tab = open_tab.codex_tab(directory, name, None, True)
+            tab = open_tab.codex_tab(
+                directory, name, None, True, shared=not args.no_daemon
+            )
     except OSError as error:
         print(f"cc-tty: {error}", file=sys.stderr)
         return 1

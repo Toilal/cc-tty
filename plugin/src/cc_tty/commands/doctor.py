@@ -25,6 +25,7 @@ from cc_tty import (
     sessions,
     terminals,
 )
+from cc_tty.commands import codex as codex_command
 from cc_tty.waiting import files, watcher
 
 OK, WARN, FAIL = "ok", "warn", "FAIL"
@@ -330,6 +331,25 @@ def _codex() -> list[Check]:
         return [Check(WARN, label, "registration and trust unknown, check /hooks")]
 
 
+def _codex_naming() -> list[Check]:
+    """Whether a Codex tab's title shows the name cc-tty gives its conversation."""
+    if not shutil.which("codex") or os.getenv("CC_TTY_CODEX_SHELL"):
+        return []
+    label = "Codex naming"
+    title = codex_command.configured("terminal_title", [])
+    if title is not None and not {"thread-name", "thread-title", "thread"} & set(title):
+        return [
+            Check(
+                WARN,
+                label,
+                "tui.terminal_title leaves out the conversation's name, so tabs "
+                "cannot show theirs: add thread-name to it in config.toml, or put "
+                'eval "$(cc-tty codex-shell)" in your Bash or Zsh startup file',
+            )
+        ]
+    return [Check(OK, label, 'Optional: eval "$(cc-tty codex-shell)" in Bash or Zsh')]
+
+
 def _accounts(live: list[sessions.Session]) -> list[Check]:
     checks = []
     for config_dir in sessions.known_config_dirs():
@@ -516,17 +536,7 @@ def checks() -> list[Check]:
         _inside_terminal(),
         *_claude(),
         *_codex(),
-        *(
-            [
-                Check(
-                    OK,
-                    "Codex naming",
-                    'Optional: eval "$(cc-tty codex-shell)" in Bash or Zsh',
-                )
-            ]
-            if shutil.which("codex") and not os.getenv("CC_TTY_CODEX_SHELL")
-            else []
-        ),
+        *_codex_naming(),
         *_accounts(live),
         *_registry(records),
         _idle_time(options),

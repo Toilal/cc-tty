@@ -136,9 +136,8 @@ def test_same_repo_and_title(clients, monkeypatch, capsys):
     a, b = str(uuid4()), str(uuid4())
     clients.read(111, a)
     clients.read(222, b)
-    assert main(["focus", "codex-project"]) == 1
-    assert main(["focus", "codex_" + a]) == 0
-    assert main(["focus", "codex_" + b]) == 0
+    assert main(["focus", "project"]) == 0
+    assert main(["focus", "project2"]) == 0
     assert clients.targets == ["111", "222"]
     assert main(["close", "codex_" + a]) == 1
     assert main(["ps", "--json"]) == 0

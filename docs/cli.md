@@ -71,7 +71,12 @@ or a permission to answer) or `done` (its turn is over), `-` for a session that 
 reported none since the plugin loaded in it, and for command tabs. WHERE is the
 repository, and the directory inside it.
 
-Codex sessions keep the name chosen by `open-tab` or `open-tabs`. Without shell integration, sessions started by hand have names like `codex-api` and IDs starting with `codex_`. Use the full ID from `ps --json` if a name or prefix matches several tabs.
+Claude and Codex sessions share [one list of names](how-it-works.md#one-list-of-names):
+a Codex started by typing `codex` is listed too, as soon as it runs, under its
+repository's name or the next free number (`api2`). Codex IDs start with `codex_`.
+Until its conversation is known, a tab's ID is made from its process
+(`codex_tab-…`). Use the full ID from `ps --json` if a name or prefix matches
+several tabs.
 
 ### `focus`
 
@@ -162,19 +167,21 @@ commands they would run, terminal or not.
 
 ### `codex-shell`
 
-To name conversations in the current Ghostty tab, add this line to
-`~/.bashrc` or `~/.zshrc` and start a fresh interactive shell.
+cc-tty names a Codex typed by hand once it runs. To have its tab show the name from
+the start, whatever `tui.terminal_title` says, add this line to `~/.bashrc` or
+`~/.zshrc` and start a fresh interactive shell.
 
 ```sh
 eval "$(cc-tty codex-shell)"
 ```
 
-Check that `type codex` reports a function. With the [Codex hooks](../README.md#optional-codex-cli-tracking)
-enabled, run `codex` or `codex --no-daemon` in a project subdirectory.
-The function uses `cc-tty codex-shell --launch` to name the conversation
-after the repository (otherwise the current directory). Additional sessions
-use the first free suffix starting at 2 across Claude and Codex.
-Check the title and `cc-tty ps` from another tab.
+Check that `type codex` reports a function, then run `codex` or `codex --no-daemon`
+in a project subdirectory. The function uses `cc-tty codex-shell --launch` to name
+the conversation after the repository (otherwise the current directory), or the
+first free number after it across Claude and Codex, and keeps the mode you typed: a
+plain `codex` stays on Codex's shared daemon, which it starts if needed, and
+`codex-shell --launch --no-daemon` runs a server of its own. The title is set for that launch only.
+Check it and `cc-tty ps` from another tab.
 
 Other arguments, non-interactive calls and calls outside Ghostty go directly to
 Codex. Use `command codex` to bypass the function. To uninstall, delete the

@@ -558,9 +558,19 @@ def has_ancestor(target: int) -> bool:
     return False
 
 
-def _interactive_codex(args: list[str], *, shared: bool = False) -> bool:
-    # Process native argv, never words from a flattened prompt.
-    values = {
+@dataclass(frozen=True)
+class CodexCommand:
+    """What an interactive Codex was asked, from its native argv."""
+
+    local: bool = False
+    remote: str | None = None
+    directory: str | None = None
+    conversation: str | None = None
+    target: str | None = None
+
+
+_CODEX_VALUES = frozenset(
+    {
         "-c",
         "--config",
         "--enable",
@@ -580,81 +590,195 @@ def _interactive_codex(args: list[str], *, shared: bool = False) -> bool:
         "-a",
         "--ask-for-approval",
     }
+)
+_CODEX_SUBCOMMANDS = frozenset(
+    {
+        "exec",
+        "e",
+        "review",
+        "agents",
+        "login",
+        "logout",
+        "mcp",
+        "mcp-server",
+        "plugin",
+        "app-server",
+        "remote-control",
+        "doctor",
+        "completion",
+        "sandbox",
+        "debug",
+        "apply",
+        "a",
+        "queue",
+        "archive",
+        "delete",
+        "migrate-rollouts",
+        "migrate-nfs-db",
+        "unarchive",
+        "cloud",
+        "exec-server",
+        "features",
+        "update",
+        "help",
+    }
+)
+
+
+def _codex_command(args: list[str]) -> CodexCommand | None:
+    """None for a subcommand that draws no conversation. Reads native argv, never
+    words from a flattened prompt."""
     local = False
-    conversation = False
+    options: dict[str, str] = {}
+    conversation = target = None
     i = 0
     while i < len(args):
         word = args[i]
         i += 1
         if word == "--":
             break
-        if word in values:
+        if word in _CODEX_VALUES:
+            options[word] = args[i] if i < len(args) else ""
             i += 1
         elif word in ("-i", "--image"):
             while i < len(args) and not args[i].startswith("-"):
                 i += 1
         elif word == "--no-daemon":
             local = True
-        elif word in ("resume", "fork"):
-            conversation = True
-        elif not conversation and word in {
-            "exec",
-            "e",
-            "review",
-            "agents",
-            "login",
-            "logout",
-            "mcp",
-            "mcp-server",
-            "plugin",
-            "app-server",
-            "remote-control",
-            "doctor",
-            "completion",
-            "sandbox",
-            "debug",
-            "apply",
-            "a",
-            "queue",
-            "archive",
-            "delete",
-            "migrate-rollouts",
-            "migrate-nfs-db",
-            "unarchive",
-            "cloud",
-            "exec-server",
-            "features",
-            "update",
-            "help",
-        }:
-            return False
-    return local != shared
+        elif word.startswith("--") and "=" in word:
+            name, _, value = word.partition("=")
+            options[name] = value
+        elif word.startswith("-C"):
+            options["-C"] = word[2:].removeprefix("=")
+        elif word.startswith("-"):
+            continue
+        elif conversation is None:
+            if word in ("resume", "fork"):
+                conversation = word
+            elif word in _CODEX_SUBCOMMANDS:
+                return None
+        elif target is None:
+            target = word
+    return CodexCommand(
+        local=local,
+        remote=options.get("--remote"),
+        directory=options.get("-C") or options.get("--cd"),
+        conversation=conversation,
+        target=target,
+    )
 
 
-def shared_codex_surfaces(directory: Path) -> set[str]:
-    """Ghostty surfaces of interactive Linux Codex clients in this directory."""
-    surfaces = set()
+def _interactive_codex(args: list[str], *, shared: bool = False) -> bool:
+    command = _codex_command(args)
+    return command is not None and command.local != shared
+
+
+@dataclass(frozen=True)
+class CodexClient:
+    """An interactive Codex drawing in a tab of a supported terminal."""
+
+    pid: int
+    start: str
+    started_at: float
+    cwd: str
+    surface: str | None
+    terminal: str | None
+    home: str | None
+    marked: bool
+    command: CodexCommand
+
+
+def codex_clients() -> list[CodexClient]:
+    """The user's interactive Codex processes, however they were started."""
+    found = []
+    for pid in _own_pids("codex"):
+        process = info(pid)
+        command = _codex_command(_codex_args(pid))
+        if process is None or command is None or not tty_of(pid):
+            continue
+        surface = environ_var(pid, "GHOSTTY_SURFACE_ID")
+        terminal = environ_var(pid, "TERM_PROGRAM")
+        cwd = cwd_of(pid)
+        if not cwd or not in_supported_terminal(surface, terminal):
+            continue
+        found.append(
+            CodexClient(
+                pid=pid,
+                start=process.start,
+                started_at=_started_at(process),
+                cwd=os.path.normpath(Path(cwd, command.directory or "")),
+                surface=surface,
+                terminal=terminal,
+                home=environ_var(pid, "CODEX_HOME"),
+                marked=bool(environ_var(pid, "CC_TTY_CLIENT")),
+                command=command,
+            )
+        )
+    return sorted(found, key=lambda client: (client.started_at, client.pid))
+
+
+def _own_pids(comm: str) -> list[int]:
+    if not LINUX:
+        table = _snapshot.table or _ps_table() or {}
+        return [pid for pid, process in table.items() if process.comm == comm]
+    pids = []
     for entry in PROC.iterdir():
         if not entry.name.isdigit():
             continue
-        pid = int(entry.name)
-        try:
+        with contextlib.suppress(OSError):
             if (
-                entry.stat().st_uid != os.getuid()
-                or _comm(pid) != "codex"
-                or not (entry / "cwd").samefile(directory)
+                entry.stat().st_uid == os.getuid()
+                and (entry / "comm").read_text().strip() == comm
             ):
-                continue
+                pids.append(int(entry.name))
+    return pids
+
+
+def _started_at(process: ProcInfo) -> float:
+    if process.started_at is not None:
+        return process.started_at
+    # Both count from the boot, sleep included.
+    uptime = float((PROC / "uptime").read_text().split()[0])
+    return time.time() - uptime + int(process.start) / os.sysconf("SC_CLK_TCK")
+
+
+def cwd_of(pid: int) -> str | None:
+    if LINUX:
+        try:
+            return os.readlink(PROC / str(pid) / "cwd")
         except OSError:
-            continue
-        if (
-            tty_of(pid)
-            and _interactive_codex(_codex_args(pid), shared=True)
-            and (surface := environ_var(pid, "GHOSTTY_SURFACE_ID"))
-            and in_supported_terminal(surface, environ_var(pid, "TERM_PROGRAM"))
-            and terminal_of(pid)
-        ):
-            surfaces.add(surface)
+            return None
+    return _darwin_cwd(pid)
+
+
+def _darwin_cwd(pid: int) -> str | None:
+    """PROC_PIDVNODEPATHINFO: `struct vnode_info_path`, the current directory's then
+    the root's, each a `vnode_info` of 152 bytes and a path of 1024."""
+    import ctypes
+
+    size = 2 * (152 + 1024)
+    data = ctypes.create_string_buffer(size)
+    try:
+        libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+        got = libproc.proc_pidinfo(pid, 9, ctypes.c_uint64(0), data, size)
+    except (AttributeError, OSError):
+        return None
+    if got != size:
+        return None
+    return os.fsdecode(data.raw[152 : 152 + 1024].partition(b"\0")[0]) or None
+
+
+def shared_codex_surfaces(directory: Path) -> set[str]:
+    """The tabs of the shared daemon's clients working in this directory."""
+    surfaces = set()
+    for client in codex_clients():
+        with contextlib.suppress(OSError):
+            if (
+                not client.command.local
+                and client.surface
+                and directory.samefile(client.cwd)
+            ):
+                surfaces.add(client.surface)
     return surfaces
 
 

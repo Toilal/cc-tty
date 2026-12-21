@@ -21,7 +21,7 @@ from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import Any, cast, get_args
 
-from cc_tty import delegate, repos, runs, sessions, terminals
+from cc_tty import delegate, names, repos, runs, sessions, terminals
 from cc_tty.commands.open_tab import (
     PaneSpec,
     PlanError,
@@ -72,7 +72,7 @@ def build_plans(tabs: list[Any], save: bool, agent: str = "claude") -> list[TabP
     """Checks the whole plan before recording anything."""
     specs = []
     live = sessions.live()
-    taken: list[str | None] = delegate.taken_names(live)
+    taken = names.taken(s.name for s in live)
     parent = delegate.opener(live)
     remote_control = parent is not None and parent.remote_control
     for i, raw in enumerate(tabs, 1):
@@ -92,10 +92,9 @@ def build_plans(tabs: list[Any], save: bool, agent: str = "claude") -> list[TabP
         name = _text(tab, "name", where)
         if command is None:
             base = runs.clean_name(repos.name_for(directory)) or "session"
-            name = runs.clean_name(name or "") or delegate.unique_session_name(
-                base, taken
-            )
-        taken.append(name)
+            name = runs.clean_name(name or "") or names.unique(base, taken)
+        if name:
+            taken.add(name)
         panes = tab.get("panes") or []
         if not isinstance(panes, list):
             raise PlanError(f"{where}: `panes` must be a list")
@@ -161,7 +160,7 @@ def _run(args: argparse.Namespace, pending: ExitStack) -> int:
     try:
         text = sys.stdin.read() if args.plan == "-" else Path(args.plan).read_text()
         window, tabs = read_plan(text)
-        with delegate.allocation_lock():
+        with names.allocation_lock():
             plans = build_plans(tabs, save=not args.dry_run, agent=args.agent)
             if not args.dry_run:
                 pending.enter_context(runs.hold_names([plan.tab for plan in plans]))

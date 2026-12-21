@@ -3,10 +3,11 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import sys
 import time
 from pathlib import Path
 
-from cc_tty import delegate, procs, registry, repos, runs, sessions
+from cc_tty import names, procs, registry, repos, runs, sessions
 
 # The mod asks as the session starts, alongside the SessionStart hook that
 # records how it started.
@@ -53,6 +54,13 @@ def suggested_name(cwd: str | None = None, wait: float = 0.0) -> str | None:
     record = _start_record(wait) if own_pid else None
     if record is not None and record.start_source not in (None, "startup"):
         return None
+    with names.allocation_lock():
+        return _allocate(own_pid, tab, cwd)
+
+
+def _allocate(
+    own_pid: int | None, tab: runs.RunRecord | None, cwd: str | None
+) -> str | None:
     live = sessions.live()
     own = next((s for s in live if s.pid == own_pid), None)
     if own is not None and own.name and not is_default_name(own.name, own.cwd):
@@ -64,12 +72,19 @@ def suggested_name(cwd: str | None = None, wait: float = 0.0) -> str | None:
         name = repos.name_for(directory)
     if not name:
         return None
-    taken = (s.name for s in live if s.pid != own_pid)
-    return delegate.unique_session_name(name, taken)
+    others = (s.name for s in live if s.pid != own_pid)
+    name = names.unique(name, names.taken(others, but=own_pid))
+    if own_pid:
+        names.reserve("claude", own_pid, name)
+    return name
 
 
 def run(args: argparse.Namespace) -> int:
-    name = suggested_name(args.directory, wait=START_RECORD_WAIT_SECONDS)
+    try:
+        name = suggested_name(args.directory, wait=START_RECORD_WAIT_SECONDS)
+    except OSError as error:
+        print(f"cc-tty: {error}", file=sys.stderr)
+        return 1
     if name:
         print(name)
     return 0

@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from cc_tty import delegate, runs
+from cc_tty import delegate, names, runs
 from cc_tty.commands.codex_shell import SCRIPT
 from tests.test_commands import FAKE_SERVER
 from tests.test_runs import _exec_run
@@ -48,7 +48,7 @@ def test_timeout_stops_at_known_thread(isolated_home, monkeypatch):
     )
     assert (isolated_home / "rpc").read_text().count("thread/start") == 1
     assert record.reload().end_reason == runs.FAILED
-    assert "api" not in delegate.taken_names([])
+    assert "api" not in names.taken([])
 
 
 @pytest.mark.spawns
@@ -82,7 +82,7 @@ def test_pending_and_live_reservations(isolated_home):
     assert other.reload().name == base + "2"
     other.proc_start = "stale"
     other.save()
-    assert other.name not in delegate.taken_names([])
+    assert other.name not in names.taken([])
 
 
 @pytest.mark.parametrize("direct", [True, False])
@@ -250,7 +250,7 @@ def test_claim_contention(isolated_home, monkeypatch, age, held, fake_clock):
     monkeypatch.setattr(exec_run.signal, "signal", lambda *a: None)
     monkeypatch.chdir(isolated_home)
     # A slow independent plan owns the allocator for longer than the handoff.
-    with runs.hold_names([tab] if held else []), delegate.allocation_lock():
+    with runs.hold_names([tab] if held else []), names.allocation_lock():
         assert exec_run.run(SimpleNamespace(run_id=tab.run_id, direct=True)) == 1
     assert calls == (["helper"] if held or age < 90 else [])
 
@@ -259,7 +259,7 @@ def test_allocator_rechecks_expired_claim(isolated_home, monkeypatch, fake_clock
     from contextlib import contextmanager
 
     tab = runs.create("codex", isolated_home, "codex --no-daemon", "api")
-    original = delegate.claim_lock
+    original = names.claim_lock
     monkeypatch.setattr(runs, "time", fake_clock)
     fake_clock.slept = 100
 
@@ -273,5 +273,5 @@ def test_allocator_rechecks_expired_claim(isolated_home, monkeypatch, fake_clock
         with original():
             yield
 
-    monkeypatch.setattr(delegate, "claim_lock", after_claim)
-    assert delegate.taken_names([]) == ["api"]
+    monkeypatch.setattr(names, "claim_lock", after_claim)
+    assert names.taken([]) == {"api"}

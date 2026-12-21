@@ -230,6 +230,8 @@ def isolated_home(tmp_path, monkeypatch):
     # The test process runs in a real terminal: never read its tab from /proc, and
     # never depend on which `claude` is installed.
     monkeypatch.setattr(procs, "environ_var", lambda pid, name: None)
+    # Nor list the Codex tabs open on it.
+    monkeypatch.setattr(procs, "_own_pids", lambda comm: [])
     # Nor date anything by when the machine running the tests booted.
     monkeypatch.setattr(procs, "boot_time", lambda: None)
     monkeypatch.setattr(claude, "executable", lambda: "claude")
