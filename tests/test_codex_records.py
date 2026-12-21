@@ -459,7 +459,10 @@ def test_a_crash_is_one_batch_whatever_the_daemon_wrote_since(
         registry._update(
             "one",
             lambda r: registry.replace(
-                r, ended_at=crashed, end_reason=registry.SIGNALLED
+                r,
+                started_at=crashed - 600,
+                ended_at=crashed,
+                end_reason=registry.SIGNALLED,
             ),
         )
     (registry.state_dir() / "lost.lock").touch()
@@ -479,6 +482,61 @@ def test_a_crash_is_one_batch_whatever_the_daemon_wrote_since(
     out = capsys.readouterr().out
     assert "--resume one" in out
     assert thread in out
+
+
+@pytest.mark.parametrize(
+    ("lived_on", "with_that_end"),
+    [
+        ("the codex", False),
+        ("a claude lost", False),
+        ("a claude quit since", False),
+        ("a command quit since", False),
+        ("nothing", True),
+        ("a claude lost moments after", True),
+        ("a claude of another terminal", True),
+    ],
+)
+def test_a_tab_closed_long_before_the_crash_does_not_date_it(
+    desk, monkeypatch, lived_on, with_that_end
+) -> None:
+    monkeypatch.setattr(procs, "boot_time", lambda: None)
+    closed_at = time.time() - 3600
+
+    def change(key: str, **values: object) -> None:
+        registry._update(key, lambda r: registry.replace(r, **values))
+
+    claude("closed", desk.repo)
+    (registry.state_dir() / "lost.lock").touch()
+    change(
+        "closed",
+        started_at=closed_at - 900,
+        ended_at=closed_at,
+        end_reason=registry.SIGNALLED,
+    )
+    if lived_on.startswith("a claude"):
+        claude("other", desk.repo)
+    if lived_on == "a claude lost":
+        (transcript := desk.repo / "other.jsonl").touch()
+        change("other", started_at=closed_at - 900, transcript_path=str(transcript))
+    if lived_on == "a claude lost moments after":
+        change("other", started_at=closed_at + 5)
+    if lived_on == "a claude quit since":
+        change("other", ended_at=time.time() - 30, end_reason="prompt_input_exit")
+    if lived_on == "a claude of another terminal":
+        change("other", terminal_pid=GHOSTTY + 1)
+    if lived_on == "a command quit since":
+        runs.end(launched("command", "make").run_id, registry.CLOSED)
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    started_at = closed_at + (600 if lived_on == "the codex" else -600)
+    [rollout] = desk.home.rglob(f"*{thread}*")
+    change(f"codex_{thread}", started_at=started_at, transcript_path=str(rollout))
+    desk.crash()
+    restore.date_lost()
+    lost_at = record_of(thread).lost_at
+    assert lost_at is not None
+    assert (lost_at == closed_at) == with_that_end
+    assert with_that_end or time.time() - lost_at < 120
 
 
 def test_a_look_after_a_crash_leaves_its_date_to_the_batch(desk) -> None:
