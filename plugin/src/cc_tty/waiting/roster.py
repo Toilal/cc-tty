@@ -25,8 +25,7 @@ class Entry:
 
     @property
     def name(self) -> str:
-        name = self.session.name or self.session.session_id[:8]
-        return f"[Codex] {name}" if self.session.agent == "codex" else name
+        return self.session.name or self.session.session_id[:8]
 
     @property
     def started(self) -> float:

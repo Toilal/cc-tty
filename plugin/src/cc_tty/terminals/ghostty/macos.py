@@ -437,6 +437,8 @@ class MacOSBackend:
         return next((s for s in sessions.live() if s.pid == claude_pid), None)
 
     def _caller_terminal(self) -> Terminal | None:
+        if codex_session := sessions.codex_caller():
+            return self._target(codex_session)
         caller = self._caller()
         return find_terminal(self.terminals(), caller) if caller else None
 

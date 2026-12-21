@@ -631,6 +631,33 @@ def _interactive_codex(args: list[str], *, shared: bool = False) -> bool:
     return local != shared
 
 
+def shared_codex_surfaces(directory: Path) -> set[str]:
+    """Ghostty surfaces of interactive Linux Codex clients in this directory."""
+    surfaces = set()
+    for entry in PROC.iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        try:
+            if (
+                entry.stat().st_uid != os.getuid()
+                or _comm(pid) != "codex"
+                or not (entry / "cwd").samefile(directory)
+            ):
+                continue
+        except OSError:
+            continue
+        if (
+            tty_of(pid)
+            and _interactive_codex(_codex_args(pid), shared=True)
+            and (surface := environ_var(pid, "GHOSTTY_SURFACE_ID"))
+            and in_supported_terminal(surface, environ_var(pid, "TERM_PROGRAM"))
+            and terminal_of(pid)
+        ):
+            surfaces.add(surface)
+    return surfaces
+
+
 def shared_client(root: int, token: str) -> tuple[int, str] | None:
     """The native TUI, directly exec'd or run by the npm shim."""
     found = info(root)

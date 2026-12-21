@@ -192,6 +192,14 @@ cc-tty open-tab /work/api --agent codex --prompt "fix the login test"
 cc-tty open-tab /work/api --window               # ... in a new window
 ```
 
+When called from Codex, cc-tty looks up the current thread to open the tab
+in its Ghostty window. With an untracked shared Codex server on Linux, it
+uses the only interactive Codex client in the calling directory if there is
+one. Otherwise Ghostty chooses the focused window. Run the command from
+the original directory and pass the destination as an argument. For reliable
+targeting with several clients in one directory, use [`cc-tty codex`](#codex)
+with the cc-tty status line.
+
 Sessions default to Claude Code. Choose `--agent codex` to launch Codex CLI
 (tested with 0.178.0). cc-tty finds `codex` on your `PATH` before opening the tab
 and also resolves `node` there for the npm launcher. It keeps your `CODEX_HOME` (default `~/.codex`). It uses `codex --no-daemon` so

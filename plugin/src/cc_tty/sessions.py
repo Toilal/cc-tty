@@ -99,6 +99,15 @@ def live(*, selected_pid: int | None = None) -> list[Session]:
     return sorted(found.values(), key=lambda s: (s.repo or s.cwd, s.name or ""))
 
 
+def codex_caller() -> Session | None:
+    """The displayed thread identifies the client even under a shared server."""
+    thread = os.getenv("CODEX_THREAD_ID")
+    if not thread:
+        return None
+    key = agents.CODEX_PREFIX + thread
+    return next((s for s in live() if s.session_id == key and s.agent == "codex"), None)
+
+
 def canonical_id(session_id: str) -> str:
     """The session of the tab, for a conversation Claude moved to the background: it
     then runs in a `bg` job under its own id, and the tab keeps its entry, whose

@@ -450,3 +450,22 @@ def test_focus_source_title(monkeypatch, title):
 
     monkeypatch.setattr(macos.subprocess, "run", run)
     assert macos.MacOSBackend().focused_title() == (title or None)
+
+
+def test_focus_codex_caller_by_device(monkeypatch):
+    monkeypatch.setenv("CODEX_THREAD_ID", "current")
+    client = Session(
+        "codex_current", 2, "/src", None, None, None, None, None, agent="codex"
+    )
+    monkeypatch.setattr(macos.sessions, "live", lambda: [client])
+    monkeypatch.setattr(macos.procs, "tty_of", lambda pid: "/dev/ttys001")
+    monkeypatch.setattr(macos.codex, "owns", lambda pid, key: True)
+    calls = []
+
+    def script(body, *args):
+        calls.append((body, args))
+        return "12\t/dev/ttys001" if body == macos.LIST_TERMINAL_TTYS else "ok"
+
+    monkeypatch.setattr(macos, "osascript", script)
+    assert macos.MacOSBackend().focus_caller()
+    assert calls[-1] == (macos.ON_TERMINAL, ("focus", "12"))
