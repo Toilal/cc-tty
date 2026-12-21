@@ -347,6 +347,8 @@ def from_registry(
             continue
         record, command = _command_history(beside, record)
         record = _launcher_end(tabs, _before_first_turn(record, launch))
+        if command and not _stands_for(record, command):
+            command = None
         if not _registry_pick(record, closed):
             continue
         gone_at = record.gone_at
