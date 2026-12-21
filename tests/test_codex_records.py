@@ -381,6 +381,29 @@ def test_an_end_that_cannot_be_noted_hides_no_session(desk, monkeypatch, fault) 
     assert [s.name for s in sessions.live()] == ["api2"]
 
 
+def test_an_end_that_cannot_be_noted_yet_is_by_the_next_look(desk, monkeypatch) -> None:
+    first, second = conversation(desk), conversation(desk)
+    desk.client(10, "resume", first)
+    desk.client(11, "resume", second)
+    sessions.live()
+    desk.close(10)
+    desk.close(11)
+    note = registry.note_gone
+
+    def held(session_id: str, pid: int, start: str) -> bool:
+        if pid == 10:
+            raise OSError("held")
+        return note(session_id, pid, start)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(registry, "note_gone", held)
+        sessions.live()
+    assert record_of(first).lost_at is None
+    assert record_of(second).lost_at
+    sessions.live()
+    assert record_of(first).lost_at
+
+
 def test_a_look_after_a_crash_leaves_its_date_to_the_batch(desk) -> None:
     desk.client(10, "resume", thread := conversation(desk))
     sessions.live()
