@@ -284,6 +284,33 @@ def test_a_codex_hook_looks_at_the_tabs(monkeypatch, event, looks) -> None:
     assert asked == looks
 
 
+@pytest.mark.parametrize("looked", [True, False])
+@pytest.mark.parametrize("left", ["quit", "another conversation"])
+def test_a_codex_the_hooks_follow_ends_under_the_name_a_look_gave(
+    desk, monkeypatch, looked, left
+) -> None:
+    def hears(event: str, thread: str) -> None:
+        payload = {"hook_event_name": event, "session_id": thread}
+        codex.record({**payload, "cwd": str(desk.repo), "source": "startup"})
+
+    monkeypatch.setattr(procs, "codex_tui", lambda: (10, "start 10"))
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "0x10")
+    monkeypatch.setenv("TERM_PROGRAM", "ghostty")
+    monkeypatch.setenv("CODEX_HOME", str(desk.home))
+    desk.client(10, "--no-daemon")
+    thread = conversation(desk)
+    hears("SessionStart", thread)
+    if looked:
+        sessions.live()
+    if left == "quit":
+        hears("SessionEnd", thread)
+    else:
+        hears("SessionStart", conversation(desk))
+    ended = record_of(thread)
+    assert ended.end_reason == (registry.CLOSED if left == "quit" else "resume")
+    assert ended.name == ("api" if looked else None)
+
+
 # Closed or interrupted
 
 
