@@ -251,17 +251,20 @@ def test_a_snapshot_records_the_tabs(desk, monkeypatch, terminal) -> None:
 
 
 @pytest.mark.parametrize(
-    ("event", "looks"), [("SessionStart", 1), ("Stop", 1), ("UserPromptSubmit", 0)]
+    ("event", "looks"),
+    [
+        ({"hook_event_name": "SessionStart"}, [(hook.START_SNAPSHOT_INTERVAL,)]),
+        ({"hook_event_name": "Stop"}, [()]),
+        ({"hook_event_name": "UserPromptSubmit"}, []),
+        ({"hook_event_name": "Stop", "agent_id": "x"}, []),
+    ],
 )
 def test_a_codex_hook_looks_at_the_tabs(monkeypatch, event, looks) -> None:
-    started = []
-    monkeypatch.setattr(hook, "_snapshot_soon", lambda: started.append(1))
-    monkeypatch.setattr(
-        "sys.stdin",
-        SimpleNamespace(read=lambda: json.dumps({"hook_event_name": event})),
-    )
+    asked: list[tuple[object, ...]] = []
+    monkeypatch.setattr(hook, "_snapshot_soon", lambda *every: asked.append(every))
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(read=lambda: json.dumps(event)))
     assert main(["hook", "codex"]) == 0
-    assert len(started) == looks
+    assert asked == looks
 
 
 # Closed or interrupted
