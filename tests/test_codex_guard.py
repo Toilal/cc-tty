@@ -475,3 +475,22 @@ def test_a_mod_giving_no_hand_over_keeps_the_one_recorded():
 
     assert attention.options().hand_over == "here"
     assert attention.options().notify == "questions"
+
+
+def test_the_users_prompt_counts_even_when_its_recording_fails(
+    work, monkeypatch, capsys
+):
+    reading = Reading(monkeypatch, "everywhere")
+    assert _hook(monkeypatch, capsys, _call(work, f"rm {work}/other/x")) == ""
+
+    def broken(payload, received=None):
+        raise RuntimeError("journal unreadable")
+
+    monkeypatch.setattr("cc_tty.codex.record", broken)
+    _hook(
+        monkeypatch,
+        capsys,
+        {"hook_event_name": "UserPromptSubmit", "session_id": THREAD, "cwd": "/"},
+    )
+    assert _hook(monkeypatch, capsys, _call(work, f"rm {work}/other/x")) == ""
+    assert len(reading.prompts) == 2
