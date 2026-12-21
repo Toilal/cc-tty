@@ -328,6 +328,11 @@ def _allocate(found: list[Tab], unnamed: list[Tab], live: list[str | None]) -> N
         taken.add(tab.name)
 
 
+def _shows_name(tab: Tab) -> bool:
+    command = tab.client.command if tab.client else procs.CodexCommand()
+    return codex_config.title_shows_name(tab.home, command.profile, command.title)
+
+
 def _show(found: list[Tab]) -> None:
     """Give a conversation without a name its tab's, where the title shows it.
     Elsewhere it would only cost the title Codex gives a conversation by itself."""
@@ -339,9 +344,7 @@ def _show(found: list[Tab]) -> None:
         and (tab.misnamed or not tab.entry["titled"])
         and tab.entry.get("shown") != tab.thread
         and (tab.due() or tab.entry.get("thread") != tab.thread)
-        and codex_config.title_shows_name(
-            tab.home, tab.client.command.profile if tab.client else None
-        )
+        and _shows_name(tab)
     ]
     for home in {tab.home for tab in asking}:
         here = [tab for tab in asking if tab.home == home]
