@@ -72,7 +72,9 @@ class Tab:
         if self.client is None:
             return self.launch is not None
         command = self.client.command
-        return not command.local and command.remote in (None, "unix://")
+        if command.local or command.remote is None:
+            return not command.local and not command.configured
+        return command.remote == "unix://"
 
     @property
     def resumed(self) -> str | None:

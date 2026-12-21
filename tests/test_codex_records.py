@@ -164,6 +164,11 @@ def test_a_look_records_a_hand_typed_codex(desk) -> None:
         (("--no-daemon",), False),
         (("--remote", "unix://"), True),
         (("--remote", "ws://host"), False),
+        (("-c", "model=x"), False),
+        (("--profile", "lab"), False),
+        (("--no-daemon", "--remote", "unix://"), False),
+        (("--remote", "unix://", "-c", "model=x"), True),
+        (("-m", "x"), True),
     ],
 )
 def test_the_record_tells_how_codex_ran(desk, args, shared) -> None:

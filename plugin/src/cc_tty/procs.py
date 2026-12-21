@@ -569,8 +569,24 @@ class CodexCommand:
     target: str | None = None
     profile: str | None = None
     title: str | None = None
+    # Whether it asked for a configuration of its own, which Codex runs on a server of
+    # its own unless told which one to use.
+    configured: bool = False
 
 
+# An `--enable` that changes nothing stays on the shared daemon: rare enough.
+_CODEX_CONFIGURES = frozenset(
+    {
+        "-c",
+        "--config",
+        "-p",
+        "--profile",
+        "--enable",
+        "--disable",
+        "--strict-config",
+        "--oss",
+    }
+)
 _CODEX_VALUES = frozenset(
     {
         "-c",
@@ -630,7 +646,7 @@ _CODEX_SUBCOMMANDS = frozenset(
 def _codex_command(args: list[str]) -> CodexCommand | None:
     """None for a subcommand that draws no conversation. Reads native argv, never
     words from a flattened prompt."""
-    local = False
+    local = configured = False
     options: dict[str, str] = {}
     conversation = target = title = None
     i = 0
@@ -658,7 +674,7 @@ def _codex_command(args: list[str]) -> CodexCommand | None:
         elif word == "--no-daemon":
             local = True
         elif word.startswith("-"):
-            continue
+            configured |= word in _CODEX_CONFIGURES
         elif conversation is None:
             if word in ("resume", "fork"):
                 conversation = word
@@ -674,6 +690,7 @@ def _codex_command(args: list[str]) -> CodexCommand | None:
         target=target,
         profile=options.get("-p") or options.get("--profile"),
         title=title,
+        configured=configured or not _CODEX_CONFIGURES.isdisjoint(options),
     )
 
 

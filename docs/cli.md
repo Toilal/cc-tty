@@ -324,8 +324,9 @@ opened by cc-tty or by typing `codex`, with the
 - on Codex's shared daemon, with `codex --remote unix://`, the title showing the name.
   `restore` starts the daemon first when it does not run; if it does not start, the tab
   is resumed with `--no-daemon` and `restore` says so;
-- with `--no-daemon`, on a server of its own. So is a tab recorded by a version of
-  cc-tty that did not note how Codex ran.
+- with `--no-daemon`, on a server of its own. So is a Codex given a configuration of its
+  own (`-c`, `--profile`), which is not on the daemon either, and a tab recorded
+  by a version of cc-tty that did not note how Codex ran.
 
 A name taken since by a running session is replaced by the next free number, unless
 you chose it. A conversation open in another tab is not opened again; one only the
