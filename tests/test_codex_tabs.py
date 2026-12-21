@@ -340,18 +340,32 @@ def test_the_conversation_of_the_only_client_is_known_and_named(
     assert len(daemon.requests) == count
 
 
-@pytest.mark.parametrize("profile", [None, "work"])
+@pytest.mark.parametrize(
+    ("config", "args", "named"),
+    [
+        ("config.toml", [], False),
+        ("work.config.toml", [], True),
+        ("work.config.toml", ["-p", "work"], False),
+        ("work.config.toml", ["-pwork"], False),
+        ("work.config.toml", ["-p=work"], False),
+        ("work.config.toml", ["--profile=work"], False),
+        ("other.toml", ["-c", 'tui.terminal_title=["project"]'], False),
+        ("other.toml", ['-ctui.terminal_title=["project"]'], False),
+        ("other.toml", ['--config=tui.terminal_title = ["project"]'], False),
+        ("other.toml", ["-c", "model=x"], True),
+        ("config.toml", ["-c", 'tui.terminal_title=["thread-name"]'], True),
+    ],
+)
 def test_a_title_that_hides_the_name_leaves_the_conversation_to_codex(
-    machine, daemon, isolated_home, profile
+    machine, daemon, isolated_home, config, args, named
 ) -> None:
-    config = "work.config.toml" if profile else "config.toml"
     (isolated_home / ".codex" / config).write_text(
         '[tui]\nterminal_title = ["spinner", "project"]\n'
     )
-    machine.client(10, *(["-p", profile] if profile else []))
+    machine.client(10, *args)
     thread = daemon.thread(machine.repo)
     assert shown() == {10: ("codex_" + thread, "api")}
-    assert not daemon.asked("thread/name/set")
+    assert bool(daemon.asked("thread/name/set")) is named
 
 
 @pytest.mark.parametrize("conversations", [1, 2])

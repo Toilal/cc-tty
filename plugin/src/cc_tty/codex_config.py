@@ -21,7 +21,12 @@ def configured(key: str, home: Path, profile: str | None = None) -> list[str] | 
     return _items(home / "config.toml", key)
 
 
-def title_shows_name(home: Path, profile: str | None = None) -> bool:
+def title_shows_name(
+    home: Path, profile: str | None = None, override: str | None = None
+) -> bool:
+    """`override`: the value a command line gives `tui.terminal_title`."""
+    if override is not None:
+        return any(item in _NAME_ITEMS for item in re.findall(r"[\w-]+", override))
     title = configured("terminal_title", home, profile)
     return title is None or not _NAME_ITEMS.isdisjoint(title)
 

@@ -568,6 +568,7 @@ class CodexCommand:
     conversation: str | None = None
     target: str | None = None
     profile: str | None = None
+    title: str | None = None
 
 
 _CODEX_VALUES = frozenset(
@@ -631,26 +632,31 @@ def _codex_command(args: list[str]) -> CodexCommand | None:
     words from a flattened prompt."""
     local = False
     options: dict[str, str] = {}
-    conversation = target = None
+    conversation = target = title = None
     i = 0
     while i < len(args):
         word = args[i]
         i += 1
         if word == "--":
             break
+        name = value = None
         if word in _CODEX_VALUES:
-            options[word] = args[i] if i < len(args) else ""
+            name, value = word, args[i] if i < len(args) else ""
             i += 1
+        elif word.startswith("--") and "=" in word:
+            name, _, value = word.partition("=")
+        elif word.startswith(("-C", "-p", "-c")):
+            name, value = word[:2], word[2:].removeprefix("=")
+        if name is not None and value is not None:
+            options[name] = value
+            key, _, setting = value.partition("=")
+            if name in ("-c", "--config") and key.strip() == "tui.terminal_title":
+                title = setting
         elif word in ("-i", "--image"):
             while i < len(args) and not args[i].startswith("-"):
                 i += 1
         elif word == "--no-daemon":
             local = True
-        elif word.startswith("--") and "=" in word:
-            name, _, value = word.partition("=")
-            options[name] = value
-        elif word.startswith("-C"):
-            options["-C"] = word[2:].removeprefix("=")
         elif word.startswith("-"):
             continue
         elif conversation is None:
@@ -667,6 +673,7 @@ def _codex_command(args: list[str]) -> CodexCommand | None:
         conversation=conversation,
         target=target,
         profile=options.get("-p") or options.get("--profile"),
+        title=title,
     )
 
 
