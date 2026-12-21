@@ -145,12 +145,15 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   plugin's folder.
 - **What it changes in Codex:** when Codex's terminal title shows the conversation's
   name, a conversation without one gets its tab's name through the daemon, once tied
-  to the tab. Codex then gives it no title of its own.
+  to the tab. Codex then gives it no title of its own. The first trusted session
+  start of the Codex plugin adds cc-tty's `status_line_provider` to `config.toml`
+  when none is set, once.
 - **What it runs:** `ghostty` and `gdbus` on Linux, and `bash` on a script it writes
   to its state directory, run as a new window's first tab to open the others;
   `osascript`, `ioreg` (idle time), `ps` and `sysctl` (boot time) on macOS; `claude`
   to start or resume Claude sessions, `codex --no-daemon` for a new Codex tab
-  (with Node for npm installations), and shell commands through your
+  (with Node for npm installations), `codex app-server daemon start` for a tab of
+  the shared daemon opened by `cc-tty codex` or the `codex-shell` function, and shell commands through your
   login shell (`$SHELL -l`). Once a command tab's command ends, its shell starts with
   rc files cc-tty writes to its state directory (bash `--rcfile`, zsh `ZDOTDIR`),
   which load yours, put the command in the history and keep the tab's title (`■
