@@ -337,7 +337,8 @@ A tab that cannot be resumed is skipped, with its name and the reason, and the o
 reopen:
 
 - `its Codex conversation was never known`: [cc-tty never guesses](how-it-works.md#one-list-of-names)
-  which conversation a tab shows. `codex resume` in the tab's directory lists them;
+  which conversation a tab shows. That of a `codex --no-daemon` typed by hand is known
+  from the hooks alone. `codex resume` in the tab's directory lists them;
 - `no turn was ever taken in its Codex conversation`: Codex kept nothing to resume;
 - `no matching file of its Codex conversation in …`: recover the conversation's file
   under `CODEX_HOME/sessions` from a backup before retrying.
