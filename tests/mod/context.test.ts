@@ -271,6 +271,17 @@ test('an answer in the user\'s own words is read with the rest of the context', 
   expect(w.asked).toHaveLength(1)
 })
 
+test('words typed about a repository just sent to a tab are read too', async ($, on) => {
+  const setup: Setup = { answers: ['Open a new tab', 'finish it here after all'] }
+  const w = world(on, setup)
+  await $.tool.call(edit(API))
+  expect((await $.tool.call(edit(API))).deny).toContain('"finish it here after all"')
+
+  setup.context = 'here'
+  expect((await $.tool.call(edit(API))).result).toBe('Edit ran')
+  expect(w.asked).toHaveLength(2)
+})
+
 test('words typed when a tab was asked for undo what the context said before', async ($, on) => {
   const setup: Setup = { context: 'everywhere', answers: ['wait for the release'] }
   const w = world(on, setup)
