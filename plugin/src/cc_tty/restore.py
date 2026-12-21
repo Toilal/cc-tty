@@ -174,12 +174,13 @@ def _unavailable(record: registry.SessionRecord | None) -> str | None:
     found = codex.rollout(Path(record.config_dir), native, everywhere=True)
     if found and _codex_rollout(record, found):
         return None
+    sessions_dir = Path(record.config_dir, "sessions")
     if known or found:
-        return (
-            "no matching file of its Codex conversation in "
-            f"{Path(record.config_dir, 'sessions')}"
-        )
-    return "no turn was ever taken in its Codex conversation"
+        return f"no matching file of its Codex conversation in {sessions_dir}"
+    return (
+        "no turn was ever taken in its Codex conversation, or its file is not in "
+        f"{sessions_dir}"
+    )
 
 
 def _before_first_turn(

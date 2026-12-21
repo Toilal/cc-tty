@@ -516,7 +516,7 @@ def test_the_printed_command_starts_the_daemon_first(desk, capsys) -> None:
     ("case", "reason"),
     [
         ("unknown", "its Codex conversation was never known"),
-        ("no turn", "no turn was ever taken"),
+        ("no turn", "conversation, or its file is not in"),
         ("gone", "no matching file of its Codex conversation"),
     ],
 )
