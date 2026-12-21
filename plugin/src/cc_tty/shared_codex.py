@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from uuid import UUID
 
-from cc_tty import agents, procs, state
+from cc_tty import agents, procs, repos, state
 
 EXPIRY = 10
 Row = dict[str, Any]
@@ -193,7 +193,7 @@ def presence(home: Path, thread: Row | None, server: str | None = None) -> list[
         cwd = thread["workspace"]["cwd"]
         if not isinstance(cwd, str) or not cwd:
             return []
-        name = Path(cwd).name or key[-8:]
+        name = repos.name_for(cwd) or key[-8:]
 
         # One file per provider and thread. A paused read cannot replace
         # another display's refresh, even after the state lock times out.
