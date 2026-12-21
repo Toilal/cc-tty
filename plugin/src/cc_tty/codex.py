@@ -76,17 +76,29 @@ def selectable() -> list[registry.SessionRecord]:
     return [record for record in records if counts[record.session_id] == 1]
 
 
+def _seen(record: registry.SessionRecord) -> registry.SessionRecord:
+    """The hooks' copy of a record, with what a look at its tab found since."""
+    known = registry.get(record.session_id)
+    if known and (known.claude_pid, known.proc_start) == (
+        record.claude_pid,
+        record.proc_start,
+    ):
+        record.name = known.name
+        record.transcript_path = record.transcript_path or known.transcript_path
+    return record
+
+
 def _retire(
     record: registry.SessionRecord, reason: str, remaining: list[registry.SessionRecord]
 ) -> None:
     attention.forget(record.session_id, record.claude_pid)
     for other in reversed(remaining):
         if other.session_id == record.session_id:
-            other.save()
+            _seen(other).save()
             return
     record.ended_at = time.time()
     record.end_reason = reason
-    record.save()
+    _seen(record).save()
 
 
 _ACTIVITY = {
@@ -216,8 +228,6 @@ def record(payload: dict[str, Any], received: int | None = None) -> None:
         # A manual resume may replace the only evidence for an old layout
         # key. Preserve the association before replacing its terminal metadata.
         previous = registry.get(key)
-        if previous and (previous.claude_pid, previous.proc_start) == (pid, start):
-            session.name = previous.name
         if previous and (
             previous.terminal_id,
             previous.terminal_pid,
@@ -234,7 +244,7 @@ def record(payload: dict[str, Any], received: int | None = None) -> None:
                     runs.bind_command(
                         tab, key if runs.hosted_codex(tab, previous) else None
                     )
-        if not session.save():
+        if not _seen(session).save():
             return None
         if not current or current.session_id != key:
             attention.forget(key, pid)
