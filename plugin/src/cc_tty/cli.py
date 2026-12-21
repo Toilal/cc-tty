@@ -229,6 +229,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     waiting.add_argument("--delay", type=float, help=argparse.SUPPRESS)
     waiting.add_argument(
+        "--hand-over", choices=["ask", "terminal", "here"], help=argparse.SUPPRESS
+    )
+    waiting.add_argument(
         "--notify", choices=["all", "questions", "off"], help=argparse.SUPPRESS
     )
 
@@ -424,6 +427,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--notify",
         choices=["all", "questions", "off"],
         help="the notify option, which the Codex sessions follow too",
+    )
+    signal.add_argument(
+        "--hand-over",
+        choices=["ask", "terminal", "here"],
+        help="the hand_over option, which the Codex sessions follow too",
     )
 
     watch = _add_command(

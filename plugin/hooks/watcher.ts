@@ -248,7 +248,7 @@ export async function resumeAutoSwitch($: EngineInterface): Promise<void> {
  * Codex sessions follow them too. */
 export async function tellWatcher($: EngineInterface, o: Options): Promise<void> {
   const switches = ['--auto-switch', o.autoSwitch, '--delay', String(o.autoSwitchDelay)]
-  const session = ['--session', await $.session.id(), '--notify', o.notify, ...switches]
+  const session = ['--session', await $.session.id(), '--notify', o.notify, ...switches, '--hand-over', o.handOver]
   await cli($, ['waiting', 'start', '--order', o.order, ...session])
 }
 
