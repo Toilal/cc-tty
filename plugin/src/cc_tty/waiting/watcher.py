@@ -436,14 +436,16 @@ class Watcher:
                 session.agent != "codex"
                 or state is None
                 or state.served
-                or not attention.applies(state.state, notify)
+                or not attention.applies(state.state, "all")
                 or (
                     state.state == attention.WAITING
                     and attention.asked_for(state, seen.now) < APPROVAL_BELL_SECONDS
                 )
             ):
                 continue
-            if attention.rings(session.session_id, session.pid, state):
+            # One `notify` leaves silent must not ring later, once the option changes.
+            first = attention.rings(session.session_id, session.pid, state)
+            if first and attention.applies(state.state, notify):
                 attention.ring(session.pid)
 
     def tick(self, now: float) -> bool:
