@@ -272,6 +272,27 @@ def _command_history(
     return record, command
 
 
+def _turnless(record: registry.SessionRecord) -> bool:
+    """A Codex conversation that took no turn, which nothing can resume."""
+    if record.unidentified:
+        return True
+    if not record.looked_at or record.transcript_path or not record.config_dir:
+        return False
+    native = agents.native_id("codex", record.session_id)
+    return codex.rollout(Path(record.config_dir), native, everywhere=True) is None
+
+
+def _stands_for(thread: registry.SessionRecord, command: runs.RunRecord) -> bool:
+    """Whether the Codex conversation a command ran comes back in its place: not when
+    it took no turn, nor when the user left it and the command went on."""
+    left = (
+        thread.deliberately_ended
+        and thread.ended_at is not None
+        and thread.ended_at < command.interrupted_at() - registry.SETTLE_DELAY_SECONDS
+    )
+    return thread.running or not (left or _turnless(thread))
+
+
 def preserve_close(previous: runs.RunRecord) -> None:
     """An explicit command retry will reuse the run key and erase its old
     terminal data. Preserve only closes already inferred for inactive threads.
@@ -321,7 +342,7 @@ def from_registry(
             continue
         launch = launches.get(record.session_id)
         beside = commands.get(record.terminal_id or "", ())
-        if record.unidentified and any(runs.codex_overlap(t, record) for t in beside):
+        if any(runs.codex_overlap(t, record) for t in beside) and _turnless(record):
             # The command that started it does again.
             continue
         record, command = _command_history(beside, record)
@@ -658,31 +679,31 @@ def from_runs(
             print(f"skipped {r.key}: missing Codex session ID", file=sys.stderr)
         if _run_pick(r, closed):
             records.append(r)
-    sessions_recorded = {
-        r.session_id: r for r in registry.all_records() if not r.unidentified
-    }
+    sessions_recorded = {r.session_id: r for r in registry.all_records()}
     live = claude.live_session_ids(_known_config_dirs(sessions_recorded.values()))
     candidates = []
     for record in records:
         manual_only = False
         if record.kind == "command":
             if record.session_id and record.session_id.startswith(agents.CODEX_PREFIX):
-                if (
-                    record.session_id not in sessions_recorded
-                    and record.interrupted_at() >= since
-                ):
+                bound = sessions_recorded.get(record.session_id)
+                if bound is None and record.interrupted_at() >= since:
                     print(
                         f"skipped {record.key}: missing Codex thread record",
                         file=sys.stderr,
                     )
-                continue
-            if any(runs.hosted_codex(record, r) for r in sessions_recorded.values()):
+                if bound is None or _stands_for(bound, record):
+                    continue
+            threads = [
+                r
+                for r in sessions_recorded.values()
+                if runs.codex_overlap(record, r) and _stands_for(r, record)
+            ]
+            if any(runs.hosted_codex(record, r) for r in threads):
                 continue
             # Incomplete process identity cannot tell whether the command
             # launched this thread. Never infer ownership from shell text.
-            manual_only = record.ambiguous_exit or any(
-                runs.codex_overlap(record, r) for r in sessions_recorded.values()
-            )
+            manual_only = record.ambiguous_exit or bool(threads)
             if manual_only and record.key not in explicit:
                 if record.interrupted_at() >= since:
                     option = "--closed " if closed else ""
