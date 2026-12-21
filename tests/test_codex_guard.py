@@ -8,7 +8,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -281,37 +281,68 @@ def test_a_reading_that_fails_or_answers_no_word_asks(work, monkeypatch, reply):
     assert "ask the user" in reason
 
 
-def test_a_reading_past_its_time_is_stopped_and_asks(work, monkeypatch):
+class Process:
+    """A `codex exec` stubbed: `write` its reply, or `late` past its time."""
+
+    started: ClassVar[list[Process]] = []
+
+    def __init__(self, argv, write: str | None, late: bool, **kwargs) -> None:
+        self.argv, self.write, self.late, self.kwargs = argv, write, late, kwargs
+        self.pid = 4242
+        self.timeout: float | None = None
+        Process.started.append(self)
+
+    def communicate(self, prompt, timeout):
+        self.timeout = timeout
+        if self.late:
+            raise subprocess.TimeoutExpired(self.argv, timeout)
+        workdir = Path(self.argv[self.argv.index("-C") + 1])
+        assert list(workdir.iterdir()) == []
+        if self.write is not None:
+            Path(self.argv[self.argv.index("-o") + 1]).write_text(self.write)
+        return "", ""
+
+    def wait(self):
+        return -9
+
+
+@pytest.fixture
+def codex_exec(monkeypatch):
     monkeypatch.setattr(codex_guard.shutil, "which", lambda name: "/usr/bin/codex")
-    seen: dict[str, Any] = {}
+    Process.started = []
 
-    def late(argv, **kwargs):
-        seen.update(kwargs)
-        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+    def start(write: str | None = None, late: bool = False) -> list[Process]:
+        monkeypatch.setattr(
+            codex_guard.subprocess,
+            "Popen",
+            lambda argv, **kwargs: Process(argv, write, late, **kwargs),
+        )
+        return Process.started
 
-    monkeypatch.setattr(codex_guard.subprocess, "run", late)
+    return start
+
+
+def test_a_reading_past_its_time_is_stopped_with_all_it_started_and_asks(
+    work, monkeypatch, codex_exec
+):
+    started = codex_exec(late=True)
+    killed: list[tuple[int, int]] = []
+    monkeypatch.setattr(codex_guard.os, "killpg", lambda *a: killed.append(a))
 
     assert codex_guard.denial(_call(work, f"rm {work}/other/x")) is not None
-    assert seen["timeout"] == codex_guard.READ_TIMEOUT_SECONDS == 15
+    [process] = started
+    assert process.timeout == codex_guard.READ_TIMEOUT_SECONDS == 15
+    assert process.kwargs["start_new_session"] is True
+    assert killed == [(4242, codex_guard.signal.SIGKILL)]
 
 
 def test_the_reading_runs_no_tool_no_hook_no_plugin_and_keeps_no_conversation(
-    work, monkeypatch
+    work, codex_exec
 ):
-    monkeypatch.setattr(codex_guard.shutil, "which", lambda name: "/usr/bin/codex")
-    seen: list[list[str]] = []
-
-    def run(argv, **kwargs):
-        seen.append(argv)
-        workdir = Path(argv[argv.index("-C") + 1])
-        assert list(workdir.iterdir()) == []
-        Path(argv[argv.index("-o") + 1]).write_text("here\n")
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
-    monkeypatch.setattr(codex_guard.subprocess, "run", run)
+    started = codex_exec(write="here\n")
 
     assert codex_guard.denial(_call(work, f"rm {work}/other/x")) is None
-    [argv] = seen
+    [argv] = [process.argv for process in started]
     assert argv[:2] == ["/usr/bin/codex", "exec"]
     for flag in ("--ephemeral", "--ignore-user-config", "--skip-git-repo-check"):
         assert flag in argv
