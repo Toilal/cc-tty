@@ -64,7 +64,9 @@ def test_substitutions_nested_past_the_limit_are_left_unread(
 @pytest.mark.parametrize(
     "case", CASES["subshells"]["cases"], ids=lambda c: f"depth {c['depth']}"
 )
-def test_subshells_are_read_however_deep_they_are_nested(case: dict[str, Any]) -> None:
+def test_subshells_nested_past_pythons_recursion_limit_are_read(
+    case: dict[str, Any],
+) -> None:
     n = CASES["subshells"]
     depth = case["depth"]
     command = n["open"] * depth + n["inner"] + n["close"] * depth + n["after"]
