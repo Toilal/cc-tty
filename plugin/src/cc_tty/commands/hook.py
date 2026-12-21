@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 import time
@@ -55,11 +56,14 @@ def run(args: argparse.Namespace) -> int:
                 if reason is not None:
                     print(json.dumps(codex_guard.hook_output(reason)))
                 return 0
-            codex.record(hook_input, received)
             if event == "UserPromptSubmit":
                 from cc_tty import codex_guard
 
-                codex_guard.note_prompt(hook_input)
+                # Counted apart: what the user writes reaches the guard even when
+                # the recording fails.
+                with contextlib.suppress(Exception):
+                    codex_guard.note_prompt(hook_input)
+            codex.record(hook_input, received)
             if event == "SessionStart" and not hook_input.get("agent_id"):
                 from cc_tty import codex_setup
 
