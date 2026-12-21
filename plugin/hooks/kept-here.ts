@@ -60,3 +60,10 @@ export async function noteSentToTab($: EngineInterface, root: string): Promise<v
   const { value = [] } = await $.state.get(SENT_TO_TAB)
   await $.state.set(SENT_TO_TAB, [...value, root], { lasts: 'transcript' })
 }
+
+/** The work on `root` is done here again. */
+export async function takeBack($: EngineInterface, root: string): Promise<void> {
+  if (!(await isSentToTab($, root))) return
+  const { value = [] } = await $.state.get(SENT_TO_TAB)
+  await $.state.set(SENT_TO_TAB, value.filter(r => r !== root), { lasts: 'transcript' })
+}
