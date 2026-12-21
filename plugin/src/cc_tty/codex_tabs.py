@@ -140,11 +140,7 @@ def tabs(live: list[str | None]) -> list[Tab]:
     for tab in found:
         tab.title = _title(tab)
     _record(found)
-    ended = names.ended()
-    with suppress(OSError):
-        gone = [registry.note_gone(e["recorded"], e["pid"], e["start"]) for e in ended]
-        if any(gone):
-            runs.settle_later()
+    noted = _note_ended()
     entries = [
         {
             **tab.entry,
@@ -159,9 +155,9 @@ def tabs(live: list[str | None]) -> list[Tab]:
         for tab in found
     ]
     changed = [e for e in entries if e != before[e["pid"], e["start"]]]
-    if changed or ended:
+    if changed or noted:
         with suppress(OSError):
-            names.record(changed, forget=ended)
+            names.record(changed, forget=noted)
     return found
 
 
@@ -438,6 +434,23 @@ def _record(found: list[Tab]) -> None:
             if key:
                 _note_open(tab, key)
             tab.entry["recorded"] = key
+
+
+def _note_ended() -> list[dict[str, Any]]:
+    """The tabs gone since the last look, their end dated. One whose end cannot be
+    written is left to the next look."""
+    noted = []
+    closed = False
+    for entry in names.ended():
+        with suppress(OSError):
+            closed |= registry.note_gone(
+                entry["recorded"], entry["pid"], entry["start"]
+            )
+            noted.append(entry)
+    if closed:
+        with suppress(OSError):
+            runs.settle_later()
+    return noted
 
 
 def _note_open(tab: Tab, key: str) -> None:
