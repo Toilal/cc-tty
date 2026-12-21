@@ -20,6 +20,16 @@
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/cc-tty\" hook codex"
+          }
+        ]
+      }
+    ],
     "PermissionRequest": [
       {
         "hooks": [

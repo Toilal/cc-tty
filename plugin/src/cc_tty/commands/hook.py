@@ -47,8 +47,19 @@ def run(args: argparse.Namespace) -> int:
         if args.event == "codex":
             from cc_tty import codex
 
-            codex.record(hook_input, received)
             event = hook_input.get("hook_event_name")
+            if event == "PreToolUse":
+                from cc_tty import codex_guard
+
+                reason = codex_guard.denial(hook_input)
+                if reason is not None:
+                    print(json.dumps(codex_guard.hook_output(reason)))
+                return 0
+            codex.record(hook_input, received)
+            if event == "UserPromptSubmit":
+                from cc_tty import codex_guard
+
+                codex_guard.note_prompt(hook_input)
             if event == "SessionStart" and not hook_input.get("agent_id"):
                 from cc_tty import codex_setup
 

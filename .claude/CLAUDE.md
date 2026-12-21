@@ -130,6 +130,10 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   - `codex_turns.py` — the turns of the daemon's conversations shown in tabs: whether one
     is at work, which tabs can take a task, and starting a turn with one (`start-turn`).
   - `codex.py` — Codex hook events and the index of live conversations
+  - `codex_guard.py` — the Codex `PreToolUse` guard: a command or a patch changing
+    another repository refused, its reason having Codex ask the user, unless the
+    conversation, read by an ephemeral `codex exec`, or an answer kept per conversation
+    (`codex-guard.json`) settles where that work goes.
   - `bindings.py` — live Codex client identity and fresh focus checks.
   - `marker.py` — encode and read the launch ID in Codex status line items.
   - `codex_keys.py` — optional shared Codex keyboard navigation and terminal relay.
@@ -205,7 +209,7 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
     the boot time (`sysctl` on macOS).
   - `shell.py`, `wrappers.py`, `bash_targets.py` — the twins of the mod's `shell.ts`,
     `wrappers.ts` and `bash-targets.ts`: the places a shell command line writes, for
-    a Codex hook, which runs no TypeScript.
+    the Codex guard (`codex_guard.py`), which runs no TypeScript.
   - `cli.py` — argparse: every command and its options, each pointing at its handler.
   - `commands/` — one module per command, exposing `run(args) -> int`, and the
     helpers several share: `_pick.py` (one session or command tab by name or id),

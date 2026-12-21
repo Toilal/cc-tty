@@ -251,6 +251,10 @@ A new tab runs Claude or Codex, as you choose: Codex CLI starts in the displayed
 An open Codex tab with no turn at work gets the task as its next turn. Follow its
 progress there: Codex does not report back to Claude.
 
+Codex sessions ask too. One about to change another repository stops and asks you the
+same question in its own words, unless its conversation or `AGENTS.md` already says
+where the work goes; your answer, as a message, settles it.
+
 The `hand_over` plugin option asks only in a supported terminal (`terminal`) or never
 (`here`). With `parent_in_name` on, a new Claude tab on another repository is named after
 the session that sent the task, then the repository (`web > api`).

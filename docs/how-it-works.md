@@ -616,9 +616,42 @@ mod lets the tool call through: it never blocks your work. Once you chose a new 
 a tab that fails to open (or does not open in time) refuses the call instead, and
 Claude is told to ask you: the tab may still open, and the work would be done twice.
 
+### In a Codex session
+
+The Codex plugin's `PreToolUse` hook (`codex_guard.py`) guards Codex's shell commands
+and patches the same way, with the places a command line writes read by
+`bash_targets.py`, the Python twin of the mod's `bash-targets.ts`, and those of a
+patch from its `*** Add File:`, `*** Update File:`, `*** Delete File:` and `*** Move to:`
+lines. Codex lets a hook neither ask nor open a dialog: the hook refuses the call, and
+its reason tells Codex what to do.
+
+- Nothing settled: make no change to that repository, and ask you in one short question
+  where the work goes, offering the tab open on it first, keep working here, keep
+  working here for every repository, a new Claude tab or a new Codex tab. Your answer
+  is a message: the next attempt reads it.
+- A tab said: when your last message chose it in answer, hand the task over (`cc-tty
+  open-tab`, `--agent codex` for Codex; `start-turn` for an open Codex tab; for an
+  open Claude tab, `cc-tty focus` and the task given to you, as nothing else can send
+  it one), otherwise ask, that tab first. The repository then counts as sent away for
+  that conversation, until you have its work done here.
+
+The conversation is read by one ephemeral request, `codex exec --ephemeral
+--ignore-user-config --disable hooks --disable plugins -s read-only`, in an empty
+folder, on your Codex account and the session's model, given your messages and
+`AGENTS.md` instructions from the conversation's file and the same question and words
+as the mod's. It runs no tool, hook or plugin and keeps no conversation. It is read once
+until you write again (`UserPromptSubmit`); a reading that fails, takes more than 15
+seconds or gives no word asks. What is settled is kept per conversation
+(`codex-guard.json`), with the same durations as in Claude: an hour without touching a
+repository kept here, the whole conversation for every repository, once you answered
+the question so. A subagent's call, a review's, one in a temporary directory and a
+`codex exec` session's are let through, and a failure of the hook lets the call
+through. A task Codex hands over gets no report back.
+
 The `hand_over` plugin option turns the question off: `here` never asks (no `hand_over`
 tool, no guard: the work stays in the session, as without the plugin), `terminal` asks
 only in sessions running in a supported terminal; `ask`, the default, asks in every session.
+Codex sessions follow the option as the last Claude mod to speak recorded it.
 `report_back` stays either way: a session takes tasks whatever its own option.
 
 ## Commands to watch or answer
