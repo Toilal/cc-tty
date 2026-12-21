@@ -30,7 +30,12 @@ going from session to session with its keys.
 
 ### Shared daemon
 
-Launch `codex` normally and select cc-tty in `/statusline` in each client.
+Launch `codex` normally. On the first trusted SessionStart the installed plugin
+adds `status_line_provider = { server = "cc-tty", tool = "statusline" }` under
+`[tui]` in `$CODEX_HOME/config.toml` unless a provider is already configured.
+This takes effect on subsequent launches. A marker under the cc-tty state
+directory records setup per Codex home so clearing the setting stays effective.
+Use `/statusline` for existing clients or if automatic setup was skipped.
 Trust the plugin hooks for activity updates. Tested with Codex 0.178.0.
 Each refresh records the displayed thread ID, workspace basename and timestamps
 under `codex/shared` in cc-tty's local state, scoped by a hash of the Codex home.
@@ -74,8 +79,8 @@ cannot cancel a command already being dispatched.
 ### Local sessions
 
 With the [optional Codex hooks](../README.md#optional-codex-cli-tracking),
-Codex appears as `[Codex] name` in the Claude band and `cc-tty waiting`.
-The name for `focus` stays as shown by `cc-tty ps`. Use `cc-tty next` from
+both session bands and `cc-tty waiting` show the same Codex session name
+as `cc-tty ps`. Use that name for `focus`. Use `cc-tty next` from
 a shell to visit the oldest unvisited approval or question, then finished
 turns, across both agents.
 

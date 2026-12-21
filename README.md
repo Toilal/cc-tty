@@ -128,8 +128,12 @@ If you already use the manual setup below, close your sessions and back up
 restarting Codex**, remove only the seven `cc-tty hook codex` commands from
 that file. Keep unrelated handlers, even in the same group.
 
-Review and trust the plugin hooks in Codex. Use `/statusline` → **Choose a
-status line provider** → **cc-tty**. Open a second tracked session and submit
+Review and trust the plugin hooks in Codex. On the first trusted session start,
+cc-tty selects its status line in `$CODEX_HOME/config.toml` if no provider is
+set. Restart Codex to pick up the change. To select it immediately or override
+an existing choice, use `/statusline` → **Choose a status line provider** →
+**cc-tty**. Automatic setup requires Python 3.11+ or `tomli` and skips symlinked
+configuration files. Open a second tracked session and submit
 a first prompt to see the [two-line band](https://github.com/Toilal/cc-tty/blob/main/docs/band.md#codex-activity).
 With the shared daemon, displayed threads appear in Codex footers in the same
 Codex home. They expire after ten seconds without a refresh. For tab navigation,

@@ -216,6 +216,7 @@ def isolated_home(tmp_path, monkeypatch):
     for var in (
         "CLAUDE_CONFIG_DIR",
         "CLAUDE_PID",
+        "CODEX_THREAD_ID",
         "CLAUDE_CODE_ENTRYPOINT",
         "CLAUDECODE",
         "GHOSTTY_SURFACE_ID",

@@ -32,7 +32,7 @@ def entry(name, state="", since=0):
 def sample(isolated_home):
     entries = [
         entry("api", "waiting"),
-        entry("[Codex] web", "working"),
+        entry("web", "working"),
         entry("docs", "done"),
     ]
     entries[0]["session"] = "claude-api"
@@ -72,12 +72,12 @@ def test_rows_and_switch(sample):
     tree = band.render(snap, 120)
     assert tree["type"] == "col"
     top, bottom = tree["children"]
-    assert flatten(top) == "Model high · 70% left◀ api  [Codex] web  docs ▶"
+    assert flatten(top) == "Model high · 70% left◀ api  web  docs ▶"
     assert flatten(bottom) == "/src/web2 sessions working  ? api  ⭘●◌"
     for row in (top, bottom):
         assert row["children"][1] == {"type": "spacer"}
     snap["thread"]["id"] = entries[2]["session"][6:]
-    assert "◀ [Codex] web  docs  api ▶" in flatten(band.render(snap, 120))
+    assert "◀ web  docs  api ▶" in flatten(band.render(snap, 120))
     entries.pop()
     path.write_text(json.dumps(entries))
     assert "api" not in flatten(band.render(snap, 120))
@@ -97,7 +97,7 @@ def test_narrow_and_queue(sample):
     narrow = band.render(snap, 60)
     assert len(narrow["children"]) == 2
     assert all(band.width(flatten(r)) <= 54 for r in narrow["children"])
-    assert "[Codex] web" in flatten(narrow)
+    assert "web" in flatten(narrow)
     assert "? 4" in flatten(narrow)
 
 
@@ -217,7 +217,7 @@ def test_provider_stdio(sample, tmp_path):
     assert "secret" not in result.stdout + result.stderr
     replies = [json.loads(line)["result"] for line in result.stdout.splitlines()]
     assert replies[1]["tools"] == [band.TOOL]
-    assert "[Codex] web" in replies[2]["contents"][0]["text"]
+    assert "web" in replies[2]["contents"][0]["text"]
     assert path.read_bytes() == original
 
 
@@ -302,7 +302,7 @@ def test_skill_focus_id(names, monkeypatch, isolated_home, capsys):
 def test_countdown_budget(sample, monkeypatch, columns, current, target):
     """Reserve time and target before truncating current or neighbouring names."""
     snap, entries, path = sample
-    entries[1]["name"] = "[Codex] " + current
+    entries[1]["name"] = current
     entries[0]["name"] = target
     path.write_text(json.dumps(entries))
     monkeypatch.setattr(band.time, "time", lambda: 10)
@@ -317,7 +317,7 @@ def test_countdown_budget(sample, monkeypatch, columns, current, target):
         )
     )
     top = flatten(band.render(snap, columns)["children"][0])
-    assert "[Codex]" in top
+    assert current[:3] in top
     assert target[:3] in top
     assert " 5s" in top
     assert band.width(top) <= columns - 6
@@ -530,7 +530,7 @@ def test_shared_single_neighbour_budget(shared, monkeypatch):
     monkeypatch.setattr(band, "columns", lambda: 60)
     shared_read(b)
     top = shared_read(a)["children"][0]
-    assert "[Codex] beta" in flatten(top)
+    assert "beta" in flatten(top)
     assert band.width(flatten(top)) <= 54
 
 
@@ -546,8 +546,9 @@ def test_shared_failed_write(shared, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(band.shared_codex.state, "update", failed)
         body = flatten(shared_read(b))
-        assert "[Codex] alpha" in body
-        assert "[Codex] beta" in body
+        assert "[Codex]" not in body
+        assert "alpha" in body
+        assert "beta" in body
         assert body.endswith("○●")
     shared_read(b)
     monkeypatch.setattr(band.shared_codex.state, "update", failed)
@@ -993,9 +994,7 @@ def test_shared_order_with_multiple_displays(shared, monkeypatch):
                 )
             ]
 
-    alpha, beta, aardvark = [
-        "[Codex] " + name for name in ("alpha", "beta", "aardvark")
-    ]
+    alpha, beta, aardvark = "alpha", "beta", "aardvark"
     assert read(a, 1, 100) == [alpha]
     assert read(b, 2, 101) == [alpha, beta]
     assert read(a, 3, 102) == [alpha, beta]

@@ -214,3 +214,66 @@ def test_owner_pid_asks_gdbus_when_the_bus_is_out_of_reach(monkeypatch):
 
     monkeypatch.setattr(ghostty.subprocess, "run", _failing_run)
     assert ghostty._owner_pid() is None
+
+
+def test_codex_thread_overrides_daemon_surface(monkeypatch):
+    monkeypatch.setenv("CODEX_THREAD_ID", "current")
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "0x12")
+    clients = [
+        Session(
+            "codex_other", 1, "/src", None, None, None, None, "0x12", agent="codex"
+        ),
+        Session(
+            "codex_current", 2, "/src", None, None, None, None, "0x34", agent="codex"
+        ),
+    ]
+    monkeypatch.setattr(ghostty.sessions, "live", lambda: clients)
+    monkeypatch.setattr(ghostty.time, "sleep", lambda delay: None)
+    calls = []
+    monkeypatch.setattr(ghostty, "_run", lambda argv, *a, **kw: calls.append(argv))
+    backend = ghostty.LinuxBackend()
+    assert backend.focus_caller()
+    backend.open_tabs(["first"], "current-window")
+    assert calls[0][-2] == "[<uint64 52>]"
+    assert calls[1][2] == "--surface-id=0x34"
+
+
+@pytest.mark.parametrize("count", [0, 1, 2])
+def test_shared_codex_without_tracking(monkeypatch, tmp_path, count):
+    monkeypatch.setenv("CODEX_THREAD_ID", "current")
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "0x12")
+    monkeypatch.setattr(ghostty.sessions, "live", list)
+    procs = ghostty.procs
+    args = ["app-server", "--remote-control", "--listen", "unix://", "--managed-daemon"]
+    monkeypatch.setattr(procs, "_codex_parent", lambda: (10, "start", args))
+    monkeypatch.setattr(procs, "PROC", tmp_path)
+    monkeypatch.setattr(procs, "_comm", lambda pid: "codex")
+    monkeypatch.setattr(procs, "tty_of", lambda pid: f"/dev/pts/{pid}")
+    monkeypatch.setattr(procs, "terminal_of", lambda pid: (5, "start"))
+    monkeypatch.setattr(procs, "_codex_args", lambda pid: args if pid == 10 else [])
+    monkeypatch.setattr(
+        procs,
+        "environ_var",
+        lambda pid, key: f"0x{pid}" if key == "GHOSTTY_SURFACE_ID" else "ghostty",
+    )
+    for pid in range(9, 11 + count):
+        entry = tmp_path / str(pid)
+        entry.mkdir()
+        (entry / "cwd").symlink_to(tmp_path if pid == 9 else Path.cwd())
+    calls = []
+    monkeypatch.setattr(ghostty.time, "sleep", lambda delay: None)
+    monkeypatch.setattr(
+        ghostty.subprocess, "run", lambda argv, **kw: calls.append((argv, kw["env"]))
+    )
+    ghostty.LinuxBackend().open_tabs(["first"], "current-window")
+    ((argv, env),) = calls
+    assert "GHOSTTY_SURFACE_ID" not in env
+    assert argv[2] == ("--surface-id=0x11" if count == 1 else "-e")
+
+
+def test_local_codex_without_shell_surface(monkeypatch):
+    monkeypatch.setenv("CODEX_THREAD_ID", "current")
+    monkeypatch.setattr(ghostty.sessions, "live", list)
+    monkeypatch.setattr(ghostty.procs, "codex_tui", lambda: (123, "start"))
+    monkeypatch.setattr(ghostty.procs, "environ_var", lambda pid, key: "0x42")
+    assert ghostty._caller_surface() == "0x42"

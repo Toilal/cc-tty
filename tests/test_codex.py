@@ -600,11 +600,9 @@ def test_next_visits_codex_permission_before_completed_claude(tui, monkeypatch, 
         lambda: SimpleNamespace(focus=lambda s: targets.append(s.session_id) or True),
     )
     assert main(["waiting"]) == 0
-    assert "[Codex] codex-api: approval requested" in capsys.readouterr().out
+    assert "  codex-api: approval requested" in capsys.readouterr().out
     roster.write_roster(roster.roster(sessions.live(), attention.all_recorded()))
-    assert (
-        json.loads(roster.roster_path().read_text())[0]["name"] == "[Codex] codex-api"
-    )
+    assert json.loads(roster.roster_path().read_text())[0]["name"] == "codex-api"
     assert main(["next"]) == 0
     assert targets == [key]
     monkeypatch.setattr(procs.os, "getppid", lambda: 321)

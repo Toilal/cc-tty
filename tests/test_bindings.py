@@ -224,7 +224,9 @@ def test_ambiguous_or_unbound(clients, capsys):
     assert not terminals.backend().focus(old)
     assert not roster.queue(sessions.live(), attention.all_recorded())
     clients.overrides[222] = "tui.status_line=[]"
-    assert "[Codex]" in str(clients.read(222, b))
+    footer = clients.read(222, b)["contents"][0]["text"]
+    assert "project" in footer
+    assert "[Codex]" not in footer
     assert main(["focus", "codex_" + b]) == 1
     assert not clients.targets
 

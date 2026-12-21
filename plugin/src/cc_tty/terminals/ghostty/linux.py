@@ -162,12 +162,17 @@ def include_pane_config() -> Path:
 
 
 def _run(
-    argv: list[str], timeout: float, doing: str, check: bool = True
+    argv: list[str],
+    timeout: float,
+    doing: str,
+    check: bool = True,
+    *,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a `gdbus` or `ghostty` call, its failure told in one line."""
     try:
         return subprocess.run(
-            argv, capture_output=True, text=True, timeout=timeout, check=check
+            argv, capture_output=True, text=True, timeout=timeout, check=check, env=env
         )
     except subprocess.TimeoutExpired as error:
         raise Unresponsive(
@@ -314,6 +319,18 @@ CALLER_FOCUS_DELAY = 0.3
 
 
 def _caller_surface() -> str | None:
+    if os.getenv("CODEX_THREAD_ID"):
+        if caller := sessions.codex_caller():
+            return caller.terminal_id
+        if local := procs.codex_tui():
+            return procs.environ_var(local[0], "GHOSTTY_SURFACE_ID") or os.getenv(
+                "GHOSTTY_SURFACE_ID"
+            )
+        if procs.codex_server():
+            # The daemon inherits its first client's surface. An untracked
+            # client is identifiable only heuristically, by the caller's cwd.
+            surfaces = procs.shared_codex_surfaces(Path.cwd())
+            return surfaces.pop() if len(surfaces) == 1 else None
     if surface := os.environ.get("GHOSTTY_SURFACE_ID"):
         return surface
     claude_pid = procs.find_claude_pid()
@@ -415,10 +432,14 @@ class LinuxBackend:
 
     def _new_tab(self, command: str, beside: str | None) -> None:
         into = [f"--surface-id={beside}"] if beside else []
+        # Ghostty otherwise implicitly uses the daemon's inherited surface.
+        env = os.environ.copy()
+        env.pop("GHOSTTY_SURFACE_ID", None)
         _run(
             ["ghostty", "+new-tab", *into, "-e", *_shell_argv(command)],
             GHOSTTY_TIMEOUT,
             "ghostty +new-tab",
+            env=env,
         )
 
     def open_tabs(self, commands: Sequence[str], target: Target) -> None:

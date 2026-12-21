@@ -119,6 +119,7 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   - `bindings.py` — live Codex client identity and fresh focus checks.
   - `marker.py` — encode and read the launch ID in Codex status line items.
   - `codex_keys.py` — optional shared Codex keyboard navigation and terminal relay.
+  - `codex_setup.py` — one-time status line selection on the installed plugin’s first trusted session start.
   - `shared_codex.py` — view-only presence and turn state in Codex footers.
   - `claude.py` — read-only access to Claude Code's files (config dirs, accounts, live
     sessions, transcripts).

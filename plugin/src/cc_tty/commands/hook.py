@@ -48,6 +48,11 @@ def run(args: argparse.Namespace) -> int:
             from cc_tty import codex
 
             codex.record(hook_input, received)
+            event = hook_input.get("hook_event_name")
+            if event == "SessionStart" and not hook_input.get("agent_id"):
+                from cc_tty import codex_setup
+
+                codex_setup.configure()
             return 0
         session_id = hook_input.get("session_id")
         if session_id:

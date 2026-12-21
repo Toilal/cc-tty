@@ -203,7 +203,7 @@ def presence(home: Path, thread: Row | None, server: str | None = None) -> list[
             now = time.time()
             return {
                 "session": key,
-                "name": f"[Codex] {name}",
+                "name": name,
                 "seen": now,
                 "server": server,
             }
