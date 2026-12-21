@@ -23,6 +23,7 @@ from cc_tty import (
     attention,
     bindings,
     codex,
+    codex_turns,
     idle,
     layout,
     procs,
@@ -445,8 +446,12 @@ class Watcher:
                 continue
             # One `notify` leaves silent must not ring later, once the option changes.
             first = attention.rings(session.session_id, session.pid, state)
-            if first and attention.applies(state.state, notify):
-                attention.ring(session.pid)
+            if not first or not attention.applies(state.state, notify):
+                continue
+            # No hook tells that an approval is settled before its command ends.
+            if state.state == attention.WAITING and codex_turns.asks(session) is False:
+                continue
+            attention.ring(session.pid)
 
     def tick(self, now: float) -> bool:
         """One look at the desktop; False once there is nothing left to watch."""

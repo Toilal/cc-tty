@@ -354,6 +354,52 @@ def test_an_approval_rings_once_it_has_lasted(
     assert desktop.rung == [10] * rung
 
 
+@pytest.mark.parametrize(
+    ("status", "rung"),
+    [
+        ({"type": "active", "activeFlags": []}, 0),
+        ({"type": "active", "activeFlags": ["waitingOnApproval"]}, 1),
+        ({"type": "idle"}, 0),
+        (None, 1),
+        ("left", 1),
+        ("absent", 1),
+    ],
+)
+def test_an_approval_settled_while_its_command_runs_does_not_ring(
+    tab, machine, daemon, presence, isolated_home, hooks, desktop, status, rung
+) -> None:
+    daemon.threads[0]["status"] = {"type": "active", "activeFlags": []}
+    if status == "left":
+        presence(machine.repo, tab, 5)
+    elif status == "absent":
+        control = isolated_home / ".codex" / "app-server-control"
+        (control / "app-server-control.sock").unlink()
+    else:
+        daemon.threads[0]["status"] = status
+    watching = watcher.Watcher(desktop)
+    hooks("UserPromptSubmit", tab)
+    hooks("PermissionRequest", tab, at=T0)
+    for offset in range(5):
+        watching.tick(T0 + offset)
+    assert desktop.rung == [10] * rung
+
+
+def test_an_approval_rings_after_one_settled_without_a_word(
+    tab, daemon, hooks, desktop
+) -> None:
+    status = daemon.threads[0]["status"] = {"type": "active", "activeFlags": []}
+    watching = watcher.Watcher(desktop)
+    hooks("UserPromptSubmit", tab)
+    hooks("PermissionRequest", tab, at=T0)
+    watching.tick(T0 + 3)
+    status["activeFlags"] = ["waitingOnApproval"]
+    hooks("PermissionRequest", tab, at=T0 + 4)
+    watching.tick(T0 + 5)
+    assert desktop.rung == []
+    watching.tick(T0 + 7)
+    assert desktop.rung == [10]
+
+
 def test_approvals_settled_one_after_the_other_ring_nothing(
     tab, hooks, desktop
 ) -> None:
