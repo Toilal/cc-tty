@@ -126,7 +126,7 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   their working directory and start time. For those, it also reads the names of your
   Codex conversations (`session_index.jsonl`) and asks Codex's shared daemon, over
   its local socket, which conversations it runs: their directory, creation time and
-  name, and whether a turn is at work in them.
+  name, and whether a turn is at work in them or waits for you.
   When Claude lists interrupted sessions for you, it is shown a short excerpt of each
   one's last prompt and reply, for the sessions of its own Claude account only: of
   your other accounts' sessions, it sees when they were last active, not what they

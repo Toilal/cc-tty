@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import pytest
 
-from cc_tty import attention, codex, idle, procs, sessions, shared_codex
+from cc_tty import attention, codex, codex_turns, idle, procs, sessions, shared_codex
 from cc_tty.cli import build_parser, main
 from cc_tty.commands import statusline
 from cc_tty.terminals.ghostty import linux
@@ -382,6 +382,27 @@ def test_an_approval_settled_while_its_command_runs_does_not_ring(
     for offset in range(5):
         watching.tick(T0 + offset)
     assert desktop.rung == [10] * rung
+
+
+def test_an_approval_that_reaches_its_user_late_rings_once(
+    tab, daemon, hooks, desktop, monkeypatch
+) -> None:
+    asked = []
+    asks = codex_turns.asks
+    monkeypatch.setattr(codex_turns, "asks", lambda s: asked.append(1) or asks(s))
+    status = daemon.threads[0]["status"] = {"type": "active", "activeFlags": []}
+    watching = watcher.Watcher(desktop)
+    hooks("UserPromptSubmit", tab)
+    hooks("PermissionRequest", tab, at=T0)
+    for offset in range(5):
+        watching.tick(T0 + offset)
+    assert desktop.rung == []
+    status["activeFlags"] = ["waitingOnApproval"]
+    asked.clear()
+    for offset in range(5, 9):
+        watching.tick(T0 + offset)
+    assert desktop.rung == [10]
+    assert asked == [1]
 
 
 def test_an_approval_rings_after_one_settled_without_a_word(
