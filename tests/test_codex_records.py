@@ -71,6 +71,7 @@ def desk(machine, isolated_home, monkeypatch):  # noqa: F811
 
     def start_daemon(command: list[str], env: dict[str, str]) -> None:
         desk.daemons.append(env["CODEX_HOME"])
+        desk.daemon_env = env
         if not desk.daemon_starts:
             raise subprocess.CalledProcessError(1, command)
 
@@ -485,6 +486,21 @@ def test_the_daemon_is_started_once_per_codex_home(desk) -> None:
     assert desk.daemons == []
     main(["restore", "--target", "new-window"])
     assert desk.daemons == [str(desk.home)]
+
+
+def test_the_daemon_started_has_the_settings_but_not_the_session(
+    desk, monkeypatch
+) -> None:
+    kept = {"CODEX_CA_CERTIFICATE": "/ca", "CODEX_SQLITE_HOME": "/db", "LANG": "C"}
+    own = ("CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX", "GHOSTTY_SURFACE_ID")
+    for key, value in {**kept, **dict.fromkeys((*own, "CC_TTY_RUN_ID"), "x")}.items():
+        monkeypatch.setenv(key, value)
+    desk.client(10, "resume", conversation(desk))
+    sessions.live()
+    desk.crash()
+    main(["restore", "--target", "new-window"])
+    assert kept.items() <= desk.daemon_env.items()
+    assert not desk.daemon_env.keys() & {*own, "CC_TTY_RUN_ID"}
 
 
 def test_without_a_daemon_to_start_the_tab_runs_alone(desk, capsys) -> None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -25,15 +26,18 @@ from cc_tty.commands import _selection
 
 # Above what the tabs of a large restore take to open, one after the other.
 LOCK_TIMEOUT = 45.0
-# What a daemon started here would keep of this session, and give its hooks.
-_OWN_ENV = ("CLAUDE", "CODEX_", "CC_TTY_", "GHOSTTY_SURFACE_ID")
+# What tells this session, which a daemon started here would give all of its own.
+_OWN_ENV = re.compile(
+    r"CLAUDE|CC_TTY_|GHOSTTY_SURFACE_ID$"
+    r"|CODEX_(CI|SANDBOX|SANDBOX_NETWORK_DISABLED|SESSION_ID|THREAD_ID)$"
+)
 
 
 def _start_daemons(candidates: list[restore.Candidate]) -> None:
     """Start the shared daemon of each Codex home about to need it; where it does not
     start, its conversations run on a server of their own."""
     for home in {c.config_dir for c in candidates if c.shared and c.config_dir}:
-        env = {k: v for k, v in os.environ.items() if not k.startswith(_OWN_ENV)}
+        env = {k: v for k, v in os.environ.items() if not _OWN_ENV.match(k)}
         try:
             naming.start_daemon(
                 agents.launch("codex", shared=True), {**env, "CODEX_HOME": home}
