@@ -8,7 +8,7 @@ import { toolTargets } from './bash-targets'
 import { cli, CommandFailed, currentRoot, inSupportedTerminal, resolvePath, route, routeOf } from './cli'
 import type { Route, TabSession } from './cli'
 import { settledInContext } from './context'
-import { forgetKeptHere, keepEverywhere, keepHere, keepsHere, leaveHere, noteSentToTab } from './kept-here'
+import { forgetKeptHere, keepEverywhere, keepHere, keepsHere, leaveHere, noteSentToTab, takeBack } from './kept-here'
 import type { Options } from './options'
 import { basename, dirname } from './paths'
 import { RUN_TOOL } from './run'
@@ -150,15 +150,16 @@ export function handOverOnce(
   const answer = (async (): Promise<HandedOver> => {
     if (await keepsHere($, root).catch(() => false)) return { unreachable: [] }
     const settled = await settledInContext($, s, root)
-    if (settled === 'everywhere') return { unreachable: [] }
-    if (settled === 'here') {
-      await keepHere($, root).catch(() => undefined)
+    if (settled === 'everywhere' || settled === 'here') {
+      await takeBack($, root).catch(() => undefined)
+      if (settled === 'here') await keepHere($, root).catch(() => undefined)
       return { unreachable: [] }
     }
     const handed = await handOver($, s, o, await target(), prompt, settled)
-    if (handed.everywhere) await keepEverywhere($).catch(() => undefined)
-    else if (staysHere(handed)) await keepHere($, root).catch(() => undefined)
-    else await noteLeft($, s, root, handed)
+    if (staysHere(handed)) {
+      await takeBack($, root).catch(() => undefined)
+      await (handed.everywhere ? keepEverywhere($) : keepHere($, root)).catch(() => undefined)
+    } else await noteLeft($, s, root, handed)
     return handed
   })().finally(() => s.asking.delete(root))
   s.asking.set(root, answer)

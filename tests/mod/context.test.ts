@@ -205,6 +205,36 @@ test('a repository handed over asks unread until the user writes, then only what
   expect(w.contextRead[2]).toContain('handed over to another tab earlier')
 })
 
+for (const [word, elsewhere] of [['everywhere', 'asks nothing'], ['here', 'is read']] as const) {
+  test(`a repository sent to a tab, then said to be done here (${word}), is read once; another ${elsewhere}`, async ($, on) => {
+    const setup: Setup = { answers: ['Open a new tab'] }
+    const w = talking($, on, setup)
+    await $.tool.call(edit(API))
+
+    setup.context = word
+    await w.says('finish it here')
+    for (let i = 0; i < 3; i++) expect((await $.tool.call(edit(API))).result).toBe('Edit ran')
+    expect(w.contextRead).toHaveLength(2)
+
+    await $.tool.call(edit(DOCS))
+    expect(w.contextRead).toHaveLength(word === 'here' ? 3 : 2)
+    expect(w.asked).toHaveLength(1)
+  })
+}
+
+test('a repository sent to a tab, then kept here from the question, is no longer said to be in a tab', async ($, on) => {
+  const w = talking($, on, { answers: ['Open a new tab', 'Keep working here'] })
+  await $.tool.call(edit(API))
+  await $.tool.call(edit(API))
+
+  await w.clock.advance(61 * MINUTE)
+  await w.says('go on')
+  await $.tool.call(edit(API))
+
+  expect(w.contextRead).toHaveLength(2)
+  expect(w.contextRead[1]).not.toContain('handed over to another tab earlier')
+})
+
 test('a repository sent to a tab is known as such by a mod loaded again', async ($, on) => {
   const w = world(on, { context: 'everywhere' })
   on('state.get', (_, e) => ({
