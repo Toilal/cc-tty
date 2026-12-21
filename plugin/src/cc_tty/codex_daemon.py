@@ -21,6 +21,10 @@ class Unavailable(OSError):
     """No daemon answers, or not as expected."""
 
 
+class Refused(Unavailable):
+    """The daemon answers, and refuses this one request."""
+
+
 class Daemon:
     """One connection, all its requests sharing one deadline."""
 
@@ -73,7 +77,7 @@ class Daemon:
                     continue
                 if isinstance(result := answer.get("result"), dict):
                     return result
-                raise Unavailable(f"the Codex daemon refused {method}")
+                raise Refused(f"the Codex daemon refused {method}")
         except (ValueError, RecursionError) as error:
             raise Unavailable(f"unreadable answer to {method}") from error
 

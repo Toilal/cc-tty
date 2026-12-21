@@ -219,7 +219,11 @@ def _threads(home: Path) -> list[dict[str, Any]]:
     threads = []
     with codex_daemon.Daemon(home, DAEMON_SECONDS) as daemon:
         for thread_id in daemon.request("thread/loaded/list").get("data") or []:
-            thread = daemon.request("thread/read", threadId=thread_id).get("thread")
+            try:
+                answer = daemon.request("thread/read", threadId=thread_id)
+            except codex_daemon.Refused:
+                continue
+            thread = answer.get("thread")
             if (
                 isinstance(thread, dict)
                 and isinstance(thread.get("source"), str)
@@ -345,6 +349,9 @@ def _show(found: list[Tab]) -> None:
             tab.entry["asked"] = time.time()
         with suppress(OSError), codex_daemon.Daemon(home, DAEMON_SECONDS) as daemon:
             for tab in here:
-                daemon.request("thread/name/set", threadId=tab.thread, name=tab.name)
-                tab.entry["shown"] = tab.thread
-                tab.entry["ours"] = tab.name
+                with suppress(codex_daemon.Refused):
+                    daemon.request(
+                        "thread/name/set", threadId=tab.thread, name=tab.name
+                    )
+                    tab.entry["shown"] = tab.thread
+                    tab.entry["ours"] = tab.name
