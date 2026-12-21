@@ -248,8 +248,8 @@ An open Codex tab with no turn at work gets the task as its next turn. Follow it
 progress there: Codex does not report back to Claude.
 
 The `hand_over` plugin option asks only in a supported terminal (`terminal`) or never
-(`here`). With `parent_in_name` on, the new tab's name starts with the session that sent
-the task (`web > api`).
+(`here`). With `parent_in_name` on, a new Claude tab on another repository is named after
+the session that sent the task, then the repository (`web > api`).
 
 Every new session is named after its repository as it starts (`api`, then `api2`…), so the band, tabs, `/resume`
 and `cc-tty ps` tell them apart at a glance. Resumed
