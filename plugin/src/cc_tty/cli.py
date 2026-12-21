@@ -228,6 +228,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--auto-switch", choices=["all", "questions", "off"], help=argparse.SUPPRESS
     )
     waiting.add_argument("--delay", type=float, help=argparse.SUPPRESS)
+    waiting.add_argument(
+        "--notify", choices=["all", "questions", "off"], help=argparse.SUPPRESS
+    )
 
     _add_command(
         sub,
@@ -242,7 +245,7 @@ def build_parser() -> argparse.ArgumentParser:
     close.add_argument(
         "--keep-shell",
         action="store_true",
-        help="stop Claude only, leaving the tab and its shell open",
+        help="stop the session only, leaving the tab and its shell open",
     )
 
     open_tab = _add_command(
@@ -401,6 +404,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="seconds the user must be idle in this session before a switch",
     )
     signal.add_argument("--order", choices=ORDERS, help="the band's order option")
+    signal.add_argument(
+        "--notify",
+        choices=["all", "questions", "off"],
+        help="the notify option, which the Codex sessions follow too",
+    )
 
     watch = _add_command(
         sub,

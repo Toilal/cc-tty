@@ -75,6 +75,44 @@ class Tab:
         return bool(now - self.entry.get("asked", 0) >= every)
 
 
+@dataclass(frozen=True)
+class Shown:
+    """A conversation an open tab shows, as last listed."""
+
+    session_id: str
+    pid: int
+    start: str
+    opened_at: float
+    # Its daemon's hooks tell what it does, not the tab's own.
+    shared: bool
+
+
+def shown() -> list[Shown]:
+    records = codex.live()
+    owned = Counter(r.session_id for r in records)
+    found = [
+        Shown(r.session_id, r.claude_pid, r.proc_start, r.started_at, False)
+        for r in records
+        if owned[r.session_id] == 1 and r.claude_pid and r.proc_start
+    ]
+    pids = {r.claude_pid for r in records}
+    others = [
+        Shown(
+            agents.reference("codex", e["thread"]),
+            e["pid"],
+            e["start"],
+            e["at"],
+            bool(e.get("shared")),
+        )
+        for e in names.given()
+        if e.get("agent") == "codex" and e.get("thread") and e["pid"] not in pids
+    ]
+    claims = Counter(s.session_id for s in others)
+    return found + [
+        s for s in others if s.session_id not in owned and claims[s.session_id] == 1
+    ]
+
+
 def tabs(live: list[str | None]) -> list[Tab]:
     """The Codex tabs open on this machine, `live` being the names of the running
     Claude sessions."""
@@ -93,6 +131,7 @@ def tabs(live: list[str | None]) -> list[Tab]:
             "name": tab.name,
             "at": tab.started_at,
             "thread": tab.thread,
+            "shared": tab.shared,
         }
         for tab in found
     ]

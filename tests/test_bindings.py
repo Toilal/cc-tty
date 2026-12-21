@@ -139,7 +139,12 @@ def test_same_repo_and_title(clients, monkeypatch, capsys):
     assert main(["focus", "project"]) == 0
     assert main(["focus", "project2"]) == 0
     assert clients.targets == ["111", "222"]
-    assert main(["close", "codex_" + a]) == 1
+    ended = []
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "kill", lambda pid, _: ended.append(pid))
+        assert main(["close", "codex_" + a]) == 0
+    assert ended[-1] == 111
+    assert "goes on in Codex's daemon" in capsys.readouterr().err
     assert main(["ps", "--json"]) == 0
     output = capsys.readouterr().out
     assert len(json.loads(output)) == 2
@@ -219,7 +224,7 @@ def test_ambiguous_or_unbound(clients, capsys):
     [old] = sessions.live()
     clients.read(222, a)
     assert main(["focus", "codex_" + a]) == 1
-    assert "no unique verified" in capsys.readouterr().err
+    assert "no running session" in capsys.readouterr().err
     assert not terminals.backend().focus(old)
     assert not roster.queue(sessions.live(), attention.all_recorded())
     clients.overrides[222] = "tui.status_line=[]"

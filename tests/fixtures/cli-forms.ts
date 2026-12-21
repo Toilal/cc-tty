@@ -22,7 +22,7 @@ export default {
     { "argv": ["address", "<session>"] },
     {
       "argv": [
-        "signal", "<state>", "--session", "<session>",
+        "signal", "<state>", "--session", "<session>", "--notify", "<setting>",
         "--auto-switch", "<setting>", "--delay", "<seconds>", "--order", "<order>"
       ],
       "optional": [["--bell"], ["--unless-focused"]]
@@ -37,7 +37,8 @@ export default {
     {
       "argv": [
         "waiting", "start", "--order", "<order>",
-        "--session", "<session>", "--auto-switch", "<setting>", "--delay", "<seconds>"
+        "--session", "<session>", "--notify", "<setting>",
+        "--auto-switch", "<setting>", "--delay", "<seconds>"
       ]
     },
     { "argv": ["waiting", "to", "<session>", "--from", "<session>"], "optional": [["--pause"], ["--answer"]] },

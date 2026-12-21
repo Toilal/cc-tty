@@ -10,12 +10,6 @@ from cc_tty.commands._pick import one_session
 def run(args: argparse.Namespace) -> int:
     session = one_session(args.session)
     if session is None:
-        if args.session.startswith(("codex_", "codex-")):
-            print(
-                "cc-tty: no unique verified Codex tab. "
-                "Launch with cc-tty codex and keep its status line enabled.",
-                file=sys.stderr,
-            )
         return 1
     return focus(session, args.session)
 

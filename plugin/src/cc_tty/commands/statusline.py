@@ -14,12 +14,23 @@ import unicodedata
 from typing import Any
 from uuid import UUID
 
-from cc_tty import __version__, agents, bindings, codex, marker, procs, shared_codex
+from cc_tty import (
+    __version__,
+    agents,
+    bindings,
+    codex,
+    marker,
+    procs,
+    repos,
+    shared_codex,
+)
 from cc_tty.names import stem
-from cc_tty.waiting import files, roster
+from cc_tty.waiting import files, roster, watcher
 
 Node = dict[str, Any]
 URI = "ui://cc-tty/footer"
+# How often a footer that finds no watcher starts one.
+START_SECONDS = 10.0
 TOOL = {
     "name": "statusline",
     "title": "cc-tty",
@@ -155,12 +166,14 @@ DOTS = {
 }
 
 
-def _local_entries() -> list[Node]:
-    """A broken watcher file cannot invalidate the independent shared list."""
+def _listed() -> list[Node] | None:
+    """The watcher's list, None while no watcher runs or when it cannot be read."""
+    if not _watching():
+        return None
     try:
         entries = json.loads(roster.roster_path().read_bytes())
         if not isinstance(entries, list):
-            return []
+            return None
         ids: set[str] = set()
         for item in entries:
             key = item["session"]
@@ -173,34 +186,61 @@ def _local_entries() -> list[Node]:
                 or not isinstance(item["since"], (float, int))
                 or not isinstance(item["queued"], bool)
             ):
-                return []
+                return None
             ids.add(key)
         return entries
     except (OSError, ValueError, RecursionError, TypeError, KeyError):
-        return []
+        return None
 
 
-def _merged(entries: list[Node], peers: list[Node]) -> list[Node]:
-    """One entry a tab: a conversation the list does not know is shown by one of the
-    Codex tabs of its repository whose conversation is unknown."""
-    listed = {item["session"] for item in entries}
-    peers = [item for item in peers if item["session"] not in listed]
-    merged = list(entries)
-    for name in dict.fromkeys(item["name"] for item in peers):
-        here = [item for item in peers if item["name"] == name]
-        tabs = [
-            i
-            for i, item in enumerate(merged)
-            if item["session"].startswith(agents.CODEX_TAB_PREFIX)
-            and stem(item["name"], name)
-        ]
-        # Which of several tabs shows it is unknown, and so is its number.
-        if len(here) == len(tabs) == 1:
-            here = [{**here[0], "name": merged[tabs[0]]["name"]}]
-        for i, item in zip(tabs, here):
-            merged[i] = item
-        merged += here[len(tabs) :]
-    return merged
+_started_at = float("-inf")
+
+
+def _watching() -> bool:
+    global _started_at
+    if watcher.is_watching():
+        return True
+    now = time.monotonic()
+    if now - _started_at >= START_SECONDS:
+        _started_at = now
+        watcher.watch_codex()
+    return False
+
+
+def _entries(key: str, thread: Node, peers: list[Node]) -> list[Node]:
+    """The sessions to show, this conversation among them unless several tabs may be
+    the one showing it."""
+    listed = _listed()
+    if listed is None or any(item["session"] == key for item in listed):
+        return peers if listed is None else listed
+    cwd = thread.get("workspace", {}).get("cwd")
+    name = (cwd and repos.name_for(cwd)) or key[-8:]
+    tabs = [
+        i
+        for i, item in enumerate(listed)
+        if item["session"].startswith(agents.CODEX_TAB_PREFIX)
+        and stem(item["name"], name)
+    ]
+    if not tabs:
+        own = {"session": key, "name": name, "state": "", "since": 0, "queued": False}
+        return [own, *listed]
+    if len(tabs) == 1:
+        listed[tabs[0]]["session"] = key
+    return listed
+
+
+def _neighbours(names: list[str], at: int, size: int, timer: str) -> list[Node]:
+    count = len(names)
+    current = fit(names[at], min(32, size - width(timer)))
+    top = [text(current, "accent"), text(timer)]
+    space = (size - width(current + timer) - 8) // 2
+    single = size - width(current + timer) - 4
+    if count == 2 and single >= 4:
+        top.append(text("  " + fit(names[1 - at], single) + " ▶"))
+    elif space >= 4:
+        top.insert(0, text("◀ " + fit(names[at - 1], min(space, 18)) + "  "))
+        top.append(text("  " + fit(names[(at + 1) % count], min(space, 18)) + " ▶"))
+    return top
 
 
 def band(
@@ -211,28 +251,20 @@ def band(
     navigation: list[tuple[str, str]] | None = None,
 ) -> list[Node]:
     key = agents.reference("codex", str(UUID(thread["id"])))
-    entries = _merged(_local_entries(), peers)
+    entries = _entries(key, thread, peers)
     if len(entries) < 2:
         return []
     ids = [e["session"] for e in entries]
     count = len(ids)
     if len(set(ids)) != count or not all(isinstance(i, str) and i for i in ids):
         return []
-    at = ids.index(key)
+    at = ids.index(key) if key in ids else None
     names = [clean(e["name"]) for e in entries]
     states = [e["state"] for e in entries]
     if not all(names) or not all(s in DOTS for s in states):
         return []
-    timer = countdown(key, ids, size - min(12, size // 2))
-    current = fit(names[at], min(32, size - width(timer)))
-    top = [text(current, "accent"), text(timer)]
-    space = (size - width(current + timer) - 8) // 2
-    single = size - width(current + timer) - 4
-    if count == 2 and single >= 4:
-        top.append(text("  " + fit(names[1 - at], single) + " ▶"))
-    elif space >= 4:
-        top.insert(0, text("◀ " + fit(names[at - 1], min(space, 18)) + "  "))
-        top.append(text("  " + fit(names[(at + 1) % count], min(space, 18)) + " ▶"))
+    room = size - min(12, size // 2)
+    top = [] if at is None else _neighbours(names, at, size, countdown(key, ids, room))
     queued = sorted(
         (e["since"], i)
         for i, e in enumerate(entries)
@@ -254,7 +286,7 @@ def band(
     ):
         work = f"{busy} session{'s' if busy != 1 else ''} working  "
     if count > 20 or count + width(work + questions) + 2 > size:
-        dots = [text(f"{at + 1}/{count}")]
+        dots = [text(f"{count}" if at is None else f"{at + 1}/{count}")]
     dot_size = sum(width(n["children"][0]) for n in dots)
     if questions and (size < 60 or dot_size + width(work + questions) + 2 > size):
         questions = f"? {len(queued)}"

@@ -47,6 +47,10 @@ Linux, `~/Library/Application Support/cc-tty/` on macOS,
   until cleanup. Other local users may see prompts in process arguments with `ps`.
 - snapshots of the terminal's windows and tab titles, to reopen tabs in their places: the
   last 50 are kept;
+- the activity of Codex conversations, for the band and the bell: thread and turn IDs,
+  the state of the turn, its dates, and the process that runs them, never what they
+  say ([details](band.md#codex-activity));
+- the plugin's `notify`, `auto_switch` and `auto_switch_delay` options as last used;
 - the log of the automatic switches (its last 200 entries) and a note of any of its
   files it could not read.
 
@@ -54,7 +58,9 @@ Linux, `~/Library/Application Support/cc-tty/` on macOS,
 
 A task you hand over to another Claude session goes to that
 session, on this machine, through Claude Code's own local delivery; a task handed to
-a new Claude or Codex tab is that tab's first prompt.
+a new Claude or Codex tab is that tab's first prompt. A task handed to an open Codex
+tab goes to Codex's daemon, over its local socket, as the next turn of the
+conversation the tab shows.
 
 ## Deleting it all
 
@@ -76,6 +82,7 @@ problem is reported privately, as the
 Selecting cc-tty in Codex sends a snapshot of the displayed thread to the
 bundled local Python process over MCP standard I/O. It can include account and
 usage data. The provider uses the thread ID and configured display fields,
-reads the local watcher roster and pending switch, and queries terminal size.
+reads the local watcher roster and pending switch, starts the watcher when none
+runs, and queries terminal size.
 It saves and logs no snapshots, sends no network or model requests and never
 responds to approval prompts. Choose the default status line to stop these reads.

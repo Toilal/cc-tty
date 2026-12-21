@@ -244,9 +244,11 @@ export async function resumeAutoSwitch($: EngineInterface): Promise<void> {
 }
 
 /** Starts the watcher if needed and gives it this session's options as they are
- * now: its record keeps those of its last state otherwise, until the next one. */
+ * now: its record keeps those of its last state otherwise, until the next one. The
+ * Codex sessions follow them too. */
 export async function tellWatcher($: EngineInterface, o: Options): Promise<void> {
-  const session = ['--session', await $.session.id(), '--auto-switch', o.autoSwitch, '--delay', String(o.autoSwitchDelay)]
+  const switches = ['--auto-switch', o.autoSwitch, '--delay', String(o.autoSwitchDelay)]
+  const session = ['--session', await $.session.id(), '--notify', o.notify, ...switches]
   await cli($, ['waiting', 'start', '--order', o.order, ...session])
 }
 

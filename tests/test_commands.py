@@ -114,10 +114,10 @@ def test_ps_table(capsys: pytest.CaptureFixture[str], isolated_home: Path) -> No
 
     out = capsys.readouterr().out.splitlines()
     assert out[0].split() == [
-        "NAME", "ACCOUNT", "STATE", "TERMINAL", "PID", "SESSION", "WHERE"
+        "NAME", "AGENT", "ACCOUNT", "STATE", "TERMINAL", "PID", "SESSION", "WHERE"
     ]  # fmt: skip
-    assert out[1].split()[0] == "api"
-    assert out[1].split()[2] == "-"
+    assert out[1].split()[:2] == ["api", "claude"]
+    assert out[1].split()[3] == "-"
     assert out[1].split()[-1] == "repo/src"
 
 

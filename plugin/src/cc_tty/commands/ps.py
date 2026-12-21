@@ -18,11 +18,6 @@ def _where(session: sessions.Session) -> str:
     return name if sub == Path() else f"{name}/{sub}"
 
 
-def _state(session: sessions.Session) -> str | None:
-    found = attention.recorded(session.session_id)
-    return found.state if found else None
-
-
 def run(args: argparse.Namespace) -> int:
     found: list[tuple[sessions.Session, str]] = [(s, s.agent) for s in sessions.live()]
     if not args.account:
@@ -45,8 +40,10 @@ def run(args: argparse.Namespace) -> int:
         found = [(s, k) for s, k in found if root and s.repo == str(root)]
     if args.account:
         found = [(s, k) for s, k in found if s.account and args.account in s.account]
+    recorded = attention.all_recorded()
     states = {
-        s.session_id: _state(s) if kind != "command" else None for s, kind in found
+        s.session_id: recorded[s.session_id].state if s.session_id in recorded else None
+        for s, _ in found
     }
     if args.json:
         print(
@@ -60,15 +57,16 @@ def run(args: argparse.Namespace) -> int:
         )
         return 0
     if not found:
-        print("No running Claude session or cc-tty tab.")
+        print("No running session or cc-tty tab.")
         return 0
 
-    own_pid = procs.find_claude_pid()
+    own = sessions.caller([s for s, kind in found if kind != "command"])
     rows = [
         (
-            "*" if s.pid == own_pid else " ",
+            "*" if own and s.pid == own.pid else " ",
             s.name or "-",
-            s.account or ("-" if kind == "command" else "?"),
+            "-" if kind == "command" else kind,
+            s.account or ("?" if kind == "claude" else "-"),
             states[s.session_id] or "-",
             "yes" if s.in_supported_terminal else "-",
             str(s.pid),
@@ -81,7 +79,17 @@ def run(args: argparse.Namespace) -> int:
         )
         for s, kind in found
     ]
-    header = (" ", "NAME", "ACCOUNT", "STATE", "TERMINAL", "PID", "SESSION", "WHERE")
+    header = (
+        " ",
+        "NAME",
+        "AGENT",
+        "ACCOUNT",
+        "STATE",
+        "TERMINAL",
+        "PID",
+        "SESSION",
+        "WHERE",
+    )
     widths = [max(len(r[i]) for r in [header, *rows]) for i in range(len(header) - 1)]
     for row in [header, *rows]:
         cells = [cell.ljust(width) for cell, width in zip(row, widths)]

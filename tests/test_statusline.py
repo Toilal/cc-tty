@@ -29,7 +29,12 @@ def entry(name, state="", since=0):
 
 
 @pytest.fixture
-def sample(isolated_home):
+def watching(monkeypatch) -> None:
+    monkeypatch.setattr(band.watcher, "is_watching", lambda: True)
+
+
+@pytest.fixture
+def sample(isolated_home, watching):
     entries = [
         entry("api", "waiting"),
         entry("web", "working"),
@@ -80,7 +85,7 @@ def test_rows_and_switch(sample):
     assert "◀ web  docs  api ▶" in flatten(band.render(snap, 120))
     entries.pop()
     path.write_text(json.dumps(entries))
-    assert "api" not in flatten(band.render(snap, 120))
+    assert flatten(band.render(snap, 120)).endswith("●⭘⭘")
 
 
 def test_narrow_and_queue(sample):
@@ -206,14 +211,16 @@ def test_provider_stdio(sample, tmp_path):
         json.dumps({"id": i, "method": m, "params": p}) + "\n"
         for i, (m, p) in enumerate(requests)
     )
-    result = subprocess.run(
-        [sys.executable, str(PLUGIN / "scripts/cc-tty"), "statusline"],
-        input=data,
-        text=True,
-        cwd=tmp_path,
-        capture_output=True,
-        check=True,
-    )
+    # A watcher started by the provider would follow the machine's real tabs.
+    with band.watcher._watch_lock():
+        result = subprocess.run(
+            [sys.executable, str(PLUGIN / "scripts/cc-tty"), "statusline"],
+            input=data,
+            text=True,
+            cwd=tmp_path,
+            capture_output=True,
+            check=True,
+        )
     assert "secret" not in result.stdout + result.stderr
     replies = [json.loads(line)["result"] for line in result.stdout.splitlines()]
     assert replies[1]["tools"] == [band.TOOL]
@@ -496,9 +503,12 @@ def test_shared_mixed(sample, shared, monkeypatch):
     a, b = shared
     a["id"] = snap["thread"]["id"]
     assert flatten(shared_read(a)).endswith("⭘●◌")
-    assert flatten(shared_read(b)).endswith("⭘⭘◌●")
+    assert flatten(shared_read(b)).endswith("●⭘⭘◌")
     monkeypatch.setattr(band.procs, "_codex_parent", lambda: None)
-    assert flatten(shared_read(a)).endswith("⭘●◌○")
+    assert flatten(shared_read(a)).endswith("⭘●◌")
+    with monkeypatch.context() as patch:
+        patch.setattr(band.watcher, "is_watching", lambda: False)
+        assert flatten(shared_read(a)).endswith("○●")
 
     def failed(*args):
         raise OSError
@@ -508,41 +518,45 @@ def test_shared_mixed(sample, shared, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("tabs", "displayed", "listed"),
+    ("tabs", "names", "dots"),
     [
-        (["api2"], 1, ["claude", "api2"]),
-        (["api2", "api3"], 2, ["claude", "api", "api"]),
-        (["api2", "api3"], 1, ["claude", "api", "api3"]),
-        (["api2"], 2, ["claude", "api", "api"]),
-        (["web"], 1, ["claude", "web", "api"]),
-        ([], 1, ["claude", "api"]),
+        (["api2"], "◀ claude  api2  web ▶", "⭘●◌"),
+        (["api2", "api3"], "", "⭘○○◌"),
+        ([], "◀ web  api  claude ▶", "●⭘◌"),
     ],
 )
-def test_shared_unknown_tab_listed_once(
-    shared, isolated_home, monkeypatch, tabs, displayed, listed
+def test_a_footer_whose_tab_is_unknown(
+    shared, watching, isolated_home, tabs, names, dots
 ):
+    rows = [entry("claude", "working"), *map(entry, tabs), entry("web", "done")]
+    for i, item in enumerate(rows):
+        item["session"] = f"codex_tab-{i}-1" if item["name"] in tabs else str(i)
     path = roster.roster_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    rows = [entry("claude", "working"), *(entry(name, "") for name in tabs)]
-    for i, item in enumerate(rows):
-        item["session"] = f"codex_tab-{i}-1" if i else "claude"
     path.write_text(json.dumps(rows))
-    repo = isolated_home / "api"
-    (repo / ".git").mkdir(parents=True)
-    (repo / "src").mkdir()
-    for thread in shared:
-        thread["workspace"]["cwd"] = str(repo / "src")
-    merged = []
-    merge = band._merged
-    monkeypatch.setattr(
-        band, "_merged", lambda *args: merged.append(merge(*args)) or merged[-1]
-    )
-    for thread in shared[:displayed]:
-        assert shared_read(thread)["type"] == "col"
-    assert [item["name"] for item in merged[-1]] == listed
-    keys = [item["session"] for item in merged[-1]]
-    assert len(set(keys)) == len(keys)
-    assert {"codex_" + thread["id"] for thread in shared[:displayed]} <= set(keys)
+    (isolated_home / "api" / ".git").mkdir(parents=True)
+    a, b = shared
+    a["workspace"]["cwd"] = str(isolated_home / "api")
+    shared_read(b)
+    top, bottom = shared_read(a)["children"]
+    assert flatten(top).endswith(names)
+    assert ("▶" in flatten(top)) is bool(names)
+    assert flatten(bottom).endswith(dots)
+
+
+def test_a_footer_without_a_watcher_starts_one(shared, monkeypatch):
+    started = []
+    monkeypatch.setattr(band, "_started_at", float("-inf"))
+    monkeypatch.setattr(band.watcher, "is_watching", lambda: False)
+    monkeypatch.setattr(band.watcher, "watch_codex", lambda: started.append(1))
+    path = roster.roster_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps([entry("left"), entry("behind")]))
+    for thread in (*shared, *shared):
+        body = flatten(shared_read(thread))
+    assert started == [1]
+    assert "alpha" in body
+    assert "behind" not in body
 
 
 @pytest.mark.parametrize(
@@ -1006,10 +1020,16 @@ def test_shared_stall_identifying_parent(
         band.shared_codex._cursor.cache_clear()
 
 
-def test_statusline_preserves_codex_home():
+def test_the_footer_gets_what_the_watcher_it_starts_needs():
     config = json.loads((PLUGIN / ".codex-plugin/mcp.json").read_text())
     server = config["mcpServers"]["cc-tty"]
-    assert {"CODEX_HOME", "XDG_STATE_HOME"} <= set(server["env_vars"])
+    assert set(server["env_vars"]) == {
+        "CC_TTY_CONFIG_DIRS",
+        "CODEX_HOME",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "XDG_RUNTIME_DIR",
+        "XDG_STATE_HOME",
+    }
 
 
 def test_shared_order_with_multiple_displays(shared, monkeypatch):

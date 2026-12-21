@@ -40,6 +40,7 @@ def _signal(args: argparse.Namespace) -> None:
     if in_supported_terminal:
         if args.order:
             roster.set_order(args.order)
+        attention.remember_options(args.notify, args.auto_switch, args.delay)
         roster.note_state(session_id, args.state)
         watcher.ensure_watching()
 

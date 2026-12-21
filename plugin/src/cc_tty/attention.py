@@ -1,10 +1,12 @@
-"""Whether a Claude session waits for its user, and the bell that says so on its tab.
+"""Whether a session waits for its user, and the bell that says so on its tab.
 
 A session is `working`, `waiting` (a question, a permission or a dialog to answer) or
 `done` (its turn is over, it waits for a prompt), as Claude Code tells the mod
-(`session.state`), which records it here (`cc-tty signal`). Ringing its terminal's
-bell has Ghostty mark the tab (a 🔔 in its title, and the window's urgency hint:
-`bell-features` `title` and `attention`, on by default) until the user visits it.
+(`session.state`), which records it here (`cc-tty signal`), and as Codex's hooks tell.
+The plugin's options reach a Codex session through their last value (`Options`).
+Ringing its terminal's bell has Ghostty mark the tab (a 🔔 in its title, and the
+window's urgency hint: `bell-features` `title` and `attention`, on by default)
+until the user visits it.
 
 The sessions waiting or done form the queue of the band (module `waiting`); a session
 the user visited is `served` and leaves it until its state changes, whether they acted
@@ -15,14 +17,14 @@ from __future__ import annotations
 
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from cc_tty import agents, procs, registry, state
 
 if TYPE_CHECKING:
-    from cc_tty import sessions
+    from cc_tty import codex_tabs, sessions
 
 WORKING = "working"
 WAITING = "waiting"
@@ -36,6 +38,17 @@ SETTINGS = (SETTING_ALL, SETTING_QUESTIONS, SETTING_OFF)
 DEFAULT_AUTO_SWITCH = SETTING_OFF
 
 DEFAULT_DELAY_SECONDS = 3.0
+# In a Codex session's record: which options were set for this session alone.
+OWN_OPTIONS = "own_options"
+
+
+@dataclass(frozen=True)
+class Options:
+    """The Claude plugin's options, as the last of its mods to speak had them."""
+
+    notify: str = SETTING_ALL
+    auto_switch: str = DEFAULT_AUTO_SWITCH
+    delay: float = DEFAULT_DELAY_SECONDS
 
 
 @dataclass
@@ -52,23 +65,60 @@ def _dir() -> Path:
     return registry.state_dir() / "attention"
 
 
+def _options_path() -> Path:
+    return registry.state_dir() / "waiting" / "options.json"
+
+
+def options() -> Options:
+    path = _options_path()
+    data = state.read_json(path)
+    if data is None:
+        return Options()
+    try:
+        notify = data["notify"]
+        return Options(
+            notify if notify in SETTINGS else SETTING_ALL,
+            auto_switch_setting(data["auto_switch"]),
+            float(data["delay"]),
+        )
+    except (ValueError, KeyError, TypeError) as error:
+        state.rejected(path, f"not options: {error!r}")
+        return Options()
+
+
+def remember_options(
+    notify: str | None, auto_switch: str | None, delay: float | None
+) -> None:
+    """A mod gives its options together. Without `notify`, they are those of one
+    session, set by hand."""
+    if notify is None or auto_switch is None or delay is None:
+        return
+    if (value := Options(notify, auto_switch, delay)) != options():
+        state.write_json(_options_path(), asdict(value))
+
+
 def _path(session_id: str, pid: int | None = None) -> Path:
     if session_id.startswith(agents.CODEX_PREFIX):
         # The same thread can be attached in several tabs. Each tab
         # keeps its own turn, visit and switch preferences.
         if pid is None:
-            from cc_tty import codex
-
-            pid = next(
-                (
-                    r.claude_pid
-                    for r in codex.selectable()
-                    if r.session_id == session_id
-                ),
-                None,
-            )
+            shown = _shown(session_id)
+            pid = shown.pid if shown else None
         return state.record_path(_dir() / "codex", f"{pid}_{session_id}")
     return state.record_path(_dir(), session_id)
+
+
+def _shown(session_id: str, pid: int | None = None) -> codex_tabs.Shown | None:
+    from cc_tty import codex_tabs
+
+    return next(
+        (
+            s
+            for s in codex_tabs.shown()
+            if s.session_id == session_id and pid in (None, s.pid)
+        ),
+        None,
+    )
 
 
 def _save(session_id: str, attention: Attention) -> None:
@@ -85,7 +135,7 @@ def _parse(path: Path, data: Any) -> Attention | None:
             int(data["codex_pid"]), data["codex_start"]
         ):
             return None
-        return Attention(
+        found = Attention(
             state=str(data["state"]),
             at=float(data["at"]),
             auto_switch=auto_switch_setting(str(data.get("auto_switch", ""))),
@@ -93,6 +143,13 @@ def _parse(path: Path, data: Any) -> Attention | None:
             served=bool(data.get("served", False)),
             other=state.other_keys(Attention, data),
         )
+        if "codex_pid" in data:
+            own, last = data.get(OWN_OPTIONS, []), options()
+            if "auto_switch" not in own:
+                found.auto_switch = last.auto_switch
+            if "delay" not in own:
+                found.delay = last.delay
+        return found
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         state.rejected(path, f"not a state: {error!r}")
         return None
@@ -174,9 +231,10 @@ def mark_served(
 def set_options(
     session_id: str, auto_switch: str | None = None, delay: float | None = None
 ) -> None:
-    """The session's `auto_switch` option and its delay as its mod has them now,
-    set in the record of its state, which keeps its state, its date and its
-    visited mark. A session that recorded no state gets none."""
+    """The session's `auto_switch` option and its delay as its mod has them now, or
+    as asked for a Codex session alone, set in the record of its state, which keeps
+    its state, its date and its visited mark. A session that recorded no state gets
+    none."""
     if not state.is_id(session_id):
         return
     path = _path(session_id)
@@ -185,14 +243,18 @@ def set_options(
         found = _parse(path, data)
         if found is None:
             return None
-        before = (found.auto_switch, found.delay)
         if auto_switch is not None:
             found.auto_switch = auto_switch
         if delay is not None:
             found.delay = delay
-        if (found.auto_switch, found.delay) == before:
-            return None
-        return state.as_data(found)
+        if "codex_pid" in found.other:
+            given = {"auto_switch": auto_switch, "delay": delay}
+            own = {name for name, value in given.items() if value is not None}
+            found.other[OWN_OPTIONS] = sorted(
+                own.union(found.other.get(OWN_OPTIONS, []))
+            )
+        changed = state.as_data(found)
+        return changed if changed != data else None
 
     if path.exists():
         state.update(path, change)
@@ -208,7 +270,33 @@ def recorded(session_id: str, pid: int | None = None) -> Attention | None:
     the plugin was loaded)."""
     if not state.is_id(session_id):
         return None
+    if session_id.startswith(agents.CODEX_PREFIX) and (
+        shown := _shown(session_id, pid)
+    ):
+        return _codex(shown)
     path = _path(session_id, pid)
+    return _parse(path, state.read_json(path))
+
+
+def _codex(shown: codex_tabs.Shown) -> Attention | None:
+    """The state of a Codex tab. The activity of a conversation the daemon runs is
+    in the journal of its hooks, which know no tab."""
+    path = _path(shown.session_id, shown.pid)
+    if shown.shared:
+        from cc_tty import shared_codex
+
+        last = shared_codex.last_activity(shown.session_id)
+        if last or path.exists():
+            last = last or {"state": "", "since": time.time(), "order": None}
+            display(
+                shown.session_id,
+                shown.pid,
+                shown.start,
+                last["state"],
+                last["since"],
+                last["order"],
+                shown.opened_at,
+            )
     return _parse(path, state.read_json(path))
 
 
@@ -242,14 +330,12 @@ def all_recorded() -> dict[str, Attention]:
             item := recorded(path.stem)
         ):
             found[path.stem] = item
-    if (_dir() / "codex").is_dir():
-        from cc_tty import codex
+    from cc_tty import codex_tabs
 
-        with procs.snapshot():
-            for record in codex.selectable():
-                path = _path(record.session_id, record.claude_pid)
-                if item := _parse(path, state.read_json(path)):
-                    found[record.session_id] = item
+    with procs.snapshot():
+        for shown in codex_tabs.shown():
+            if item := _codex(shown):
+                found[shown.session_id] = item
     return found
 
 
@@ -274,7 +360,7 @@ def in_supported_terminal() -> bool:
 
 
 def ring(claude_pid: int) -> bool:
-    """Ring the bell of the terminal the Claude process draws in."""
+    """Ring the bell of the terminal the session's process draws in."""
     tty = procs.tty_of(claude_pid)
     if tty is None:
         return False
@@ -289,6 +375,36 @@ def ring(claude_pid: int) -> bool:
     finally:
         os.close(fd)
     return True
+
+
+def asked_for(seen: Attention, now: float) -> float:
+    """How long the last approval a Codex asked for has been pending: its place in
+    the queue can be that of an earlier one."""
+    return now - float(seen.other.get("event_at", seen.at))
+
+
+def rings(session_id: str, pid: int, seen: Attention) -> bool:
+    """Whether the state `seen` of a Codex session has yet to ring its tab, which
+    this call then counts as done."""
+    if seen.other.get("rung") == seen.at:
+        return False
+    rung = False
+
+    def change(data: Any) -> Any:
+        nonlocal rung
+        found = _parse(path, data)
+        if found is None or (found.state, found.at) != (seen.state, seen.at):
+            return None
+        if found.other.get("rung") == found.at:
+            return None
+        found.other["rung"] = found.at
+        rung = True
+        return state.as_data(found)
+
+    path = _path(session_id, pid)
+    state.update(path, change)
+    seen.other["rung"] = seen.at
+    return rung
 
 
 def signal(
@@ -322,27 +438,43 @@ def prune(max_age_seconds: float) -> None:
 
 
 def display(
-    key: str, pid: int, start: str, value: str, since: float, event: int | None
+    key: str,
+    pid: int,
+    start: str,
+    value: str,
+    since: float,
+    event: int | None,
+    opened_at: float = 0.0,
 ) -> bool:
-    """Mirror folded activity once, preserving visits and switch preferences."""
+    """Mirror folded activity once, preserving visits and switch preferences. What
+    happened before the tab opened, at `opened_at`, waits for no visit."""
     path = _path(key, pid)
     changed = False
 
+    def shows(item: Attention | None) -> bool:
+        return (
+            item is not None
+            and item.state == value
+            and item.other.get("display_event") == event
+        )
+
+    if shows(_parse(path, state.read_json(path))):
+        return False
+
     def change(data: Any) -> Any:
         nonlocal changed
-        item = _parse(path, data) or Attention("", at=-1)
-        if (
-            item.state == value
-            and item.other.get("display_event") == event
-            and item.at != -1
-        ):
+        item = _parse(path, data)
+        if shows(item):
             return None
+        item = item or Attention("", at=-1)
         # Keep the queue position of an unvisited approval.
         if item.state != WAITING or value != WAITING or item.served:
             item.at = since
         item.state = value
-        item.served = not value
-        item.other.update(codex_pid=pid, codex_start=start, display_event=event)
+        item.served = not value or since < opened_at
+        item.other.update(
+            codex_pid=pid, codex_start=start, display_event=event, event_at=since
+        )
         changed = True
         return state.as_data(item)
 

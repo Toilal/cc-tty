@@ -33,9 +33,28 @@ def index(home: Path, server: str) -> Path:
     return _scope(home) / hashlib.sha256(server.encode()).hexdigest()
 
 
+def _digest(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
 def _turn_path(path: Path, key: str) -> Path:
-    digest = hashlib.sha256(key.encode()).hexdigest()
-    return path / f"{digest}.jsonl"
+    return path / f"{_digest(key)}.jsonl"
+
+
+def _runs(server: object) -> bool:
+    pid, _, start = server.partition(":") if isinstance(server, str) else ("", "", "")
+    return pid.isdecimal() and bool(start) and procs.is_alive(int(pid), start)
+
+
+def last_activity(key: str) -> Row | None:
+    """The state the hooks of a daemon still running last recorded for a
+    conversation, whichever tab shows it."""
+    folder = state.state_dir() / "codex" / "shared"
+    for path in folder.glob(f"*/*/{_digest(key)}.jsonl"):
+        turn = _activity(path)
+        if turn and _runs(turn.get("server")):
+            return turn
+    return None
 
 
 def _recent(home: Path, server: str | None) -> dict[str, Row]:
@@ -62,15 +81,18 @@ def _recent(home: Path, server: str | None) -> dict[str, Row]:
             continue
         if not server:
             if owner not in alive:
-                pid, _, start = owner.partition(":")
-                alive[owner] = (
-                    pid.isdecimal() and bool(start) and procs.is_alive(int(pid), start)
-                )
+                alive[owner] = _runs(owner)
             if not alive[owner]:
                 continue
         if key not in rows or item["name"] < rows[key]["name"]:
             rows[key] = item
     return rows
+
+
+def displayed(home: Path) -> set[str]:
+    """The conversations the footers of the open clients show, empty where the
+    footer is not used."""
+    return set(_recent(home, None))
 
 
 def _apply(item: Row, event: Row) -> None:
@@ -89,7 +111,11 @@ def _apply(item: Row, event: Row) -> None:
             return
         retired.add(previous)
     item.update(
-        turn=turn, state=event["state"], since=event["since"], order=event["order"]
+        turn=turn,
+        state=event["state"],
+        since=event["since"],
+        order=event["order"],
+        server=event.get("server"),
     )
 
 
@@ -177,6 +203,7 @@ def activity(
         "state": value,
         "since": time.time(),
         "new_turn": new_turn,
+        "server": server,
     }
     path = _turn_path(index(home, server), key)
     with state.open_append(path) as output:

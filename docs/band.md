@@ -52,8 +52,17 @@ Each daemon writes to its own files so a late update cannot replace newer data.
 Each hook appends its turn ID, activity and timestamps to a per-thread journal.
 The footer reads new records and replays the journal if an older event arrives late.
 
-Codex footers append shared threads in thread ID order after the local watcher list. The
-footer assumes 60 columns. Ordinary shared sessions are view-only.
+A Codex footer shows the same list as the band of the Claude tabs, under the same
+names and in the same order: the watcher's, which the footer starts when none runs.
+Until it does, the footer shows the threads displayed in the same Codex home, in
+thread ID order. When several tabs may be the one showing the footer's own thread, it
+shows the list without saying which session is this one. The
+footer assumes 60 columns.
+
+A turn's state shows on the tab that displays its thread. A finished turn rings the
+tab and joins the queue of the sessions waiting for you, as in Claude Code; so does an
+approval, once it has been pending for 2 seconds. See
+[how it works](how-it-works.md#sessions-waiting-for-you).
 
 For [`cc-tty codex`](cli.md#codex), each status line read associates the displayed
 thread with a random launch ID encoded as an ordered list of built-in status
@@ -68,9 +77,7 @@ seconds without refresh. Each focus waits up to 2.5 seconds for a fresh read.
 When the thread changes or no unique binding can be confirmed, navigation
 skips the target. Activity remains visible during the usual ten-second window.
 
-Verified sessions also appear in Claude's band and the waiting queue.
-The same manual approval and opt-in completion switches described below
-apply. Use `cc-tty next` to visit a pending approval from another terminal.
+Use `cc-tty next` to visit a pending approval from another terminal.
 Before an automatic switch, cc-tty checks for input and changes to the
 displayed thread, activity and process. These checks and Ghostty's focus
 command are separate operations. A change after the last observation
@@ -96,10 +103,12 @@ turns, across both agents.
   registered interactive process. When another hook continues a turn
   after `Stop`, the next observed activity replaces the completion.
 
-Automatic switching defaults to off for Codex. After its first turn starts,
-`cc-tty waiting start --session codex_UUID --auto-switch all` allows
-switches to completed turns (use the full ID from `ps --json`).
-Use `off` to disable. The watcher still
+The automatic switches follow the Claude plugin's `auto_switch` and
+`auto_switch_delay` [options](configuration.md#plugin-options): with `all`, they go to the
+completed turns of Codex too, never to a possible approval. They stay off as long as
+the Claude plugin has never run on the machine. After its first turn starts,
+`cc-tty waiting start --session codex_UUID --auto-switch all` (or `off`) decides for
+one session alone (use the full ID from `ps --json`). The watcher still
 needs an identifiable focused session that allows switches. Codex can set
 a title unrelated to its session name, so switching away from it and
 detecting visits by title can be unreliable. With the Codex plugin, choose **cc-tty** in
@@ -123,7 +132,7 @@ Omit `--keys` to disable the relay. The flag must come first.
 While the two-line band is active, Ctrl+Left and Ctrl+Right cycle through
 tracked sessions in display order. Ctrl+Home and Ctrl+End jump to the ends.
 Ctrl+Up finds the next waiting session and Ctrl+Down the next working one.
-Untracked threads remain view-only. A missing destination leaves you in place.
+A missing destination leaves you in place.
 The relay can take up to four seconds to detect that updates stopped.
 
 These keys take precedence over word movement even inside dialogs and

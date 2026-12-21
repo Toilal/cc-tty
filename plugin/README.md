@@ -34,7 +34,7 @@ to the ones asking you something. Then ask Claude, in plain words:
 - *"run the dev server in a pane on the right"*: a pane beside this session, where you
   watch the server while Claude goes on;
 - *"fix the login form in ../web"*: Claude asks whether to hand the work over to the
-  Claude session open on that repository, a new Claude or Codex tab, or keep it here;
+  Claude or Codex tab open on that repository, a new one of either, or keep it here;
 - *"which session is waiting for me?"*, *"go to the api tab"*;
 - *"my computer crashed, restore my sessions"*: every interrupted session reopened in
   its window and tab order, each on its own account.
@@ -91,7 +91,9 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   - keeps your last prompt in memory, to hand it over to the Claude session you pick
     (`$.session.send`, local; to a session of another Claude account, through that
     session's socket in `$XDG_RUNTIME_DIR/cc-socks/`); a task handed to a new Claude or Codex tab is
-    that tab's first prompt, written to its record (see below);
+    that tab's first prompt, written to its record (see below), and one handed to an open
+    Codex tab goes to Codex's daemon, over its local socket, as that conversation's
+    next turn;
   - tells whether the prompt box holds a draft, to call off an automatic switch and
     let the keypad's digits type: from the box's edits, and one read of the box as
     the mod loads, without keeping what it says;
@@ -101,8 +103,9 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
     `/reload-plugins` in each session when you run `cc-tty waiting reload`;
   - runs `scripts/cc-tty` for the machine work (finding sessions, opening tabs, panes).
 - **The watcher** (`cc-tty watch`, one per machine) runs in the background while
-  sessions are open in Ghostty: it starts as one starts or changes state there, and
-  stops once none is left. A watcher of an earlier version is asked to step down for
+  sessions are open in Ghostty: it starts as one of either agent starts or changes state
+  there, and stops once none is left. It rings the tab of a Codex whose turn ended or
+  whose approval stays pending, as the `notify` option says. A watcher of an earlier version is asked to step down for
   the new one, and stopped (`SIGTERM`) when it predates that request. When a session
   or a tab ends on a signal, a short-lived background `cc-tty settle` records, a
   few seconds later, whether Ghostty closed it.
@@ -123,7 +126,7 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   their working directory and start time. For those, it also reads the names of your
   Codex conversations (`session_index.jsonl`) and asks Codex's shared daemon, over
   its local socket, which conversations it runs: their directory, creation time and
-  name.
+  name, and whether a turn is at work in them.
   When Claude lists interrupted sessions for you, it is shown a short excerpt of each
   one's last prompt and reply, for the sessions of its own Claude account only: of
   your other accounts' sessions, it sees when they were last active, not what they
@@ -131,7 +134,10 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
 - **What it stores:** session, tab, layout and session state records in its state
   directory: `~/.local/state/cc-tty/` on Linux, `~/Library/Application
   Support/cc-tty/` on macOS, `$XDG_STATE_HOME/cc-tty/` when that is set.
-  The name given to each Codex tab is kept with its process, until it ends.
+  The name given to each Codex tab is kept with its process, until it ends. The Codex
+  plugin's hooks add the state of each conversation (thread and turn IDs, dates, the
+  daemon's process), and the last values of `notify`, `auto_switch` and
+  `auto_switch_delay` are kept for the Codex tabs.
   A session's record also keeps the plugin's options, its version and the path of
   the transcript. A tab's record holds the command the tab runs, and the first prompt
   of a Claude tab or a Codex tab, including a task handed over. Claude's prompt is

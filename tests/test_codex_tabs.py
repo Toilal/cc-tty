@@ -81,6 +81,7 @@ class FakeDaemon:
         self.threads: list[dict[str, object]] = []
         self.requests: list[tuple[str, dict[str, object]]] = []
         self.replies: dict[str, object] = {}
+        self.results: dict[str, object] = {}
         self.refused: set[str] = set()
         self.silent = self.closing = False
         self.folder = tempfile.TemporaryDirectory(prefix="cdx")
@@ -165,13 +166,17 @@ class FakeDaemon:
             return {"error": {"message": "no"}}
         if method in self.replies:
             return {"error": self.replies[method]}
+        if method in self.results:
+            return {"result": self.results[method]}
         if method == "thread/loaded/list":
             return {"result": {"data": [t["id"] for t in self.threads]}}
         if method == "thread/start":
             started = self.thread(Path(str(params["cwd"])))
             return {"result": {"thread": {"id": started}}}
         if method in ("thread/read", "thread/name/set"):
-            thread = next(t for t in self.threads if t["id"] == params["threadId"])
+            known = (t for t in self.threads if t["id"] == params["threadId"])
+            if (thread := next(known, None)) is None:
+                return {"error": {"message": "no thread"}}
             if method == "thread/name/set":
                 thread["name"] = params["name"]
                 titled(self.home, (str(thread["id"]), str(params["name"])))

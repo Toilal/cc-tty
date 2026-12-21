@@ -4,19 +4,19 @@ import argparse
 import sys
 from datetime import datetime
 
-from cc_tty import attention, procs, sessions, terminals
+from cc_tty import attention, sessions, terminals
 from cc_tty.waiting import roster
 
 
 def run(args: argparse.Namespace) -> int:
     """Goes to the first session of the queue other than this one, marking it
     visited as a switch does: the next call goes to the one after."""
-    tui = procs.codex_tui()
-    own_pid = tui[0] if tui else procs.find_claude_pid()
     live = sessions.live()
     states = attention.all_recorded()
-    own = next((s.session_id for s in live if s.pid == own_pid), None)
-    for entry in roster.queue(live, states, leaving_out=own):
+    own = sessions.caller(live)
+    for entry in roster.queue(
+        live, states, leaving_out=own.session_id if own else None
+    ):
         session = entry.session
         if terminals.backend().focus(session):
             attention.mark_served(session.session_id, states[session.session_id])
