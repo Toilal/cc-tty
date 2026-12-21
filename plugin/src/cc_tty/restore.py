@@ -282,6 +282,14 @@ def _turnless(record: registry.SessionRecord) -> bool:
     return codex.rollout(Path(record.config_dir), native, everywhere=True) is None
 
 
+def resumable(candidate: Candidate) -> bool:
+    """Whether there was anything to resume: not in a Codex tab that took no turn."""
+    if candidate.agent != "codex":
+        return True
+    record = registry.get(candidate.session_id)
+    return record is None or not _turnless(record)
+
+
 def _stands_for(thread: registry.SessionRecord, command: runs.RunRecord) -> bool:
     """Whether the Codex conversation a command ran comes back in its place: not when
     it took no turn, nor when the user left it and the command went on."""

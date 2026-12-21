@@ -585,6 +585,41 @@ def test_two_tabs_on_one_conversation_come_back_as_one(desk, capsys) -> None:
     assert capsys.readouterr().out.count(f"resume {thread}") == 1
 
 
+@pytest.mark.parametrize("empty", ["unknown", "no turn"])
+@pytest.mark.parametrize(
+    ("options", "good_back", "empty_named"),
+    [([], True, False), (["--all"], True, True), (["api2"], False, True)],
+)
+def test_an_empty_codex_closed_last_does_not_hide_the_tab_closed_before(
+    desk, capsys, empty, options, good_back, empty_named
+) -> None:
+    good, bare = conversation(desk), conversation(desk, turn=False)
+    desk.client(10, "resume", good)
+    desk.client(11, *(["resume", bare] if empty == "no turn" else []))
+    sessions.live()
+    desk.close(10)
+    desk.close(11)
+    sessions.live()
+    registry._update(
+        f"codex_{good}",
+        lambda r: registry.replace(
+            r, ended_at=time.time() - 600, end_reason=registry.TAB_CLOSED
+        ),
+    )
+    main(["restore", "--closed", "--dry-run", *options])
+    output = capsys.readouterr()
+    assert (good in output.out) == good_back
+    assert ("skipped api2" in output.err) == empty_named
+
+
+def test_an_empty_codex_alone_closed_is_named(desk, capsys) -> None:
+    desk.client(10)
+    sessions.live()
+    desk.close(10)
+    main(["restore", "--closed", "--dry-run"])
+    assert "skipped api " in capsys.readouterr().err
+
+
 # Resuming
 
 

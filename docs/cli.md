@@ -335,7 +335,8 @@ daemon still holds is. A Codex tab gone while Ghostty still runs was closed: use
 `codex_…` ID explicitly.
 
 A tab that cannot be resumed is skipped, with its name and the reason, and the others
-reopen:
+reopen (`--closed` alone passes over an empty Codex tab to the last one closed with
+something to resume):
 
 - `its Codex conversation was never known`: [cc-tty never guesses](how-it-works.md#one-list-of-names)
   which conversation a tab shows. That of a `codex --no-daemon` typed by hand is known
