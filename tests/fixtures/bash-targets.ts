@@ -187,7 +187,9 @@ export default {
     {"text":"$(","repeat":20000},
     {"text":"\"$(","repeat":20000},
     {"text":"$(`","repeat":20000},
-    {"prefix":"echo ","text":"`","repeat":20001}
+    {"prefix":"echo ","text":"`","repeat":20001},
+    {"prefix":"echo \"","text":"a","repeat":400000},
+    {"text":"a","repeat":400000}
   ],
   "nesting": {"open":"echo \"$(","inner":"rm /w/other/x","close":")\"","after":" && rm /w/other/y","cases":[{"depth":30,"targets":["/w/other/x","/w/other/y"]},{"depth":40,"targets":["/w/other/y"]}]}
 }
