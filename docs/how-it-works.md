@@ -640,8 +640,10 @@ The conversation is read by one ephemeral request, `codex exec --ephemeral
 folder, on your Codex account and the session's model, given your messages and
 `AGENTS.md` instructions from the conversation's file and the same question and words
 as the mod's. It runs no tool, hook or plugin and keeps no conversation. It is read once
-until you write again (`UserPromptSubmit`); a reading that fails, takes more than 15
-seconds or gives no word asks. What is settled is kept per conversation
+until you write again (`UserPromptSubmit`). A reading that fails, takes more than 15
+seconds or gives no word asks once, telling Codex the command of each choice so that
+it follows your answer itself; once you have written since, a reading that fails
+again lets the call through. What is settled is kept per conversation
 (`codex-guard.json`), with the same durations as in Claude: an hour without touching a
 repository kept here, the whole conversation for every repository, once you answered
 the question so. A subagent's call, a review's, one in a temporary directory and a
