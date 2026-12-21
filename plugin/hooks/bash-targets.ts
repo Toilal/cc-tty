@@ -1,7 +1,9 @@
 /* The places a Bash command line writes, read from its text alone, for the
  * cross-repository question: a courtesy before Claude changes another repository,
  * not a boundary. What runs out of sight stays unseen: `eval`, `bash -c`, scripts,
- * variables, a `cd` made by an earlier call. */
+ * variables, a `cd` made by an earlier call. Its twin is the CLI's
+ * `cc_tty/bash_targets.py`: a change to one is made to the other, its case in
+ * `tests/fixtures/bash-targets.ts`. */
 
 import { basename } from './paths'
 import { lex } from './shell'

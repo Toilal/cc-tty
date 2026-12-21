@@ -1,6 +1,8 @@
 /* The command a simple command runs, past what stands before it: assignments, shell
  * keywords, and the programs running the command after them (`env`, `sudo`,
- * `timeout 60`, `uv run`…). One table for every analysis of a Bash command line. */
+ * `timeout 60`, `uv run`…). One table for every analysis of a Bash command line in
+ * the mod; its twin is the CLI's `cc_tty/wrappers.py`: a change to one is made to
+ * the other. */
 
 import { basename } from './paths'
 import type { Word } from './shell'
