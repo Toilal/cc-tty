@@ -64,7 +64,7 @@ class _Lexer:
         self.inside = inside
         self.nesting = nesting
         self.tokens: list[Token] = []
-        self.text = ""
+        self.chars: list[str] = []
         self.in_word = False
         self.quoted = False
         self.dynamic = False
@@ -80,10 +80,10 @@ class _Lexer:
         if not self.in_word:
             return
         if self.heredoc_next is not None:
-            self.heredocs.append(_Heredoc(self.text, self.heredoc_next))
+            self.heredocs.append(_Heredoc("".join(self.chars), self.heredoc_next))
             self.heredoc_next = None
-        self.tokens.append(Word(self.text, self.dynamic, self.subs))
-        self.text = ""
+        self.tokens.append(Word("".join(self.chars), self.dynamic, self.subs))
+        self.chars = []
         self.in_word = self.quoted = self.dynamic = False
         self.subs = []
 
@@ -156,7 +156,7 @@ class _Lexer:
         else:
             if nxt and _SPECIAL_PARAMETER.match(nxt):
                 self.dynamic = True
-            self.text += "$"
+            self.chars.append("$")
             self.i += 1
 
     def skip_heredocs(self) -> None:
@@ -183,13 +183,13 @@ class _Lexer:
                 if nxt == "\n":
                     self.i += 2
                 else:
-                    self.text += nxt
+                    self.chars.append(nxt)
                     self.in_word = True
                     self.i += 2
             elif c == "'":
                 close = src.find("'", i + 1)
                 end = len(src) if close < 0 else close
-                self.text += src[i + 1 : end]
+                self.chars.append(src[i + 1 : end])
                 self.in_word = self.quoted = True
                 self.i = end + 1
             elif c == '"':
@@ -202,14 +202,14 @@ class _Lexer:
                         and self.at(self.i + 1)
                         and self.at(self.i + 1) in '"\\$`\n'
                     ):
-                        self.text += src[self.i + 1]
+                        self.chars.append(src[self.i + 1])
                         self.i += 2
                     elif d == "`":
                         self.backticks(True)
                     elif d == "$":
                         self.dollar()
                     else:
-                        self.text += d
+                        self.chars.append(d)
                         self.i += 1
                 self.i += 1
             elif c == "`":
@@ -262,9 +262,9 @@ class _Lexer:
                     self.in_word
                     and not self.quoted
                     and not self.dynamic
-                    and _DIGITS.match(self.text)
+                    and _DIGITS.match("".join(self.chars))
                 ):
-                    self.text = ""
+                    self.chars = []
                     self.in_word = False
                 self.flush()
                 value = next((o for o in _REDIRECTS if src.startswith(o, i)), c)
@@ -273,7 +273,7 @@ class _Lexer:
                 self.tokens.append(Redirect("<<" if value == "<<-" else value))
                 self.i += len(value)
             else:
-                self.text += c
+                self.chars.append(c)
                 self.in_word = True
                 self.i += 1
         self.flush()
