@@ -251,13 +251,17 @@ name.
 
 ```sh
 cc-tty open-tab /work/api --prompt "…" --handed-over-by <session id>
+cc-tty open-tab /work/api --prompt "…" --handed-over-by <session id> --parent-in-name
 ```
 
 `--handed-over-by` names the session that hands the task over: the one the new
 session's `report_back` delivers to. The mod passes it for a hand-over. Without
-`--name`, the new session is named after that session and the repository
-(`web > api`) when that session is running on another repository; on the same
-repository, a worktree of it included, it takes the repository's name alone.
+`--name`, the new session is named after its repository, as any other. With
+`--parent-in-name`, which the mod adds when the `parent_in_name`
+[option](configuration.md#plugin-options) is on, that session's name goes first
+(`web > api`) when it is running on another repository; on the same repository, a
+worktree of it included, the new one takes the repository's name alone.
+`--parent-in-name` without `--handed-over-by` is refused.
 
 ### `open-tabs`
 

@@ -134,6 +134,7 @@ export async function handedOverBy($: EngineInterface, id: string): Promise<bool
 export function handOverOnce(
   $: EngineInterface,
   s: Session,
+  o: Options,
   root: string,
   prompt: string,
   target: () => Promise<Route & { root: string }>,
@@ -142,7 +143,7 @@ export function handOverOnce(
   if (pending) return pending
   const answer = (async (): Promise<HandedOver> => {
     if (await keepsHere($, root).catch(() => false)) return { unreachable: [] }
-    const handed = await handOver($, s, await target(), prompt)
+    const handed = await handOver($, s, o, await target(), prompt)
     if (!handed.went && handed.refused === undefined) await keepHere($, root).catch(() => undefined)
     return handed
   })().finally(() => s.asking.delete(root))
@@ -173,7 +174,13 @@ const sessionsOf = (open: readonly OpenTab[]) =>
   : open.some(isCodex) ? 'session'
   : 'Claude session'
 
-function handOverChoices(repo: string, open: readonly OpenTab[], directory: string, codexOpen: boolean): Choice[] {
+function handOverChoices(
+  repo: string,
+  open: readonly OpenTab[],
+  directory: string,
+  codexOpen: boolean,
+  parentInName: boolean,
+): Choice[] {
   const options: Choice[] = [
     {
       label: STAY,
@@ -192,9 +199,12 @@ function handOverChoices(repo: string, open: readonly OpenTab[], directory: stri
         (open.some(isCodex) ? ` ${NO_REPORT}` : ''),
     })
   }
+  const named = parentInName
+    ? `named after this one and it ("… > ${repo}"; "${repo}" alone when this session is on ${repo} too)`
+    : 'named after it'
   options.push({
     label: NEW_TAB,
-    description: `A new Claude session on ${repo}, named after this one and it ("… > ${repo}"; "${repo}" alone when this session is on ${repo} too), starts in a terminal tab with the task as its first prompt and reports back here.`,
+    description: `A new Claude session on ${repo}, ${named}, starts in a terminal tab with the task as its first prompt and reports back here.`,
   })
   options.push({
     label: CODEX_TAB,
@@ -237,6 +247,7 @@ function shownTask(task: string): string {
 export async function handOver(
   $: EngineInterface,
   s: Session,
+  o: Options,
   target: Route & { root: string },
   prompt: string,
   where?: HandOverWhere,
@@ -268,7 +279,7 @@ export async function handOver(
   const directory = target.directory ?? target.root
   let question = `This is work on ${repo}, outside ${basename(here ?? '')}, ${shownTask(prompt)}\n\nWhere should it be done?`
   for (;;) {
-    const choices = handOverChoices(repo, open, directory, !!target.codex_open)
+    const choices = handOverChoices(repo, open, directory, !!target.codex_open, o.parentInName)
     const said = choices.find(o => o.label === named)
     const { label, words } = await choose($, s, question, 'Hand-over', said ? [said, ...choices.filter(o => o !== said)] : choices)
     if (words !== undefined) return inWords(words)
@@ -284,7 +295,8 @@ export async function handOver(
     if (label === NEW_TAB) {
       try {
         // One argument: a task starting with a dash is no option to cc-tty's parser.
-        await cli($, ['open-tab', target.directory ?? target.root, `--prompt=${task}`, `--handed-over-by=${await $.session.id()}`])
+        const from = `--handed-over-by=${await $.session.id()}`
+        await cli($, ['open-tab', directory, `--prompt=${task}`, from, ...(o.parentInName ? ['--parent-in-name'] : [])])
       } catch (error) {
         return { unreachable, refused: failedNewTab(target.root, error) }
       }
@@ -473,6 +485,7 @@ export type HandOverInput = { repo_path: string; prompt: string; where?: unknown
 export async function serveHandOver(
   $: EngineInterface,
   s: Session,
+  o: Options,
   input: HandOverInput,
 ): Promise<{ result: string } | { deny: string }> {
   const target = await route($, await resolvePath($, input.repo_path))
@@ -482,8 +495,8 @@ export async function serveHandOver(
   if (where) await forgetKeptHere($, target.root).catch(() => undefined)
   const root = target.root
   const { went, codex, unreachable, refused } = where
-    ? await handOver($, s, { ...target, root }, input.prompt, where)
-    : await handOverOnce($, s, root, input.prompt, async () => ({ ...target, root }))
+    ? await handOver($, s, o, { ...target, root }, input.prompt, where)
+    : await handOverOnce($, s, o, root, input.prompt, async () => ({ ...target, root }))
   if (refused !== undefined) return { deny: refused }
   const failed = unreachableNote(unreachable)
   if (!went) return { result: `The user wants this done here, in this session. Go ahead with it.${failed}` }
@@ -563,7 +576,7 @@ export async function handedOverDenial(
     const root = found.root
     asked.add(root)
     const prompt = s.lastPrompt ?? `Continue this in ${root}.`
-    const { went, codex, unreachable, refused } = await handOverOnce($, s, root, prompt, async () => ({
+    const { went, codex, unreachable, refused } = await handOverOnce($, s, o, root, prompt, async () => ({
       ...(found.fresh ?? (await route($, dir))),
       root,
     }))

@@ -65,15 +65,15 @@ def opener(
 
 def session_name_for(
     directory: Path,
-    handed_over_by: str | None = None,
+    parent_id: str | None = None,
     live: list[sessions.Session] | None = None,
 ) -> str:
     """The name of a new session in `directory`: its repository's, after the name of
-    the live session `handed_over_by` when it hands the new one a task on another
-    repository (`web > api`), numbered when taken."""
+    the live session `parent_id` when given and on another repository (`web > api`),
+    numbered when taken."""
     live = sessions.live() if live is None else live
     name = repos.name_for(directory)
-    parent = opener(live, handed_over_by) if handed_over_by else None
+    parent = opener(live, parent_id) if parent_id else None
     if parent is not None and not _same_repository(directory, parent.cwd):
         name = f"{parent.name or repos.name_for(parent.cwd)} > {name}"
     return names.unique(

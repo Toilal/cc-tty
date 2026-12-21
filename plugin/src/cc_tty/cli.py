@@ -267,6 +267,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="the Claude session handing the task over: the only one the new "
         "session's report_back tool reports to",
     )
+    open_tab.add_argument(
+        "--parent-in-name",
+        action="store_true",
+        help="with --handed-over-by, put that session's name before the "
+        "repository's in the new one's, when it is on another repository",
+    )
     open_tab.set_defaults(pane_options=[])
     panes = open_tab.add_argument_group(
         "panes",

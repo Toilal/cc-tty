@@ -65,6 +65,7 @@ function optionsOf(options: unknown): Options {
     runTarget: RUN_TARGETS.find(t => t === settings.run_commands) ?? 'ask',
     runRules: { also: entries(settings.run_commands_also), never: entries(settings.run_commands_never) },
     handOver: HAND_OVER_MODES.find(m => m === settings.hand_over) ?? 'ask',
+    parentInName: settings.parent_in_name === true,
     autoName: settings.auto_name !== false,
     notify: SETTINGS.find(n => n === settings.notify) ?? 'all',
     autoSwitch: SETTINGS.find(n => n === settings.auto_switch) ?? 'off',
@@ -194,7 +195,7 @@ export const register: Register = (on, options) => {
     ($, e, next) => next(e),
   )
 
-  on('tool.call', { tool: TOOL }, ($, e) => serveHandOver($, s, e as unknown as HandOverInput)).catch(($, e, next) =>
+  on('tool.call', { tool: TOOL }, ($, e) => serveHandOver($, s, o, e as unknown as HandOverInput)).catch(($, e, next) =>
     next.called ? next(e) : { deny: 'cc-tty: the hand-over failed; ask the user how to proceed.' },
   )
 
