@@ -442,10 +442,13 @@ def _terminal_of(record: registry.SessionRecord | runs.RunRecord) -> tuple[int, 
 
 
 def _taken_down(
-    session_records: list[registry.SessionRecord], tabs: list[runs.RunRecord]
+    session_records: list[registry.SessionRecord],
+    tabs: list[runs.RunRecord],
+    lost: list[_Lost],
 ) -> dict[tuple[int, str], float]:
     """Per Ghostty that no longer runs, the last end a signal gave what ran under
-    it: when it went, taking the rest down with it."""
+    it: when it went, taking the rest down with it. Unless something under it lived
+    on: that end was one tab's."""
     signalled = [
         (r.ended_at, _terminal_of(r))
         for r in session_records
@@ -466,6 +469,12 @@ def _taken_down(
         ):
             continue
         went[pid, start] = max(ended_at, went.get((pid, start), ended_at))
+    alive = [(r.started_at, _terminal_of(r)) for r in session_records]
+    alive += [(t.created_at, _terminal_of(t)) for t in tabs]
+    alive += [(item.last_alive, item.terminal) for item in lost if not item.outlived]
+    for alive_at, terminal in alive:
+        if alive_at - registry.SETTLE_DELAY_SECONDS > went.get(terminal, alive_at):
+            del went[terminal]
     return went
 
 
@@ -488,10 +497,7 @@ def _dates(
     dates = []
     for item in lost:
         with_terminal = taken_down.get(item.terminal)
-        if with_terminal is not None and (
-            item.outlived
-            or with_terminal >= item.last_alive - registry.SETTLE_DELAY_SECONDS
-        ):
+        if with_terminal is not None:
             dates.append(with_terminal)
         elif not watched:
             dates.append(item.last_alive)
@@ -555,7 +561,7 @@ def date_lost() -> None:
             lost = [*_lost_sessions(session_records, live), *_lost_tabs(tabs)]
             if not lost:
                 return
-            taken_down = _taken_down(session_records, tabs)
+            taken_down = _taken_down(session_records, tabs, lost)
         boot = procs.boot_time() if watched else None
         for item, date in zip(lost, _dates(lost, taken_down, boot, watched)):
             item.date(date)
