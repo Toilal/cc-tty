@@ -49,18 +49,21 @@ def reachable(candidates: list[Session]) -> set[str]:
     return found
 
 
-def _left(session: Session, displayed: set[str] | None) -> bool:
+def _left(session: Session) -> bool:
     """Whether the tab shows another conversation, after a `/new`, than the one it
     still goes by, where a task would be worked on unseen."""
-    return displayed is not None and session.session_id not in displayed
+    if not session.config_dir:
+        return False
+    row = shared_codex.left(Path(session.config_dir)).get(session.session_id)
+    # Another tab may have shown it before this one opened.
+    return row is not None and row["seen"] >= session.started_at
 
 
 def _idle(home: Path, candidates: list[Session]) -> Iterator[str]:
-    displayed = shared_codex.displayed(home)
     with codex_daemon.Daemon(home, READ_SECONDS) as daemon:
         for session in candidates:
             thread = _thread(session)
-            if thread and not _left(session, displayed):
+            if thread and not _left(session):
                 with suppress(codex_daemon.Refused):
                     if _status(daemon, thread) == "idle":
                         yield session.session_id
@@ -72,7 +75,7 @@ def start(session: Session, task: str) -> str:
     if (thread := _thread(session)) is None or not session.config_dir:
         raise codex_daemon.Unavailable("no daemon runs its conversation")
     home = Path(session.config_dir)
-    if _left(session, shared_codex.displayed(home)):
+    if _left(session):
         raise codex_daemon.Unavailable("its tab shows another conversation")
     with codex_daemon.Daemon(home, START_SECONDS) as daemon:
         status = _status(daemon, thread)
