@@ -172,8 +172,10 @@ const staysHere = (handed: HandedOver) => !handed.went && handed.refused === und
  * no longer kept here. Their words are part of the conversation, read again before
  * the next question. */
 async function noteLeft($: EngineInterface, s: Session, root: string, handed: HandedOver): Promise<void> {
-  if (handed.inWords) s.stayAt = undefined
-  else {
+  if (handed.inWords) {
+    s.stayAt = undefined
+    s.handedOver.delete(root)
+  } else {
     s.handedOver.set(root, s.prompts)
     await noteSentToTab($, root).catch(() => undefined)
   }

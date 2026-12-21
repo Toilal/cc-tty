@@ -18,7 +18,8 @@ export type Session = {
   /** `prompts` when the conversation was last read as keeping the work on every
    * repository here: it holds while the two are equal. */
   stayAt: number | undefined
-  /** The repositories whose work the user sent to a tab, with `prompts` then. */
+  /** The repositories whose work the user sent to a tab, with `prompts` then: asked
+   * about without reading the conversation while the two are equal. */
   handedOver: Map<string, number>
   /** Whether someone is there to answer a question, once the session's start told. */
   interactive: boolean | undefined
