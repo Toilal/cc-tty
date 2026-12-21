@@ -366,6 +366,18 @@ def test_two_clients_of_one_directory_are_never_told_apart(
     assert not daemon.asked("thread/name/set")
 
 
+def test_the_conversation_of_a_closed_tab_is_not_the_other_ones(
+    machine, daemon
+) -> None:
+    machine.client(10)
+    machine.client(11)
+    daemon.thread(machine.repo, created_at=NOW + 12)
+    shown()
+    del machine.alive[10]
+    assert shown() == {11: ("codex_tab-11-start11", "api2")}
+    assert daemon.threads[0]["name"] is None
+
+
 @pytest.mark.parametrize(
     "case",
     ["two", "older", "elsewhere", "exec", "subagent", "temporary", "picker", "owned"],
