@@ -32,6 +32,18 @@ test('"Keep working here" lets the edit through, asks nothing for an hour, then 
   expect(opened(w)).toEqual([])
 })
 
+test('the hour of a repository kept here starts again each time it is touched', async ($, on) => {
+  const w = world(on, { answers: ['Keep working here'] })
+
+  await $.tool.call(EDIT)
+  await w.clock.advance(40 * MINUTE)
+  await $.tool.call(EDIT)
+  await w.clock.advance(40 * MINUTE)
+  await $.tool.call(EDIT)
+
+  expect(w.asked).toHaveLength(1)
+})
+
 test('no question for reading another repository, or for a subagent', async ($, on) => {
   const w = world(on)
 
