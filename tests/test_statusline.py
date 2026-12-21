@@ -526,13 +526,12 @@ def test_shared_mixed(sample, shared, monkeypatch):
         ([], "◀ web  api  claude ▶", "●⭘◌"),
     ],
 )
-@pytest.mark.parametrize("known", ["codex_tab-{}-1", "codex_left-{}"])
 def test_a_footer_whose_tab_is_unknown(
-    shared, watching, isolated_home, tabs, names, dots, known
+    shared, watching, isolated_home, tabs, names, dots
 ):
     rows = [entry("claude", "working"), *map(entry, tabs), entry("web", "done")]
     for i, item in enumerate(rows):
-        item["session"] = known.format(i) if item["name"] in tabs else str(i)
+        item["session"] = f"codex_tab-{i}-1" if item["name"] in tabs else str(i)
     path = roster.roster_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(rows))
@@ -546,20 +545,38 @@ def test_a_footer_whose_tab_is_unknown(
     assert flatten(bottom).endswith(dots)
 
 
-def test_a_footer_does_not_take_the_place_of_a_tab_displayed_elsewhere(
-    shared, watching, isolated_home
+@pytest.mark.parametrize(
+    ("shown", "names", "dots"),
+    [
+        # Left with a `/new`.
+        (5, "◀ claude  review  web ▶", "○●○"),
+        # Local, or without the footer.
+        (None, "◀ web  api  claude ▶", "●○○○"),
+        # Displayed by another tab.
+        (1, "◀ web  api  claude ▶", "●○○○"),
+    ],
+)
+def test_a_footer_takes_the_place_of_the_conversation_its_tab_left(
+    shared, watching, isolated_home, monkeypatch, shown, names, dots
 ):
     (isolated_home / "api" / ".git").mkdir(parents=True)
-    a, b = shared
+    now, own = shared
     for thread in shared:
         thread["workspace"]["cwd"] = str(isolated_home / "api")
+    if shown:
+        with monkeypatch.context() as patch:
+            at = time.time() - shown
+            patch.setattr(time, "time", lambda: at)
+            shared_read(own)
+    listed = entry("review" if shown == 5 else "api") | {
+        "session": "codex_" + own["id"]
+    }
     path = roster.roster_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps([entry("claude"), entry("api") | {"session": "codex_" + b["id"]}])
-    )
-    shared_read(b)
-    assert flatten(shared_read(a)["children"][1]).endswith("●○○")
+    path.write_text(json.dumps([entry("claude"), listed, entry("web")]))
+    top, bottom = shared_read(now)["children"]
+    assert flatten(top).endswith(names)
+    assert flatten(bottom).endswith(dots)
 
 
 def test_a_footer_without_a_watcher_starts_one(shared, monkeypatch):
