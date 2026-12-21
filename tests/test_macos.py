@@ -469,3 +469,29 @@ def test_focus_codex_caller_by_device(monkeypatch):
     monkeypatch.setattr(macos, "osascript", script)
     assert macos.MacOSBackend().focus_caller()
     assert calls[-1] == (macos.ON_TERMINAL, ("focus", "12"))
+
+
+def test_a_codex_caller_ghostty_cannot_tell_has_no_terminal(monkeypatch):
+    monkeypatch.setenv("CODEX_THREAD_ID", "current")
+    client = Session(
+        "codex_current", 2, "/src", None, None, None, None, None, agent="codex"
+    )
+    monkeypatch.setattr(macos.sessions, "live", lambda: [client])
+    monkeypatch.setattr(macos.procs, "tty_of", lambda pid: "/dev/ttys001")
+
+    def script(body, *args):
+        if body == macos.VERSION:
+            return "1.3.1"
+        raise macos.Error("no tty property")
+
+    monkeypatch.setattr(macos, "osascript", script)
+    backend = macos.MacOSBackend()
+    assert backend.focus_caller() is False
+    assert backend.caller_window_tabs() is None
+
+    def silent(body, *args):
+        raise macos.Unresponsive("Ghostty does not answer")
+
+    monkeypatch.setattr(macos, "osascript", silent)
+    with pytest.raises(macos.Unresponsive):
+        backend.focus_caller()
