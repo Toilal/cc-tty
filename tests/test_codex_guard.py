@@ -279,6 +279,51 @@ def test_a_reading_that_fails_or_answers_no_word_asks(work, monkeypatch, reply):
 
     assert reason is not None
     assert "ask the user" in reason
+    assert "could not read" in reason
+    assert f"open-tab {work}/other --prompt=" in reason
+    assert f"open-tab {work}/other --agent codex --prompt=" in reason
+    assert "make the change again" in reason
+
+
+@pytest.mark.parametrize("reply", [None, "I cannot tell"])
+def test_once_asked_after_a_failed_reading_a_failed_reading_lets_the_call_through(
+    work, monkeypatch, reply
+):
+    reading = Reading(monkeypatch, reply)
+    call = _call(work, f"rm {work}/other/x")
+    assert codex_guard.denial(call) is not None
+    assert codex_guard.denial(call) is not None
+    assert len(reading.prompts) == 1
+
+    _user_writes()
+
+    assert codex_guard.denial(call) is None
+    assert codex_guard.denial(call) is None
+    assert len(reading.prompts) == 2
+
+
+def test_a_failed_reading_lets_through_only_the_repository_it_asked_about(
+    work, monkeypatch
+):
+    Reading(monkeypatch, None)
+    assert codex_guard.denial(_call(work, f"rm {work}/other/x")) is not None
+    _user_writes()
+
+    assert codex_guard.denial(_call(work, f"rm {work}/third/x")) is not None
+
+
+def test_a_reading_that_works_again_settles_as_usual(work, monkeypatch):
+    Reading(monkeypatch, None, "unsaid", None)
+    call = _call(work, f"rm {work}/other/x")
+    assert "could not read" in codex_guard.denial(call)
+    _user_writes()
+
+    reason = codex_guard.denial(call)
+    assert reason is not None
+    assert "could not read" not in reason
+    _user_writes()
+
+    assert "could not read" in codex_guard.denial(call)
 
 
 class Process:

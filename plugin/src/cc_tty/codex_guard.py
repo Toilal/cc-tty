@@ -42,6 +42,7 @@ NEW_TAB = "new-tab"
 OPEN_TAB = "open-tab"
 CODEX_TAB = "codex-tab"
 UNSAID = "unsaid"
+UNREAD = "unread"
 TABS = (NEW_TAB, OPEN_TAB, CODEX_TAB)
 
 WORDS = {
@@ -225,7 +226,7 @@ def _run_reading(prompt: str, model: object) -> str | None:
 
 
 def read_context(payload: dict[str, Any], root: str, is_sent: bool) -> str:
-    """What the conversation says of the work on `root`: one of `WORDS`, `unsaid`
+    """What the conversation says of the work on `root`: one of `WORDS`, `UNREAD`
     when it could not be read."""
     path = payload.get("transcript_path")
     try:
@@ -237,7 +238,7 @@ def read_context(payload: dict[str, Any], root: str, is_sent: bool) -> str:
         f"{said or '(nothing)'}"
     )
     reply = _run_reading(prompt, payload.get("model"))
-    return (settled_by(reply) if reply is not None else None) or UNSAID
+    return (settled_by(reply) if reply is not None else None) or UNREAD
 
 
 def _state_path() -> Path:
@@ -331,7 +332,9 @@ def _ask(root: str, here: str, open_tab: str | None) -> str:
     )
 
 
-def _send(root: str, where: str, route: delegate.Route) -> str:
+def _hand_over(root: str, where: str, route: delegate.Route) -> tuple[str, str]:
+    """How Codex hands the work on `root` over to the tab `where` names, and that
+    tab, as the user would name it."""
     cc_tty = _command()
     prompt = "--prompt='<the task, whole and self-contained>'"
     if where == OPEN_TAB:
@@ -345,11 +348,34 @@ def _send(root: str, where: str, route: delegate.Route) -> str:
             )
         else:
             how = f"`{cc_tty} open-tab {shlex.quote(root)} {prompt}` (none is open)"
-        chosen = "the tab already open on it"
-    else:
-        agent = " --agent codex" if where == CODEX_TAB else ""
-        how = f"`{cc_tty} open-tab {shlex.quote(root)}{agent} {prompt}`"
-        chosen = "a new Codex tab" if where == CODEX_TAB else "a new Claude tab"
+        return how, "the tab already open on it"
+    agent = " --agent codex" if where == CODEX_TAB else ""
+    how = f"`{cc_tty} open-tab {shlex.quote(root)}{agent} {prompt}`"
+    return how, "a new Codex tab" if where == CODEX_TAB else "a new Claude tab"
+
+
+def _ask_unread(root: str, here: str, route: delegate.Route) -> str:
+    tab = next(iter(route.sessions), None)
+    tabs = [*([OPEN_TAB] if tab is not None else []), NEW_TAB, CODEX_TAB]
+    ways = [
+        (
+            "to keep working here, for this repository or every one, make the "
+            "change again, which then goes through"
+        ),
+        *(
+            f"for {chosen}, hand the task over with {how}"
+            for how, chosen in (_hand_over(root, where, route) for where in tabs)
+        ),
+    ]
+    return (
+        f"{_ask(root, here, tab.name if tab and tab.name else None)} cc-tty could "
+        "not read whether they already said it. Once they answer, do what they "
+        f"chose: {'; '.join(ways)}; and tell them."
+    )
+
+
+def _send(root: str, where: str, route: delegate.Route) -> str:
+    how, chosen = _hand_over(root, where, route)
     return (
         f"cc-tty: the user wants the work on {root} done in {chosen}, not from this "
         f"session: make no change to {root}. If their last message chose it in "
@@ -447,9 +473,21 @@ def _settle(payload: dict[str, Any], thread: str, root: str, here: str) -> str |
     else:
         word = read_context(payload, root, is_sent)
     asked = value.get("asked", {}).get(root) is not None
+    unread_at = value.get("unread", {}).get(root)
+    if word == UNREAD and isinstance(unread_at, int) and unread_at < prompts:
+        # Asked once already: the user's answer cannot be read, Codex follows it.
+        _change(
+            thread, lambda v: v.setdefault("read", {}).update({root: [prompts, word]})
+        )
+        return None
 
     def apply(v: Thread) -> None:
         v.setdefault("read", {})[root] = [prompts, word]
+        if word == UNREAD:
+            v.setdefault("unread", {})[root] = prompts
+            v.setdefault("asked", {})[root] = prompts
+            return
+        v.get("unread", {}).pop(root, None)
         if word in (EVERYWHERE, HERE):
             _take_back(v, root)
             v.get("asked", {}).pop(root, None)
@@ -469,6 +507,8 @@ def _settle(payload: dict[str, Any], thread: str, root: str, here: str) -> str |
     if word in (EVERYWHERE, HERE):
         return None
     route = delegate.route(root)
+    if word == UNREAD:
+        return _ask_unread(root, here, route)
     if word == UNSAID:
         tab = next(iter(route.sessions), None)
         return _ask(root, here, tab.name if tab and tab.name else None)
