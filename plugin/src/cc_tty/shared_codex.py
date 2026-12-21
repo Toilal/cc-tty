@@ -15,6 +15,8 @@ from uuid import UUID
 from cc_tty import agents, procs, repos, state
 
 EXPIRY = 10
+# A footer refreshes about once a second: past this, it shows something else.
+REFRESHED = 4
 Row = dict[str, Any]
 
 
@@ -89,10 +91,14 @@ def _recent(home: Path, server: str | None) -> dict[str, Row]:
     return rows
 
 
-def displayed(home: Path) -> set[str]:
-    """The conversations the footers of the open clients show, empty where the
+def displayed(home: Path) -> set[str] | None:
+    """The conversations the footers of the open clients show now, None where the
     footer is not used."""
-    return set(_recent(home, None))
+    rows = _recent(home, None)
+    if not rows:
+        return None
+    now = time.time()
+    return {key for key, row in rows.items() if now - row["seen"] < REFRESHED}
 
 
 def _apply(item: Row, event: Row) -> None:

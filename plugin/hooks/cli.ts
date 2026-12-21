@@ -25,13 +25,13 @@ export type TabSession = {
 export type Route = { root: string | null; sessions: TabSession[]; codex_open?: boolean; temporary: boolean; directory?: string | null }
 
 /** How long a cc-tty command may take: a hook waits on it, and the tool call
- * the guard holds with it. Those that drive Ghostty get above the CLI's own worst
+ * the guard holds with it. Those that drive Ghostty or Codex's daemon get above the CLI's own worst
  * case (a split waits up to 10 s for its pane and reads the accessibility tree, 15 s
  * at most, twice; `osascript` gets 30 s on macOS); those that read files and
  * processes, far less. */
 const DRIVING_TERMINAL_MS = 60_000
 const READING_MS = 10_000
-const DRIVING_COMMANDS = new Set(['open-tab', 'split', 'focus'])
+const DRIVING_COMMANDS = new Set(['open-tab', 'split', 'focus', 'start-turn'])
 const DRIVING_WAITING_MOVES = new Set(['to', 'back', 'forward'])
 
 function cliTimeout(args: readonly string[]): number {
@@ -40,11 +40,14 @@ function cliTimeout(args: readonly string[]): number {
   return driving ? DRIVING_TERMINAL_MS : READING_MS
 }
 
+/** A cc-tty command that ran and failed, in its own words. */
+export class CommandFailed extends Error {}
+
 export async function cli($: EngineInterface, args: string[]): Promise<string> {
   const ran = await $.process.run(['python3', `${$.plugin.root}/scripts/cc-tty`, ...args], {
     timeoutMs: cliTimeout(args),
   })
-  if (ran.exitCode !== 0) throw new Error(ran.stderr.trim() || `cc-tty ${args[0]} failed`)
+  if (ran.exitCode !== 0) throw new CommandFailed(ran.stderr.trim() || `cc-tty ${args[0]} failed`)
   return ran.stdout
 }
 

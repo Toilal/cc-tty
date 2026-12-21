@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { API, opened, tab, world } from './world'
+import type { Setup } from './world'
 
 const HAND_OVER = 'mcp__cc-tty__hand_over'
 const TASK = 'fix the login test'
@@ -175,7 +176,7 @@ test('undelivered: no focus, and the user is asked again, told which tab and why
   expect(w.asked[1]?.options).toEqual(['Keep working here', 'Open a new tab', 'Open a new Codex tab'])
   expect(r.result).toBe(
     'The user wants this done here, in this session. Go ahead with it. ' +
-      'The task could not be delivered to the open Claude tab "api (api)" (gone).',
+      'The task could not be delivered to the open tab "api (api)" (gone).',
   )
 })
 
@@ -187,7 +188,7 @@ test('undelivered, then a new tab: open-tab runs with the task', async ($, on) =
   expect(opened(w).map(c => c.slice(0, 2))).toEqual([['open-tab', API]])
   expect(opened(w)[0]?.[2]).toStartWith(`--prompt=${HEADING}\n\n${TASK}`)
   expect(r.result).toStartWith(
-    `Handed over to a new terminal tab on ${API}. The task could not be delivered to the open Claude tab "api (api)" (gone).`,
+    `Handed over to a new terminal tab on ${API}. The task could not be delivered to the open tab "api (api)" (gone).`,
   )
 })
 
@@ -241,7 +242,7 @@ test('an unreachable tab leaves the others to pick from', async ($, on) => {
   ])
   expect(opened(w)).toEqual([['focus', 'api2-id']])
   expect(r.result).toStartWith(
-    `Handed over to the open Claude tab "api2 (api)" on ${API}. The task could not be delivered to the open Claude tab "api (api)" (gone).`,
+    `Handed over to the open Claude tab "api2 (api)" on ${API}. The task could not be delivered to the open tab "api (api)" (gone).`,
   )
 })
 
@@ -264,7 +265,7 @@ test('through the guard, undelivered then a new tab: the edit is denied, naming 
 
   expect(r.deny).toStartWith(
     `cc-tty: the user handed the work on ${API} over to a new terminal tab on ${API}, with their last prompt. ` +
-      'The task could not be delivered to the open Claude tab "api (api)" (gone). ',
+      'The task could not be delivered to the open tab "api (api)" (gone). ',
   )
   expect(opened(w).map(c => c[0])).toEqual(['open-tab'])
   expect(w.passed).toEqual([])
@@ -496,7 +497,7 @@ test('mixed agents show the Claude recipient and the Codex destination before se
   expect(w.asked[0]?.options).toEqual(TABS)
   expect(w.asked[0]?.descriptions[1]).toContain('Claude session open on api')
   expect(w.asked[0]?.descriptions[3]).toContain(`Start Codex CLI in ${API}`)
-  expect(w.asked[0]?.descriptions[3]).toContain('cannot confirm delivery')
+  expect(w.asked[0]?.descriptions[3]).toContain('cannot take a task now')
   expect(w.sent).toEqual([])
 })
 
@@ -524,14 +525,87 @@ test('dismissing the suggested Codex tab sends nothing', async ($, on) => {
   expect(w.sent).toEqual([])
 })
 
-test('an existing Codex tab explains the limit and never triggers automatic delivery', async ($, on) => {
+test('a Codex tab that cannot take a task is mentioned, not offered', async ($, on) => {
   const w = world(on, { codexOpen: true, answers: [IN_WORDS] })
   const r = await $.tool.call(handOver('open-tab'))
   expect(w.asked[0]?.options).not.toContain('Send to an open tab')
-  expect(w.asked[0]?.descriptions[2]).toContain('cannot confirm delivery')
+  expect(w.asked[0]?.descriptions[2]).toContain('cannot take a task now')
   expect(r.deny).toContain(IN_WORDS)
   expect(opened(w)).toEqual([])
   expect(w.sent).toEqual([])
+})
+
+const OPEN = 'Send to an open tab'
+const codexTab = (name: string) => ({ ...tab(name), agent: 'codex' })
+
+test('a task goes to an open Codex tab as its next turn, and Claude is told no report comes', async ($, on) => {
+  const w = world(on, { sessions: [codexTab('api')], answers: [OPEN] })
+  const prompt = '--fix the login\nthen run the suite'
+
+  const r = await $.tool.call(handOver(undefined, prompt))
+
+  expect(w.asked[0]?.descriptions[1]).toBe(
+    'The Codex session open on api (api (api)) gets the task, and its tab comes to the front. Codex cannot report back here.',
+  )
+  expect(opened(w)).toEqual([['start-turn', 'api-id', `--prompt=${HEADING}\n\n${prompt}`], ['focus', 'api-id']])
+  expect(w.timeouts[w.ran.findIndex(args => args[0] === 'start-turn')]).toBe(MINUTE)
+  expect(w.sent).toEqual([])
+  expect(r.result).toBe(
+    `Codex started the task in the open tab "api (api)" on ${API}. No reports will arrive here: ` +
+      'tell the user to follow it in that tab. Do not do that work here.',
+  )
+})
+
+test('open Claude and Codex tabs are offered together under their names', async ($, on) => {
+  const w = world(on, { sessions: [tab('api'), codexTab('api2')], answers: [OPEN, 'api2 (api)'] })
+
+  await $.tool.call(handOver())
+
+  expect(w.asked[0]?.descriptions[1]).toBe(
+    'Pick one of the 2 sessions open on api. It gets the task, and its tab comes to the front. Codex cannot report back here.',
+  )
+  expect(w.asked[1]?.question).toBe('Which session on api should get the task?')
+  expect(w.asked[1]?.options).toEqual(['api (api)', 'api2 (api)'])
+  expect(w.asked[1]?.descriptions).toEqual([`default account, in ${API}`, `Codex, in ${API}. Codex cannot report back here.`])
+  expect(opened(w).map(args => args.slice(0, 2))).toEqual([['start-turn', 'api2-id'], ['focus', 'api2-id']])
+})
+
+test('a task the Codex daemon does not take is told, and the user asked again', async ($, on) => {
+  const w = world(on, { sessions: [codexTab('api')], answers: [OPEN, 'Keep working here'], failing: ['start-turn'] })
+
+  const r = await $.tool.call(handOver())
+
+  expect(w.asked[1]?.question).toBe(
+    'api (api) could not be reached (start-turn failed). Where should the work on api be done?',
+  )
+  expect(w.asked[1]?.options).toEqual(['Keep working here', 'Open a new tab', CODEX])
+  expect(opened(w).map(args => args[0])).toEqual(['start-turn'])
+  expect(r.result).toContain('could not be delivered to the open tab "api (api)" (start-turn failed).')
+})
+
+const UNSURE: [string, Setup][] = [
+  ['tells of no turn', { turn: '{}' }],
+  ['never answers', { hanging: ['start-turn'] }],
+]
+
+for (const [how, setup] of UNSURE) {
+  test(`a Codex daemon that ${how} did not take the task`, async ($, on) => {
+    const w = world(on, { sessions: [codexTab('api')], answers: [OPEN, undefined], ...setup })
+
+    const call = $.tool.call(handOver())
+    await w.clock.settle()
+    await w.clock.advance(MINUTE)
+    await call
+
+    expect(w.asked[1]?.question).toStartWith('api (api) could not be reached (no answer from the Codex daemon).')
+  })
+}
+
+test('the guard stops the edit once an open Codex tab got the work', async ($, on) => {
+  const w = world(on, { sessions: [codexTab('api')], answers: [OPEN] })
+
+  expect((await $.tool.call(EDIT)).deny).toStartWith('Codex started the task in the open tab "api (api)"')
+  expect(w.passed).toEqual([])
 })
 
 test('a failed Codex launch denies the hand-over without repeating the task', async ($, on) => {

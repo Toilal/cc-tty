@@ -78,8 +78,9 @@ type Answer = string | undefined
 /** The machine beneath the mod: what it asks of cc-tty, the user's answers, the
  * sessions it sends to. */
 export type Setup = {
-  /** The Claude sessions open on the other repository. */
+  /** The sessions open on the other repository that can take a task. */
   sessions?: TabSession[]
+  /** A Codex tab open there cannot take a task. */
   codexOpen?: boolean
   /** Repositories in a temporary directory. */
   temporary?: boolean
@@ -98,6 +99,8 @@ export type Setup = {
   send?: (to: string) => SessionSendResult | 'reject'
   /** The socket address `address` gives for a session id; none for the others. */
   addresses?: Record<string, string>
+  /** What `start-turn` prints, a turn started unless said otherwise. */
+  turn?: string
   env?: Record<string, string>
   /** The watcher's files, by name, each as the value its JSON holds. */
   files?: Record<string, unknown>
@@ -207,6 +210,7 @@ export function world(on: On, setup: Setup = {}): World {
       command === 'route' ? JSON.stringify(route)
       : command === 'address' ? JSON.stringify({ address: setup.addresses?.[args[1] ?? ''] ?? null })
       : command === 'auto-name' ? 'web\n'
+      : command === 'start-turn' ? (setup.turn ?? '{"turn": "turn-1"}')
       : command === 'waiting' && args[1] === 'where' ? `${WAITING_DIR}\n`
       : command === 'waiting' && args[1] === 'id' ? `${args[2]}\n`
       : ''

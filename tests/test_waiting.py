@@ -2308,6 +2308,23 @@ def test_codex_approval_during_completion_countdown(
     assert desktop.focused_sessions == []
 
 
+@pytest.mark.parametrize("home", ["claude", "codex"])
+def test_the_round_does_not_go_home_to_a_codex_approval(
+    desktop: Desktop, live: list[sessions.Session], home: Any
+) -> None:
+    live[0].agent = home
+    _record("api", attention.WORKING, at=0)
+    _record("web", attention.DONE, at=1)
+    watching = _watcher(desktop)
+    _run(watching, desktop, [(0, 8), (5, 13)])
+    assert desktop.focused_sessions == ["web"]
+    _record("api", attention.WAITING, at=6)
+
+    _run(watching, desktop, [(10, 0.5), (10.25, 0.05), (19, 8.8)])
+
+    assert (files.read_pending() is None) is (home == "codex")
+
+
 def test_codex_approval_after_a_claude_answer(
     desktop: Desktop, live: list[sessions.Session]
 ) -> None:

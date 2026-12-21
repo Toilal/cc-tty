@@ -1,4 +1,4 @@
-"""Hand a task over to another Claude session, in a new or an existing Ghostty tab."""
+"""Hand a task over to another session, in a new or an existing Ghostty tab."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from cc_tty import (
     accounts,
     agents,
     claude,
+    codex_turns,
     names,
     procs,
     registry,
@@ -27,21 +28,25 @@ class Route:
     temporary: bool = False
     # Where a new session on the repository starts (`repos.session_directory`).
     directory: str | None = None
+    # A Codex tab is open there that cannot be given a task now.
     codex_open: bool = False
 
 
 def route(path: str) -> Route:
-    """The repository holding `path` and the other sessions running in it."""
+    """The repository holding `path` and the other sessions running in it that can
+    be given a task."""
     root = repos.repo_root(path)
     if root is None:
         return Route(root=None, sessions=[])
     own_pid = procs.find_claude_pid()
     found = [s for s in sessions.live() if s.repo == str(root) and s.pid != own_pid]
+    codex = [s for s in found if s.agent == "codex"]
+    ready = codex_turns.reachable(codex) if codex else set()
     directory = repos.session_directory(path) or root
     return Route(
         root=str(root),
-        sessions=[s for s in found if s.agent == "claude"],
-        codex_open=any(s.agent == "codex" for s in found),
+        sessions=[s for s in found if s.agent == "claude" or s.session_id in ready],
+        codex_open=any(s.session_id not in ready for s in codex),
         temporary=repos.is_temporary(directory),
         directory=str(directory),
     )
