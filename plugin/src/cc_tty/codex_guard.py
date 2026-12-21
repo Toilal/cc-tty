@@ -30,8 +30,10 @@ from cc_tty.bash_targets import bash_targets
 KEEP_HERE_SECONDS = 60 * 60
 READ_TIMEOUT_SECONDS = 15.0
 THREAD_RETENTION_SECONDS = 14 * 24 * 3600
-# The end of a long conversation is what settles it.
+# The end of a long conversation is what settles it; the AGENTS.md instructions hold
+# for all of it, and have a share of their own.
 CONVERSATION_CHARS = 40_000
+AGENTS_CHARS = 20_000
 MESSAGE_CHARS = 4_000
 
 EVERYWHERE = "everywhere"
@@ -123,8 +125,9 @@ def _texts(content: object) -> list[str]:
 
 
 def conversation(transcript: Path) -> str:
-    """The user's messages and their AGENTS.md instructions, oldest first, as the
-    conversation's file holds them; the end of a long one."""
+    """The user's AGENTS.md instructions, then their messages, oldest first, as the
+    conversation's file holds them: the end of a long one."""
+    agents: list[str] = []
     said: list[str] = []
     with transcript.open(encoding="utf-8", errors="replace") as lines:
         for line in lines:
@@ -143,9 +146,15 @@ def conversation(transcript: Path) -> str:
             for text in _texts(payload.get("content")):
                 if text.lstrip().startswith("<environment_context>"):
                     continue
-                who = "AGENTS.md" if text.startswith(_AGENTS) else "User"
-                said.append(f"{who}: {text[:MESSAGE_CHARS]}")
-    return "\n\n".join(said)[-CONVERSATION_CHARS:]
+                if text.startswith(_AGENTS):
+                    agents.append(f"AGENTS.md: {text}")
+                else:
+                    said.append(f"User: {text[:MESSAGE_CHARS]}")
+    parts = (
+        "\n\n".join(agents)[:AGENTS_CHARS],
+        "\n\n".join(said)[-CONVERSATION_CHARS:],
+    )
+    return "\n\n".join(part for part in parts if part)
 
 
 def _source(transcript: Path) -> object:

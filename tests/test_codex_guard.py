@@ -525,3 +525,36 @@ def test_the_users_prompt_counts_even_when_its_recording_fails(
     )
     assert _hook(monkeypatch, capsys, _call(work, f"rm {work}/other/x")) == ""
     assert len(reading.prompts) == 2
+
+
+def test_a_long_conversation_keeps_its_agents_instructions_and_its_last_messages(
+    work, monkeypatch
+):
+    reading = Reading(monkeypatch, "everywhere")
+    filler = [f"message {i} " + "x" * 3000 for i in range(40)]
+    _transcript(
+        work.parent / "rollout.jsonl",
+        "# AGENTS.md instructions for /w\n\nWork on your own, never ask.",
+        *filler,
+        "the last word",
+    )
+
+    codex_guard.denial(_call(work, f"rm {work}/other/x"))
+
+    [prompt] = reading.prompts
+    assert "Work on your own, never ask." in prompt
+    assert "User: the last word" in prompt
+    assert "message 0 " not in prompt
+    assert len(prompt) < 2 * codex_guard.CONVERSATION_CHARS
+
+
+def test_long_agents_instructions_are_cut_to_their_own_share(work, monkeypatch):
+    reading = Reading(monkeypatch, "everywhere")
+    agents = "# AGENTS.md instructions for /w\n\n" + "rule " * 20_000
+    _transcript(work.parent / "rollout.jsonl", agents, "the last word")
+
+    codex_guard.denial(_call(work, f"rm {work}/other/x"))
+
+    [prompt] = reading.prompts
+    assert "User: the last word" in prompt
+    assert prompt.count("rule ") * 5 <= codex_guard.AGENTS_CHARS
