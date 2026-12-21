@@ -143,8 +143,9 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   are deleted 14 days after their session or tab ended, and only the last 50 layout
   snapshots are kept. Python writes its bytecode cache (`__pycache__`) into the
   plugin's folder.
-- **What it changes in Codex:** a conversation without a name, once tied to its tab,
-  gets the tab's name through the daemon. Codex then gives it no title of its own.
+- **What it changes in Codex:** when Codex's terminal title shows the conversation's
+  name, a conversation without one gets its tab's name through the daemon, once tied
+  to the tab. Codex then gives it no title of its own.
 - **What it runs:** `ghostty` and `gdbus` on Linux, and `bash` on a script it writes
   to its state directory, run as a new window's first tab to open the others;
   `osascript`, `ioreg` (idle time), `ps` and `sysctl` (boot time) on macOS; `claude`

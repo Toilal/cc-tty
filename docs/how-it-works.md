@@ -184,11 +184,12 @@ when a single tab and a single conversation started since are left in a director
 and never guesses otherwise. After a `/new` or a `/resume` in a tab that neither the
 hooks nor [`cc-tty codex`](cli.md#codex) follow, the tab keeps its name.
 
-A conversation of the daemon that has no name gets its tab's. Codex shows it in the
-tab's title when `tui.terminal_title` holds `thread-name`, as by default. A name you
-gave a conversation (`/rename` in Codex) or resumed it under is kept, and counts as
-taken. Codex titles by itself a conversation left without a name: that title is not
-taken for a name of yours.
+When Codex's title shows the conversation's name (`thread-name` in
+`tui.terminal_title`, as by default), a conversation of the daemon that has no name
+gets its tab's, which the title then shows. With a title that leaves the name out,
+the conversation is not renamed: Codex titles it by itself after the first prompt,
+and that title is not taken for a name of yours. A name you gave a conversation
+(`/rename` in Codex) or resumed it under is kept, and counts as taken.
 
 ## Sessions waiting for you
 

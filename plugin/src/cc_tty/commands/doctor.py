@@ -17,6 +17,7 @@ from cc_tty import (
     attention,
     claude,
     codex,
+    codex_config,
     idle,
     layout,
     redact,
@@ -25,7 +26,6 @@ from cc_tty import (
     sessions,
     terminals,
 )
-from cc_tty.commands import codex as codex_command
 from cc_tty.waiting import files, watcher
 
 OK, WARN, FAIL = "ok", "warn", "FAIL"
@@ -336,8 +336,7 @@ def _codex_naming() -> list[Check]:
     if not shutil.which("codex") or os.getenv("CC_TTY_CODEX_SHELL"):
         return []
     label = "Codex naming"
-    title = codex_command.configured("terminal_title", [])
-    if title is not None and not {"thread-name", "thread-title", "thread"} & set(title):
+    if not codex_config.title_shows_name(codex.home(), os.getenv("CODEX_PROFILE")):
         return [
             Check(
                 WARN,

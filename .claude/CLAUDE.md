@@ -120,6 +120,7 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   - `codex_tabs.py` — every Codex tab, found from its process, hooks or not: its
     conversation (told by its command line or the daemon, never guessed) and its
     name.
+  - `codex_config.py` — the status line and title items of Codex's configuration.
   - `codex_daemon.py` — requests to Codex's shared app server (JSON-RPC in a
     WebSocket over its Unix socket).
   - `codex.py` — Codex hook events and the index of live conversations

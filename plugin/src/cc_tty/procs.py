@@ -567,6 +567,7 @@ class CodexCommand:
     directory: str | None = None
     conversation: str | None = None
     target: str | None = None
+    profile: str | None = None
 
 
 _CODEX_VALUES = frozenset(
@@ -665,6 +666,7 @@ def _codex_command(args: list[str]) -> CodexCommand | None:
         directory=options.get("-C") or options.get("--cd"),
         conversation=conversation,
         target=target,
+        profile=options.get("-p") or options.get("--profile"),
     )
 
 
