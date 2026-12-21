@@ -247,7 +247,11 @@ def test_shared_codex_without_tracking(monkeypatch, tmp_path, count):
     args = ["app-server", "--remote-control", "--listen", "unix://", "--managed-daemon"]
     monkeypatch.setattr(procs, "_codex_parent", lambda: (10, "start", args))
     monkeypatch.setattr(procs, "PROC", tmp_path)
-    monkeypatch.setattr(procs, "_comm", lambda pid: "codex")
+    monkeypatch.setattr(procs, "_own_pids", lambda comm: range(9, 11 + count))
+    monkeypatch.setattr(
+        procs, "info", lambda pid: procs.ProcInfo(5, "codex", "start", started_at=pid)
+    )
+    monkeypatch.setattr(procs, "LINUX", True)
     monkeypatch.setattr(procs, "tty_of", lambda pid: f"/dev/pts/{pid}")
     monkeypatch.setattr(procs, "terminal_of", lambda pid: (5, "start"))
     monkeypatch.setattr(procs, "_codex_args", lambda pid: args if pid == 10 else [])

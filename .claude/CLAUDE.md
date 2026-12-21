@@ -114,7 +114,14 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
     `rejected.log`. Write state files through it.
   - `registry.py` — the plugin's own session records (`sessions/`).
   - `agents.py` — session keys and launch and resume arguments for each agent
+  - `names.py` — the one list of tab names of both agents: those taken, the lock
+    held while one is given, and the names given to processes (`names.json`).
   - `naming.py` — name a fresh Codex thread before its interactive resume
+  - `codex_tabs.py` — every Codex tab, found from its process, hooks or not: its
+    conversation (told by its command line or the daemon, never guessed) and its
+    name.
+  - `codex_daemon.py` — requests to Codex's shared app server (JSON-RPC in a
+    WebSocket over its Unix socket).
   - `codex.py` — Codex hook events and the index of live conversations
   - `bindings.py` — live Codex client identity and fresh focus checks.
   - `marker.py` — encode and read the launch ID in Codex status line items.
@@ -174,7 +181,7 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
     accessibility bus through `dbus.py`, asking only Ghostty).
   - `sessions.py` — running sessions across config dirs (name, account, repo, tab),
     lookup by name or id.
-  - `delegate.py` — sessions of a repository (`route`), unique session names, the
+  - `delegate.py` — sessions of a repository (`route`), a new session's name, the
     new-tab command.
   - `accounts.py` — the account a new terminal would start `claude` on in a
     directory (`direnv exec`, and the user's `$SHELL -i` when direnv sets nothing),

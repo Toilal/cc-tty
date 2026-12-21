@@ -174,9 +174,9 @@ already use.
 
 In Ghostty run `codex --no-daemon` (or `codex --no-daemon resume`) and review
 and trust these commands when Codex asks. A shared server can serve several
-tabs, so cc-tty tracks only a local interactive process with this flag.
-Send a first prompt to trigger session registration. From another tab try
-`cc-tty ps`, then `cc-tty focus codex-api` for a repository named `api`.
+tabs, so cc-tty follows the activity of a local interactive process with this flag
+only. It lists and names every Codex tab either way: from another tab try
+`cc-tty ps`, then `cc-tty focus api` for a repository named `api`.
 On macOS, use Ghostty 1.4+ to identify a Codex tab by its terminal device.
 When Codex is running on Ghostty 1.3 for macOS, closing a Claude session
 stops just its process because a title alone cannot identify its tab safely.

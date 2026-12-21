@@ -14,7 +14,7 @@ from types import FrameType
 from cc_tty import (
     agents,
     claude,
-    delegate,
+    names,
     naming,
     procs,
     registry,
@@ -336,7 +336,7 @@ def run(args: argparse.Namespace) -> int:
         # Keep the expiry check and publication of our PID indivisible
         # to an allocator reusing a late launcher's name.
         try:
-            with delegate.claim_lock():
+            with names.claim_lock():
                 record = runs.update(run_id, started_here)
         except OSError as error:
             print(f"cc-tty: {error}", file=sys.stderr)
@@ -374,16 +374,20 @@ def run(args: argparse.Namespace) -> int:
     thread = None
     if record.kind == "codex":
         argv = shlex.split(record.command)
+        shared = argv[-1] != "--no-daemon"
+        codex = argv if shared else argv[:-1]
         if not record.session_id:
             try:
-                thread = naming.create(
-                    argv[:-1],
+                thread = (naming.create_shared if shared else naming.create)(
+                    codex,
                     runs.command_env(record, os.environ),
                     record.cwd,
                     record.name,
                 )
                 key = agents.reference("codex", thread)
                 runs.follow(run_id, key, record.config_dir)
+                if shared:
+                    argv += ["--remote", "unix://"]
                 argv += ["-c", naming.TITLE, "resume", thread]
             except OSError as error:
                 print(f"cc-tty: {error}", file=sys.stderr)
@@ -403,9 +407,10 @@ def run(args: argparse.Namespace) -> int:
         print(f"cc-tty: {error}", file=sys.stderr)
         if thread:
             line = naming.recovery(
-                shlex.split(record.command)[:-1],
+                codex,
                 runs.command_env(record, os.environ),
                 thread,
+                shared,
             )
             print(f"Run manually: {line}", file=sys.stderr)
         return failed_launch()

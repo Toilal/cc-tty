@@ -433,6 +433,7 @@ def build_parser() -> argparse.ArgumentParser:
         "codex_shell",
     )
     shell.add_argument("--launch", action="store_true", help=argparse.SUPPRESS)
+    shell.add_argument("--no-daemon", action="store_true", help=argparse.SUPPRESS)
     exec_run = _add_command(
         sub,
         "exec-run",

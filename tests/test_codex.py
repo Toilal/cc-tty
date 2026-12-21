@@ -55,7 +55,7 @@ def test_codex_ps_focus_and_privacy(tui, monkeypatch, capsys):
         "codex",
         "codex_" + thread,
         321,
-        "codex-api",
+        "api",
     )
     record = registry.get(entry["session_id"])
     assert (record.terminal_pid, record.proc_start, record.config_dir) == (
@@ -70,10 +70,10 @@ def test_codex_ps_focus_and_privacy(tui, monkeypatch, capsys):
         "backend",
         lambda: SimpleNamespace(focus=lambda s: targets.append(s.terminal_id) or True),
     )
-    assert main(["focus", "codex-api"]) == 0
+    assert main(["focus", "api"]) == 0
     assert targets == ["bc00"]
     assert main(["ps"]) == 0
-    assert "codex-api" in capsys.readouterr().out
+    assert "api" in capsys.readouterr().out
 
 
 def test_repeat_resume_switch_and_late_end(tui, monkeypatch):
@@ -589,7 +589,7 @@ def test_next_visits_codex_permission_before_completed_claude(tui, monkeypatch, 
     hook(monkeypatch, thread, "PermissionRequest", turn_id="turn")
     assert capsys.readouterr().out == ""
     [tab] = sessions.live()
-    claude = replace(tab, session_id=thread, pid=777, name="api", agent="claude")
+    claude = replace(tab, session_id=thread, pid=777, name="web", agent="claude")
     attention.record(thread, attention.DONE)
     monkeypatch.setattr(sessions, "live", lambda: [claude, tab])
     monkeypatch.setattr(procs.os, "getppid", lambda: 1)
@@ -600,9 +600,9 @@ def test_next_visits_codex_permission_before_completed_claude(tui, monkeypatch, 
         lambda: SimpleNamespace(focus=lambda s: targets.append(s.session_id) or True),
     )
     assert main(["waiting"]) == 0
-    assert "  codex-api: approval requested" in capsys.readouterr().out
+    assert "  api: approval requested" in capsys.readouterr().out
     roster.write_roster(roster.roster(sessions.live(), attention.all_recorded()))
-    assert json.loads(roster.roster_path().read_text())[0]["name"] == "codex-api"
+    assert json.loads(roster.roster_path().read_text())[0]["name"] == "api"
     assert main(["next"]) == 0
     assert targets == [key]
     monkeypatch.setattr(procs.os, "getppid", lambda: 321)

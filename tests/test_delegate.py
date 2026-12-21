@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from cc_tty import accounts, delegate, procs, registry, repos, runs
+from cc_tty import accounts, delegate, names, procs, registry, repos, runs
 from cc_tty.claude import executable as real_executable
 
 
@@ -163,8 +163,8 @@ def test_repo_root_outside_repo(isolated_home: Path) -> None:
 
 
 def test_unique_session_name() -> None:
-    assert delegate.unique_session_name("api", ["web"]) == "api"
-    assert delegate.unique_session_name("api", ["api", "api2", None]) == "api3"
+    assert names.unique("api", ["web"]) == "api"
+    assert names.unique("api", ["api", "api2", None]) == "api3"
 
 
 @pytest.fixture(autouse=True)

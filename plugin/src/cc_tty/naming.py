@@ -10,8 +10,11 @@ import signal
 import subprocess
 import time
 from contextlib import suppress
+from pathlib import Path
 from typing import Any
 from uuid import UUID
+
+from cc_tty import codex_daemon
 
 TIMEOUT = 15.0
 TITLE = 'tui.terminal_title=["spinner","thread-name"]'
@@ -63,13 +66,16 @@ class Server:
             raise TimeoutError
 
 
-def recovery(command: list[str], env: dict[str, str], thread: str | None) -> str:
+def recovery(
+    command: list[str], env: dict[str, str], thread: str | None, shared: bool = False
+) -> str:
     """The terminal may inherit neither the original PATH nor CODEX_HOME."""
     argv = ["env"]
     if env.get("CODEX_HOME"):
         argv.append("CODEX_HOME=" + env["CODEX_HOME"])
     argv.extend(command)
-    argv.append("--no-daemon")
+    if not shared:
+        argv.append("--no-daemon")
     if thread:
         argv.extend(["resume", thread])
     return shlex.join(argv)
@@ -94,7 +100,7 @@ def create(command: list[str], env: dict[str, str], cwd: str, name: str) -> str:
                 )
                 rpc.request(None, "initialized")
                 result = rpc.request(2, "thread/start", cwd=cwd)
-                thread = str(UUID(str(result["thread"]["id"])))
+                thread = _thread_id(result)
                 rpc.request(3, "thread/name/set", threadId=thread, name=name)
                 return thread
             finally:
@@ -102,8 +108,37 @@ def create(command: list[str], env: dict[str, str], cwd: str, name: str) -> str:
                 with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
     except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
-        reason = "timed out" if isinstance(error, TimeoutError) else "failed"
-        line = recovery(command, env, thread)
-        raise OSError(
-            f"Codex naming {reason}. Run manually in this directory: {line}"
-        ) from None
+        raise _failure(error, recovery(command, env, thread)) from None
+
+
+def create_shared(command: list[str], env: dict[str, str], cwd: str, name: str) -> str:
+    """The same on the shared daemon, started when it does not run: a client told to
+    attach to it with `--remote` does not start it."""
+    thread = None
+    try:
+        subprocess.run(
+            [*command, "app-server", "daemon", "start"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=TIMEOUT,
+            check=True,
+        )
+        home = Path(env.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+        with codex_daemon.Daemon(home, TIMEOUT) as daemon:
+            thread = _thread_id(daemon.request("thread/start", cwd=cwd))
+            daemon.request("thread/name/set", threadId=thread, name=name)
+        return thread
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as e:
+        raise _failure(e, recovery(command, env, thread, shared=True)) from None
+
+
+def _thread_id(result: dict[str, Any]) -> str:
+    return str(UUID(str(result["thread"]["id"])))
+
+
+def _failure(error: Exception, line: str) -> OSError:
+    late = isinstance(error, (TimeoutError, subprocess.TimeoutExpired))
+    reason = "timed out" if late else "failed"
+    return OSError(f"Codex naming {reason}. Run manually in this directory: {line}")

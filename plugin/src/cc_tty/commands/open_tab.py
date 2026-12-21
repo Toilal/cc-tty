@@ -10,7 +10,17 @@ from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from cc_tty import agents, delegate, locks, naming, registry, runs, sessions, terminals
+from cc_tty import (
+    agents,
+    delegate,
+    locks,
+    names,
+    naming,
+    registry,
+    runs,
+    sessions,
+    terminals,
+)
 
 TAB_START_TIMEOUT = 15.0
 # Under the mod's 60 s limit on a cc-tty command, above a split's own lock.
@@ -18,7 +28,11 @@ OPENING_LOCK_TIMEOUT = 45.0
 
 
 def codex_tab(
-    directory: Path, name: str | None, prompt: str | None, save: bool
+    directory: Path,
+    name: str | None,
+    prompt: str | None,
+    save: bool,
+    shared: bool = False,
 ) -> runs.RunRecord:
     if prompt and "\x00" in prompt:
         raise PlanError("a Codex prompt cannot contain NUL")
@@ -26,7 +40,7 @@ def codex_tab(
     return runs.create(
         "codex",
         directory,
-        shlex.join(agents.launch("codex")),
+        shlex.join(agents.launch("codex", shared=shared)),
         name,
         config_dir=str(Path(home).absolute()),
         save=save,
@@ -300,7 +314,7 @@ def _run(args: argparse.Namespace, pending: ExitStack) -> int:
     try:
         specs = pane_specs(args)
         plan_panes(specs, ".", save=False)
-        with delegate.allocation_lock():
+        with names.allocation_lock():
             record = new_tab_record(args)
             if record and not args.dry_run:
                 pending.enter_context(runs.hold_names([record]))

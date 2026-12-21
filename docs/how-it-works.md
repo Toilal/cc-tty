@@ -162,6 +162,34 @@ tells a resumed one.
 The `auto_name` plugin option turns it off (no `auto-name` process, no `/rename`), and
 so does `CC_TTY_AUTO_NAME=0` in the environment.
 
+### One list of names
+
+Claude Code and Codex tabs take their names from one list: with one of each open on
+`api`, one is `api` and the other `api2`, whichever came first and however they were
+started. A name counts as taken by a running session of either agent, by a tab being
+opened, and by a session about to take it; names are given one at a time, under a
+lock. A name is free again once its session ends, and a running session is never
+renumbered.
+
+A Codex tab is found from its process: an interactive `codex` of yours whose
+environment names a Ghostty tab, on Codex's shared daemon or with `--no-daemon`.
+`codex exec` and the app server are not listed. No hook and no first prompt is
+needed. Several found at once are named in the order they started. The name stays
+with the process, in `names.json` in the state directory.
+
+The tab's conversation is known from the [hooks](../README.md#optional-codex-cli-tracking),
+from `codex resume <id>`, or from the daemon, which cc-tty asks which conversations
+it runs. The daemon does not say which tab shows which one: cc-tty ties them only
+when a single tab and a single conversation started since are left in a directory,
+and never guesses otherwise. After a `/new` or a `/resume` in a tab that neither the
+hooks nor [`cc-tty codex`](cli.md#codex) follow, the tab keeps its name.
+
+A conversation of the daemon that has no name gets its tab's. Codex shows it in the
+tab's title when `tui.terminal_title` holds `thread-name`, as by default. A name you
+gave a conversation (`/rename` in Codex) or resumed it under is kept, and counts as
+taken. Codex titles by itself a conversation left without a name: that title is not
+taken for a name of yours.
+
 ## Sessions waiting for you
 
 A session runs **in a supported terminal** when its terminal's backend says so: for

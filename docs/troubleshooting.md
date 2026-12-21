@@ -53,6 +53,7 @@ Every line `doctor` marks `warn` or `FAIL`. It exits 1 on a `FAIL` only.
 | `AppleScript` (macOS) | `no answer: allow Automation for your terminal` | macOS was not allowed to let your terminal control Ghostty, or `macos-applescript` is off | System Settings > Privacy & Security > Automation; keep `macos-applescript` enabled |
 | `inside a supported terminal` | `no` | `doctor` runs outside Ghostty (another terminal, an editor's, a multiplexer that sets `TERM_PROGRAM`) | nothing, if you meant to: the band, the bell, the switches and `run_in_terminal` need sessions in Ghostty |
 | `Codex hooks` | registration and trust unknown | The configuration could not be inspected or trust depends on the client | Review /hooks and start Codex with `--no-daemon`. |
+| `Codex naming` | `leaves out the conversation's name` | `tui.terminal_title` in Codex's `config.toml` has no `thread-name`: a Codex tab has its name in `cc-tty ps` and the band, not in its title | Add `thread-name` to it, or load the [`codex-shell`](cli.md#codex-shell) function. |
 | `Codex hooks …` | missing, duplicate or unverified registration | Checks the enabled plugin and user hooks.json for each event | Keep one registration per event. Use unfiltered hooks. Other sources and complex regular expressions require manual review. |
 | `claude` | `not found` | no `claude` on the `PATH` of the process running `doctor` | install Claude Code, or put it on your `PATH` |
 | `Claude Code` | `the mod needs …+` | Claude Code is older than 2.1.332: no band, no naming, no hand-over | update Claude Code |

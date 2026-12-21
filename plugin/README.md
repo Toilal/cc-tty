@@ -118,7 +118,12 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   process table (`/proc` on Linux, `ps` on macOS, command lines included), from which
   it reads, of Claude processes and of an earlier watcher, only a few variables of
   their environment: `GHOSTTY_SURFACE_ID` (their Ghostty tab), `TERM_PROGRAM`,
-  `CC_TTY_RUN_ID`, `CC_TTY_HANDED_OVER_BY`, `HOME` and `XDG_STATE_HOME`.
+  `CC_TTY_RUN_ID`, `CC_TTY_HANDED_OVER_BY`, `HOME` and `XDG_STATE_HOME`; of your
+  interactive Codex processes, the first three, `CC_TTY_CLIENT` and `CODEX_HOME`,
+  their working directory and start time. For those, it also reads the names of your
+  Codex conversations (`session_index.jsonl`) and asks Codex's shared daemon, over
+  its local socket, which conversations it runs: their directory, creation time and
+  name.
   When Claude lists interrupted sessions for you, it is shown a short excerpt of each
   one's last prompt and reply, for the sessions of its own Claude account only: of
   your other accounts' sessions, it sees when they were last active, not what they
@@ -126,6 +131,7 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
 - **What it stores:** session, tab, layout and session state records in its state
   directory: `~/.local/state/cc-tty/` on Linux, `~/Library/Application
   Support/cc-tty/` on macOS, `$XDG_STATE_HOME/cc-tty/` when that is set.
+  The name given to each Codex tab is kept with its process, until it ends.
   A session's record also keeps the plugin's options, its version and the path of
   the transcript. A tab's record holds the command the tab runs, and the first prompt
   of a Claude tab or a Codex tab, including a task handed over. Claude's prompt is
@@ -137,6 +143,8 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   are deleted 14 days after their session or tab ended, and only the last 50 layout
   snapshots are kept. Python writes its bytecode cache (`__pycache__`) into the
   plugin's folder.
+- **What it changes in Codex:** a conversation without a name, once tied to its tab,
+  gets the tab's name through the daemon. Codex then gives it no title of its own.
 - **What it runs:** `ghostty` and `gdbus` on Linux, and `bash` on a script it writes
   to its state directory, run as a new window's first tab to open the others;
   `osascript`, `ioreg` (idle time), `ps` and `sysctl` (boot time) on macOS; `claude`

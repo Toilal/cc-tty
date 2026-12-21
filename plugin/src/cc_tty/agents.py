@@ -44,8 +44,12 @@ def executable(agent: Agent) -> str:
 
 
 def launch(
-    agent: Agent, name: str | None = None, remote_control: bool = False
+    agent: Agent,
+    name: str | None = None,
+    remote_control: bool = False,
+    shared: bool = False,
 ) -> list[str]:
+    """With `shared`, Codex runs on its shared daemon, not on a server of its own."""
     args = [executable(agent)]
     if agent == "claude":
         if name:
@@ -70,7 +74,8 @@ def launch(
                 )
             args.insert(0, str(Path(node).absolute()))
         # Shared app-server hooks cannot identify the tab that owns a session.
-        args.append("--no-daemon")
+        if not shared:
+            args.append("--no-daemon")
     return args
 
 
