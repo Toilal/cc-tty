@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from cc_tty import agents, codex, codex_daemon, names, procs, repos, runs
+from cc_tty import agents, codex, codex_config, codex_daemon, names, procs, repos, runs
 
 DAEMON_SECONDS = 1.0
 # How often the daemon is asked about a tab whose conversation is not known, or not
@@ -286,8 +286,8 @@ def _allocate(found: list[Tab], unnamed: list[Tab], live: list[str | None]) -> N
 
 
 def _show(found: list[Tab]) -> None:
-    """Give a conversation without a name its tab's, which Codex shows in the
-    title."""
+    """Give a conversation without a name its tab's, where the title shows it.
+    Elsewhere it would only cost the title Codex gives a conversation by itself."""
     asking = [
         tab
         for tab in found
@@ -296,6 +296,9 @@ def _show(found: list[Tab]) -> None:
         and not tab.entry["titled"]
         and tab.entry.get("shown") != tab.thread
         and (tab.due() or tab.entry.get("thread") != tab.thread)
+        and codex_config.title_shows_name(
+            tab.home, tab.client.command.profile if tab.client else None
+        )
     ]
     for home in {tab.home for tab in asking}:
         here = [tab for tab in asking if tab.home == home]

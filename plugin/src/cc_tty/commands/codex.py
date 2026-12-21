@@ -3,44 +3,16 @@
 from __future__ import annotations
 
 import argparse
-import ast
-import importlib
 import os
-import re
 import subprocess
 import sys
 import time
-from pathlib import Path
 from uuid import uuid4
 
-from cc_tty import agents, bindings, codex, marker, procs, state
+from cc_tty import agents, bindings, codex, codex_config, marker, procs, state
 
 
-def _items(path: Path, key: str) -> list[str] | None:
-    """A list of field names set under `[tui]`, such as `status_line`."""
-    try:
-        text = path.read_text(encoding="utf-8")
-        if sys.version_info >= (3, 11):
-            toml = importlib.import_module("tomllib")
-            fields = toml.loads(text).get("tui", {}).get(key)
-        else:
-            # Python 3.9/3.10 have no TOML parser. Support ordinary lists
-            # of field names, including quoted strings and comments.
-            section = re.search(r"(?ms)^\s*\[tui\]\s*(.*?)(?=^\s*\[|\Z)", text)
-            setting = (
-                re.search(rf"(?ms)^\s*{key}\s*=\s*(\[.*?\])", section[1])
-                if section
-                else re.search(rf"(?ms)^\s*tui\.{key}\s*=\s*(\[.*?\])", text)
-            )
-            fields = ast.literal_eval(setting[1]) if setting else None
-        if isinstance(fields, list) and all(isinstance(item, str) for item in fields):
-            return fields
-    except (OSError, ValueError, SyntaxError, AttributeError, TypeError):
-        pass
-    return None
-
-
-def configured(key: str, args: list[str]) -> list[str] | None:
+def layout(args: list[str]) -> list[str]:
     profile = os.getenv("CODEX_PROFILE")
     for i, word in enumerate(args):
         if word == "--":
@@ -51,15 +23,7 @@ def configured(key: str, args: list[str]) -> list[str] | None:
             profile = word.partition("=")[2]
         elif word.startswith("-p"):
             profile = word[2:].removeprefix("=")
-    home = codex.home()
-    if profile and Path(profile).name == profile:
-        if (fields := _items(home / f"{profile}.config.toml", key)) is not None:
-            return fields
-    return _items(home / "config.toml", key)
-
-
-def layout(args: list[str]) -> list[str]:
-    fields = configured("status_line", args)
+    fields = codex_config.configured("status_line", codex.home(), profile)
     return marker.DEFAULT if fields is None else fields
 
 

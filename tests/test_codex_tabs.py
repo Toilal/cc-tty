@@ -332,6 +332,20 @@ def test_the_conversation_of_the_only_client_is_known_and_named(
     assert len(daemon.requests) == count
 
 
+@pytest.mark.parametrize("profile", [None, "work"])
+def test_a_title_that_hides_the_name_leaves_the_conversation_to_codex(
+    machine, daemon, isolated_home, profile
+) -> None:
+    config = "work.config.toml" if profile else "config.toml"
+    (isolated_home / ".codex" / config).write_text(
+        '[tui]\nterminal_title = ["spinner", "project"]\n'
+    )
+    machine.client(10, *(["-p", profile] if profile else []))
+    thread = daemon.thread(machine.repo)
+    assert shown() == {10: ("codex_" + thread, "api")}
+    assert not daemon.asked("thread/name/set")
+
+
 @pytest.mark.parametrize("conversations", [1, 2])
 def test_two_clients_of_one_directory_are_never_told_apart(
     machine, daemon, conversations
