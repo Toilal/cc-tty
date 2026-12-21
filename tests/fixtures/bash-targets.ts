@@ -136,6 +136,8 @@ export default {
     ["cd -- && git add .",["~"]],
     ["cd /w/other && cd -- - && git add .",["."]],
     ["cd -P && git add .",["~"]],
+    ["rm /w/other/a$x /w/other/b",["/w/other/b"]],
+    ["rm \"/w/other/a$x\" /w/other/b",["/w/other/b"]],
     ["rm --write",[]],
     ["git tag \"-l\n\" v1",["."]],
     ["rm /w/other/a && echo \"unterminated > x",["/w/other/a"]],

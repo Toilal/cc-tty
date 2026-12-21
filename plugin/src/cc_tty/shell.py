@@ -15,6 +15,8 @@ from typing import Union
 _SPECIAL_PARAMETER = re.compile(r"[A-Za-z_0-9?@*#$!-]", re.ASCII)
 _DIGITS = re.compile(r"[0-9]+\Z", re.ASCII)
 _LEADING_TABS = re.compile(r"\A\t+")
+_PLAIN = re.compile(r"[^\\'\"`$<>#; \t\r\n&|()]+")
+_PLAIN_QUOTED = re.compile(r'[^"\\`$]+')
 _REDIRECTS = ("<<<", "<<-", ">>", ">|", ">&", "<<", "<&", "<>")
 
 MAX_NESTING = 32
@@ -209,8 +211,10 @@ class _Lexer:
                     elif d == "$":
                         self.dollar()
                     else:
-                        self.chars.append(d)
-                        self.i += 1
+                        run = _PLAIN_QUOTED.match(src, self.i)
+                        text = run.group() if run else d
+                        self.chars.append(text)
+                        self.i += len(text)
                 self.i += 1
             elif c == "`":
                 self.backticks(False)
@@ -273,9 +277,11 @@ class _Lexer:
                 self.tokens.append(Redirect("<<" if value == "<<-" else value))
                 self.i += len(value)
             else:
-                self.chars.append(c)
+                run = _PLAIN.match(src, i)
+                text = run.group() if run else c
+                self.chars.append(text)
                 self.in_word = True
-                self.i += 1
+                self.i += len(text)
         self.flush()
         return Lexed(self.tokens, len(src))
 
