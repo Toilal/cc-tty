@@ -103,9 +103,12 @@ def reserve(agent: agents.Agent, pid: int, name: str) -> None:
 
 def taken(live: Iterable[str | None], but: int | None = None) -> set[str]:
     """The names of the `live` sessions, those given to processes (`but` one's own
-    left out), and those of the tabs being opened, then for their launcher's
-    lifetime."""
-    names = [*live, *(e["name"] for e in given() if e["pid"] != but)]
+    left out) or read as a Codex conversation's title, and those of the tabs being
+    opened, then for their launcher's lifetime."""
+    names: list[str | None] = [*live]
+    for entry in given():
+        if entry["pid"] != but:
+            names += [entry["name"], entry.get("title")]
     held = runs.opening_names()
     for tab in runs.all_records():
         if tab.kind == "command" or tab.ended_at is not None:

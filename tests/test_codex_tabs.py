@@ -524,6 +524,24 @@ def test_a_name_chosen_again_is_no_longer_cc_ttys(
     assert "ours" not in entry
 
 
+def test_the_first_name_a_user_gives_counts_as_taken(
+    machine, daemon, isolated_home
+) -> None:
+    web = isolated_home / "web"
+    web.mkdir()
+    (isolated_home / ".codex" / "config.toml").write_text("[tui]\nterminal_title = []")
+    thread = daemon.thread(machine.repo)
+    machine.client(10)
+    shown()
+    titled(isolated_home, (thread, "web"))
+    machine.client(11, cwd=web)
+    assert [shown()[pid][1] for pid in (10, 11)] == ["api", "web2"]
+    assert delegate.session_name_for(web) == "web3"
+    titled(isolated_home, (thread, "docs"))
+    assert shown()[10][1] == "docs"
+    assert delegate.session_name_for(web) == "web"
+
+
 def test_a_title_codex_gave_by_itself_renames_nothing(
     machine, daemon, isolated_home
 ) -> None:

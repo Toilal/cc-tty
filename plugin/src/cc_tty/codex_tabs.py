@@ -161,7 +161,7 @@ def _found(known: dict[tuple[int, str], dict[str, Any]]) -> list[Tab]:
         # Worked out from the clock on Linux, it varies from one reading to the next.
         tab.started_at = tab.entry.get("at", tab.started_at)
         if tab.entry.get("thread") != tab.thread:
-            for told in ("titled", "resumed", "asked", "ours", "read"):
+            for told in ("titled", "resumed", "asked", "ours", "read", "title"):
                 tab.entry.pop(told, None)
     return sorted(found, key=lambda tab: (tab.started_at, tab.pid))
 
@@ -278,6 +278,10 @@ def _name(found: list[Tab], live: list[str | None]) -> None:
         chosen = not ours and (
             len(set(history)) > 1 or (tab.entry.get("resumed") and not run)
         )
+        if last and not chosen and not ours:
+            tab.entry["title"] = last
+        else:
+            tab.entry.pop("title", None)
         name = last if chosen else run.name if run else tab.entry.get("name")
         tab.name = runs.clean_name(name or "")
         if not tab.name:
@@ -326,10 +330,11 @@ def _allocate(found: list[Tab], unnamed: list[Tab], live: list[str | None]) -> N
     taken = names.taken([*live, *(tab.name for tab in found if tab not in unnamed)])
     for tab in unnamed:
         ours = tab.entry.get("ours")
-        base = ours and (ours if ours not in taken else names.stem(ours, _base(tab)))
+        others = taken | {t.entry.get("title") for t in found if t is not tab}
+        base = ours and (ours if ours not in others else names.stem(ours, _base(tab)))
         # Another command may have named it since it was read.
         tab.name = given.get((tab.pid, tab.start)) or names.unique(
-            base or _base(tab), taken
+            base or _base(tab), others
         )
         taken.add(tab.name)
 
