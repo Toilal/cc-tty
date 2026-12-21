@@ -39,6 +39,9 @@ def candidates(args: argparse.Namespace) -> list[restore.Candidate]:
     if args.sessions:
         found = restore.select(found, args.sessions)
     elif not args.all:
+        if args.closed:
+            # An empty Codex tab closed since is not what the user wants back.
+            found = [c for c in found if restore.resumable(c)] or found
         found = restore.last_batch(found)
     return sorted(filter(restore.available, found), key=lambda c: c.interrupted_at)
 
