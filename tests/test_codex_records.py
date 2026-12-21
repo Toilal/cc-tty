@@ -362,6 +362,22 @@ def test_a_tab_closed_is_noted_whoever_is_named_next(desk, meanwhile) -> None:
     assert names.ended() == []
 
 
+@pytest.mark.parametrize("fault", ["state", "process"])
+def test_an_end_that_cannot_be_noted_hides_no_session(desk, monkeypatch, fault) -> None:
+    def full(*args: object, **kwargs: object) -> None:
+        raise OSError("disk full")
+
+    desk.client(10, "resume", conversation(desk))
+    desk.client(11, "resume", conversation(desk))
+    sessions.live()
+    desk.close(10)
+    if fault == "state":
+        monkeypatch.setattr(registry.state, "update", full)
+    else:
+        monkeypatch.setattr(runs, "settle_later", full)
+    assert [s.name for s in sessions.live()] == ["api2"]
+
+
 def test_a_look_after_a_crash_leaves_its_date_to_the_batch(desk) -> None:
     desk.client(10, "resume", thread := conversation(desk))
     sessions.live()

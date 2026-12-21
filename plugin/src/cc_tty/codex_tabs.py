@@ -141,9 +141,10 @@ def tabs(live: list[str | None]) -> list[Tab]:
         tab.title = _title(tab)
     _record(found)
     ended = names.ended()
-    gone = [registry.note_gone(e["recorded"], e["pid"], e["start"]) for e in ended]
-    if any(gone):
-        runs.settle_later()
+    with suppress(OSError):
+        gone = [registry.note_gone(e["recorded"], e["pid"], e["start"]) for e in ended]
+        if any(gone):
+            runs.settle_later()
     entries = [
         {
             **tab.entry,
