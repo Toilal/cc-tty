@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from cc_tty import codex, locks
+from cc_tty import codex, locks, shared_codex
 from cc_tty.commands import doctor
 from cc_tty.commands import statusline as band
 from cc_tty.waiting import roster
@@ -577,6 +577,24 @@ def test_a_footer_takes_the_place_of_the_conversation_its_tab_left(
     top, bottom = shared_read(now)["children"]
     assert flatten(top).endswith(names)
     assert flatten(bottom).endswith(dots)
+
+
+@pytest.mark.parametrize("left", [True, False])
+def test_a_footer_shows_the_state_of_a_conversation_not_listed_yet(
+    shared, watching, isolated_home, left
+):
+    now, _ = shared
+    rows = [entry("claude")]
+    if left:
+        rows.append(entry("alpha", "done") | {"session": "codex_tab-1-1"})
+    path = roster.roster_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(rows))
+    shared_codex.activity(
+        codex.home(), "codex_" + now["id"], "turn", "working", True, "123:server"
+    )
+    own = {"type": "text", "props": {"color": "red"}, "children": ["●"]}
+    assert json.dumps(own) in json.dumps(shared_read(now))
 
 
 def test_a_footer_without_a_watcher_starts_one(shared, monkeypatch):
