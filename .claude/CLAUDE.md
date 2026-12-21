@@ -355,10 +355,10 @@ it needs and never import `cc_tty.commands` from library modules.
   files. `tests/mod/world.ts` refuses a `cc-tty` command line that follows no
   form, `tests/test_contract.py` parses each form and compares what Python writes.
   A command line the mod runs, or a file it reads, changes there first.
-  `bash-targets.ts` holds the cases of the places a command line writes, which the
-  mod's `bash-targets.ts` and the CLI's `bash_targets.py` both give: a change to one
-  of those twins, or to `shell`, `wrappers`, is made to the other, its case added
-  there.
+  `tests/fixtures/bash-targets.ts` holds the cases of the places a command line
+  writes, which the mod's `bash-targets.ts` and the CLI's `bash_targets.py` both
+  give: a change to one of those twins, or to `shell`, `wrappers`, is made to the
+  other, its case added in that fixture.
 
 ## Hard-won facts (verified on Ghostty 1.4.0 GTK, Claude Code 2.1)
 
