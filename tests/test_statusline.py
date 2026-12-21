@@ -539,6 +539,9 @@ def test_a_footer_whose_tab_is_unknown(
     a, b = shared
     a["workspace"]["cwd"] = str(isolated_home / "api")
     shared_read(b)
+    navigation: list[tuple[str, str]] = []
+    band.render({"thread": a}, 120, [], navigation)
+    assert bool(navigation) is bool(names)
     top, bottom = shared_read(a)["children"]
     assert flatten(top).endswith(names)
     assert ("▶" in flatten(top)) is bool(names)

@@ -312,7 +312,7 @@ def band(
     ]
     split = (len(labels) + 1) // 2
     rows = [row(labels[:split], top, size), row(labels[split:], bottom, size)]
-    if navigation is not None:
+    if navigation is not None and at is not None:
         navigation.extend(zip(ids, states))
     return rows
 
