@@ -10,11 +10,13 @@ those of `WORDS`).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -189,17 +191,27 @@ def _run_reading(prompt: str, model: object) -> str | None:
             "-",
         ]  # fmt: skip
         try:
-            subprocess.run(
+            process = subprocess.Popen(
                 argv,
-                input=prompt,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 text=True,
-                capture_output=True,
-                timeout=READ_TIMEOUT_SECONDS,
-                check=False,
                 start_new_session=True,
             )
+        except OSError:
+            return None
+        try:
+            process.communicate(prompt, timeout=READ_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            # The whole group: what Codex starts must not outlive the hook.
+            with contextlib.suppress(OSError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            return None
+        try:
             return reply.read_text(encoding="utf-8", errors="replace")
-        except (OSError, subprocess.SubprocessError):
+        except OSError:
             return None
 
 
