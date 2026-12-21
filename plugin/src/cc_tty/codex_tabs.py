@@ -40,9 +40,14 @@ class Tab:
     entry: dict[str, Any] = field(default_factory=dict)
 
     @property
-    def session_id(self) -> str:
+    def own_id(self) -> str:
+        """What the tab goes by until its conversation is known."""
         start = re.sub(r"[^0-9A-Za-z]", "", self.start)
-        return agents.reference("codex", self.thread or f"tab-{self.pid}-{start}")
+        return f"{agents.CODEX_TAB_PREFIX}{self.pid}-{start}"
+
+    @property
+    def session_id(self) -> str:
+        return agents.reference("codex", self.thread) if self.thread else self.own_id
 
     @property
     def shared(self) -> bool:
@@ -94,6 +99,15 @@ def tabs(live: list[str | None]) -> list[Tab]:
         with suppress(OSError):
             names.record(changed)
     return found
+
+
+def still_runs(pid: int, session_id: str) -> bool:
+    """Whether the tab listed as `session_id` still runs in this process."""
+    known = {(e["pid"], e["start"]): e for e in names.given()}
+    return any(
+        tab.pid == pid and session_id in (tab.session_id, tab.own_id)
+        for tab in _found(known)
+    )
 
 
 def _found(known: dict[tuple[int, str], dict[str, Any]]) -> list[Tab]:
