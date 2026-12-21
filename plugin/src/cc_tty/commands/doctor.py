@@ -18,6 +18,7 @@ from cc_tty import (
     claude,
     codex,
     codex_config,
+    codex_setup,
     idle,
     layout,
     redact,
@@ -331,6 +332,26 @@ def _codex() -> list[Check]:
         return [Check(WARN, label, "registration and trust unknown, check /hooks")]
 
 
+def _codex_status_line() -> list[Check]:
+    """Whether the status line is left for the user to choose."""
+    home = codex.home()
+    if codex_setup.parser() or not (home / "plugins/cache/cc-tty/cc-tty").is_dir():
+        return []
+    try:
+        if "status_line_provider" in (home / "config.toml").read_text(errors="replace"):
+            return []
+    except OSError:
+        pass
+    return [
+        Check(
+            WARN,
+            "Codex status line",
+            "not set by itself on this Python (3.11 or later does): choose cc-tty "
+            "with /statusline in Codex",
+        )
+    ]
+
+
 def _codex_naming() -> list[Check]:
     """Whether a Codex tab's title shows the name cc-tty gives its conversation."""
     if not shutil.which("codex") or os.getenv("CC_TTY_CODEX_SHELL"):
@@ -535,6 +556,7 @@ def checks() -> list[Check]:
         _inside_terminal(),
         *_claude(),
         *_codex(),
+        *_codex_status_line(),
         *_codex_naming(),
         *_accounts(live),
         *_registry(records),
