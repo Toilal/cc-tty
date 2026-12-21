@@ -306,6 +306,16 @@ def test_names_follow_the_order_of_start_and_never_change(machine) -> None:
     assert shown()[13][1] == "api"
 
 
+def test_the_names_are_written_only_when_they_change(machine, monkeypatch) -> None:
+    machine.client(10)
+    first = shown()
+    written = []
+    monkeypatch.setattr(names, "record", written.append)
+    machine.client(10, started_at=NOW + 10.004)
+    assert shown() == first
+    assert not written
+
+
 def test_a_reused_pid_keeps_no_name(machine) -> None:
     machine.client(10)
     machine.client(11)

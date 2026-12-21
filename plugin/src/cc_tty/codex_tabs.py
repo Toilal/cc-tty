@@ -158,6 +158,8 @@ def _found(known: dict[tuple[int, str], dict[str, Any]]) -> list[Tab]:
     found += others
     for tab in found:
         tab.entry = dict(known.get((tab.pid, tab.start), {}))
+        # Worked out from the clock on Linux, it varies from one reading to the next.
+        tab.started_at = tab.entry.get("at", tab.started_at)
         if tab.entry.get("thread") != tab.thread:
             for told in ("titled", "resumed", "asked", "ours"):
                 tab.entry.pop(told, None)
