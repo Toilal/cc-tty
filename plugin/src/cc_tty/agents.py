@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 from typing import Literal
 
-from cc_tty import claude, state
+from cc_tty import claude, naming, state
 
 Agent = Literal["claude", "codex"]
 # Claude's existing keys stay addressable in snapshots and open terminals.
@@ -19,6 +20,11 @@ def reference(agent: Agent, native: str) -> str:
     key = CODEX_PREFIX + native if agent == "codex" else native
     native_id(agent, key)
     return key
+
+
+def codex_tab(pid: int, start: str) -> str:
+    """What a Codex tab goes by until its conversation is known."""
+    return f"{CODEX_TAB_PREFIX}{pid}-{re.sub(r'[^0-9A-Za-z]', '', start)}"
 
 
 def native_id(agent: Agent, session_id: str) -> str:
@@ -81,8 +87,14 @@ def launch(
     return args
 
 
-def resume(agent: Agent, session_id: str) -> list[str]:
+def resume(agent: Agent, session_id: str, shared: bool = False) -> list[str]:
+    """`shared`: as a client of Codex's shared daemon, which has to run."""
     native = native_id(agent, session_id)
     if agent == "codex":
-        return [*launch(agent), "resume", native]
+        return [
+            *launch(agent, shared=shared),
+            *(naming.ATTACHED if shared else ()),
+            "resume",
+            native,
+        ]
     return [executable(agent), "--resume", native]

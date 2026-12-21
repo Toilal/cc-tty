@@ -18,6 +18,9 @@ from cc_tty import codex_daemon
 
 TIMEOUT = 15.0
 TITLE = 'tui.terminal_title=["spinner","thread-name"]'
+# Without `--remote`, a client given its own configuration runs a server of its own,
+# which refuses a conversation the daemon holds.
+ATTACHED = ("--remote", "unix://", "-c", TITLE)
 
 
 class Server:
@@ -111,20 +114,29 @@ def create(command: list[str], env: dict[str, str], cwd: str, name: str) -> str:
         raise _failure(error, recovery(command, env, thread)) from None
 
 
+def daemon_start(command: list[str]) -> list[str]:
+    return [*command, "app-server", "daemon", "start"]
+
+
+def start_daemon(command: list[str], env: dict[str, str]) -> None:
+    """Start the shared daemon when it does not run: a client told to attach to it
+    with `--remote` does not."""
+    subprocess.run(
+        daemon_start(command),
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=TIMEOUT,
+        check=True,
+    )
+
+
 def create_shared(command: list[str], env: dict[str, str], cwd: str, name: str) -> str:
-    """The same on the shared daemon, started when it does not run: a client told to
-    attach to it with `--remote` does not start it."""
+    """The same on the shared daemon."""
     thread = None
     try:
-        subprocess.run(
-            [*command, "app-server", "daemon", "start"],
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=TIMEOUT,
-            check=True,
-        )
+        start_daemon(command, env)
         home = Path(env.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
         with codex_daemon.Daemon(home, TIMEOUT) as daemon:
             thread = _thread_id(daemon.request("thread/start", cwd=cwd))

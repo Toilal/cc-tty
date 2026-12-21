@@ -8,13 +8,15 @@ import os
 import time
 from datetime import datetime
 
-from cc_tty import claude, restore
+from cc_tty import claude, restore, sessions
 
 
 def candidates(args: argparse.Namespace) -> list[restore.Candidate]:
     """The sessions named (`restore.NoMatch` for a name that matches none), else
     the last batch, else with `--all` every one of the `--since` window."""
     since = restore.default_since(args.since)
+    # Records the Codex tabs open now: what they show is not to restore.
+    sessions.live()
     # No shutdown race left to wait out: Ghostty outlived whatever ended before now.
     restore.settle(min_age=0)
     if args.closed:

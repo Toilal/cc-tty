@@ -13,7 +13,18 @@ from functools import partial
 from pathlib import Path
 from uuid import UUID
 
-from cc_tty import agents, claude, codex, locks, procs, registry, repos, runs, sessions
+from cc_tty import (
+    agents,
+    claude,
+    codex,
+    locks,
+    naming,
+    procs,
+    registry,
+    repos,
+    runs,
+    sessions,
+)
 
 BATCH_WINDOW_SECONDS = 120
 IDLE_FOR_SUMMARY_SECONDS = 3600
@@ -35,6 +46,12 @@ class Candidate:
     resume_id: str | None = None
     agent: runs.Kind = "claude"
     manual_only: bool = False
+    # Whether a Codex ran on the shared daemon of its Codex home.
+    shared: bool = False
+
+    @property
+    def label(self) -> str:
+        return f"{self.title} ({self.session_id})" if self.title else self.session_id
 
     @property
     def account(self) -> str | None:
@@ -99,24 +116,26 @@ def _being_restored() -> set[str]:
     return {r.key for r in awaited} | {r.session_id for r in awaited if r.session_id}
 
 
-def _codex_rollout(record: registry.SessionRecord) -> bool:
-    """Check the recorded thread, without scanning other conversations."""
-    if not record.config_dir or not record.transcript_path:
+def _codex_rollout(record: registry.SessionRecord, path: Path) -> bool:
+    """Whether `path` holds the recorded conversation, in its Codex home."""
+    if not record.config_dir:
         return False
     try:
         native = agents.native_id("codex", record.session_id)
         if str(UUID(native)) != native:
             return False
-        path = Path(record.transcript_path).resolve(strict=True)
+        path = path.resolve(strict=True)
         home = Path(record.config_dir)
         if (
             not home.is_absolute()
             or not path.is_relative_to(home / "sessions")
             or not path.name.startswith("rollout-")
-            or not path.name.endswith(f"-{native}.jsonl")
+            or not path.name.endswith((f"-{native}.jsonl", f"-{native}.jsonl.zst"))
             or not path.is_file()
         ):
             return False
+        if path.suffix == ".zst":
+            return True
         with path.open("rb") as stream:
             meta = json.loads(stream.readline(8 * 1024 * 1024))
         return bool(
@@ -134,15 +153,33 @@ def available(candidate: Candidate) -> bool:
     # a different crash, or cancel the healthy members of an explicit batch.
     if candidate.agent != "codex":
         return True
-    record = registry.get(candidate.session_id)
-    if record and record.config_dir == candidate.config_dir and _codex_rollout(record):
-        return True
-    print(
-        f"skipped {candidate.session_id}: no matching Codex rollout "
-        "in the original CODEX_HOME",
-        file=sys.stderr,
-    )
-    return False
+    reason = _unavailable(registry.get(candidate.session_id))
+    if reason:
+        print(f"skipped {candidate.label}: {reason}", file=sys.stderr)
+    return reason is None
+
+
+def _unavailable(record: registry.SessionRecord | None) -> str | None:
+    """Why Codex cannot resume the conversation of this tab."""
+    if record is None:
+        return "its record is gone"
+    if record.unidentified:
+        return "its Codex conversation was never known"
+    if not record.config_dir:
+        return "its Codex home is not known"
+    known = Path(record.transcript_path) if record.transcript_path else None
+    if known and _codex_rollout(record, known):
+        return None
+    native = agents.native_id("codex", record.session_id)
+    found = codex.rollout(Path(record.config_dir), native, everywhere=True)
+    if found and _codex_rollout(record, found):
+        return None
+    if known or found:
+        return (
+            "no matching file of its Codex conversation in "
+            f"{Path(record.config_dir, 'sessions')}"
+        )
+    return "no turn was ever taken in its Codex conversation"
 
 
 def _before_first_turn(
@@ -259,9 +296,11 @@ def from_registry(
         ):
             continue
         launch = launches.get(record.session_id)
-        record, command = _command_history(
-            commands.get(record.terminal_id or "", ()), record
-        )
+        beside = commands.get(record.terminal_id or "", ())
+        if record.unidentified and any(runs.codex_overlap(t, record) for t in beside):
+            # The command that started it does again.
+            continue
+        record, command = _command_history(beside, record)
         record = _before_first_turn(record, launch)
         if not _registry_pick(record, closed):
             continue
@@ -285,7 +324,7 @@ def from_registry(
         interrupted_at = gone_at or written_at or record.started_at
         if interrupted_at < since:
             continue
-        title = launch.name if launch else None
+        title = record.name or (launch.name if launch else None)
         if record.agent == "claude" and transcript:
             title = claude.transcript_title(transcript)
         candidates.append(
@@ -298,6 +337,7 @@ def from_registry(
                 interrupted_at=interrupted_at,
                 title=title,
                 surface=_tab_of(record),
+                shared=bool(record.shared),
             )
         )
     return candidates
@@ -466,8 +506,8 @@ def date_lost() -> None:
 def settle(min_age: float = registry.SETTLE_DELAY_SECONDS) -> None:
     """Record what no hook and no launcher could: the tabs closed in a Ghostty that
     still runs, and when the sessions and tabs gone with no end went."""
-    runs.settle_closed_tabs(min_age)
     date_lost()
+    runs.settle_closed_tabs(min_age)
 
 
 def scan_config_dirs(extra: Iterable[str]) -> list[str | None]:
@@ -578,6 +618,7 @@ def from_runs(
     again after the tab ended. With no record of it (no hook of cc-tty's ran),
     an interrupted tab is dated by what its session wrote after it ended: one
     end is seen from both sides moments apart at most."""
+    looked_at = [r for r in registry.all_records() if r.looked_at]
     records = []
     for r in runs.all_records():
         if r.running or r.awaited:
@@ -588,11 +629,14 @@ def from_runs(
             and r.interrupted
             and not closed
             and r.interrupted_at() >= since
+            and not any(runs.codex_overlap(r, seen) for seen in looked_at)
         ):
             print(f"skipped {r.key}: missing Codex session ID", file=sys.stderr)
         if _run_pick(r, closed):
             records.append(r)
-    sessions_recorded = {r.session_id: r for r in registry.all_records()}
+    sessions_recorded = {
+        r.session_id: r for r in registry.all_records() if not r.unidentified
+    }
     live = claude.live_session_ids(_known_config_dirs(sessions_recorded.values()))
     candidates = []
     for record in records:
@@ -719,9 +763,14 @@ def resume_command(candidate: Candidate) -> str:
     """The resume command as a one-liner to paste into a terminal."""
     if candidate.agent == "codex":
         assert candidate.config_dir
-        command = shlex.join(agents.resume("codex", candidate.session_id))
-        home = shlex.quote(candidate.config_dir)
-        return f"cd {shlex.quote(candidate.cwd)} && CODEX_HOME={home} {command}"
+        shared = candidate.shared
+        command = shlex.join(agents.resume("codex", candidate.session_id, shared))
+        home = f"CODEX_HOME={shlex.quote(candidate.config_dir)}"
+        steps = [f"cd {shlex.quote(candidate.cwd)}", f"{home} {command}"]
+        if shared:
+            start = shlex.join(naming.daemon_start(agents.launch("codex", shared=True)))
+            steps.insert(1, f"{home} {start} >/dev/null")
+        return " && ".join(steps)
     return f"cd {shlex.quote(candidate.cwd)} && {resume_claude_command(candidate)}"
 
 

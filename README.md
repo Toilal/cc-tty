@@ -138,9 +138,11 @@ a first prompt to see the [two-line band](https://github.com/Toilal/cc-tty/blob/
 A Codex tab, on the shared daemon or not, is a session like Claude's: the band and the
 Codex footers show both under the same names and in the same order, its tab rings when
 a turn ends or an approval stays pending, and `cc-tty focus`, `next` and `close` take it
-by name. To walk the sessions with keys from Codex,
+by name. After a crash, `cc-tty restore` reopens the Codex tabs with Claude's,
+[each as it was started](https://github.com/Toilal/cc-tty/blob/main/docs/cli.md#codex-tabs).
+To walk the sessions with keys from Codex,
 install the shell CLI and launch [`cc-tty codex --keys`](https://github.com/Toilal/cc-tty/blob/main/docs/cli.md#codex)
-in each Ghostty tab. For crash restore, keep using `codex --no-daemon`.
+in each Ghostty tab.
 Try `$cc-tty:sessions` to list the sessions of both agents, focus or close one, or visit
 the next waiting tab, `$cc-tty:tab` for a new Codex or Claude tab and `$cc-tty:doctor` to check the setup.
 
@@ -194,7 +196,8 @@ cc-tty stores the thread ID, working directory, Codex home, transcript path,
 process and terminal identifiers, turn ID and activity in its local state.
 The [activity hooks](https://github.com/Toilal/cc-tty/blob/main/docs/band.md#codex-activity) only observe events and
 never give an approval decision.
-It discards the rest of the event. To turn tracking off, close the sessions
+It discards the rest of the event. The same record, with the tab's name, is kept of
+every Codex tab it finds, hooks or not, for `restore`. To turn tracking off, close the sessions
 and remove only the cc-tty entries. Existing records stay on disk.
 
 ## Features

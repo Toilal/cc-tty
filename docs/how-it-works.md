@@ -53,6 +53,14 @@ is sending a task to Claude or Codex on the repository it is about.
   The first time cc-tty looks, nothing tells since when a session is gone: each
   is dated when it was last alive. Records are deleted 14 days after their end,
   never before they have one.
+- A Codex tab is recorded each time cc-tty looks at the running sessions, with no hook:
+  its name, directory, `CODEX_HOME`, conversation, tab, process and terminal, and
+  whether it runs on Codex's shared daemon. The watcher looks every 5 seconds; without
+  it, the hooks of Claude and Codex do in the background, as do `ps`, `list` and
+  `restore`. Nothing tells the end of a client of the daemon: gone while its Ghostty
+  still runs 10 seconds later, it was closed; gone with it, it was interrupted, even
+  when the daemon goes on with its turn. A tab whose conversation is not known is
+  recorded too, so that `restore` can name it.
 - Sessions still running somewhere are skipped, using Claude Code's own registry of live
   sessions (`<config dir>/sessions/*.json`). So is a tab cc-tty opened whose
   session went on elsewhere since (resumed by hand): that session is restored only if
@@ -109,8 +117,12 @@ do, in the background: when a session starts (at most every 3 seconds) and when
 Claude finishes a turn (at most every 20 seconds). A snapshot lists, per Ghostty
 window, the sessions of its tabs in order (panes of one tab in a row), read from Ghostty
 (AppleScript on macOS, the accessibility tree on Linux). Tabs are matched to sessions
-by title: Claude Code shows the session's name, else its conversation title. The last
-50 distinct snapshots are kept under `~/.local/state/cc-tty/layouts/`.
+by title: Claude Code shows the session's name, else its conversation title. Codex shows
+what `tui.terminal_title` lists, by default the conversation's name and its project's:
+a tab whose title leaves its name out is found by its project's. When both agents show
+the same words, the sign in front tells them apart: Claude Code always has one, an idle
+Codex has none and a working one a braille spinner (`⠹`). A title two tabs may
+show is left out, never given to either. The last 50 distinct snapshots are kept under `~/.local/state/cc-tty/layouts/`.
 
 `restore` follows the snapshot holding most of the sessions to restore (a session
 opened after the crash may have taken a newer one): one new window per window they

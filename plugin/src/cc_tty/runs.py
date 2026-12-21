@@ -336,7 +336,7 @@ def codex_overlap(tab: RunRecord, thread: registry.SessionRecord) -> bool:
     rules out an overlap. Partial identities cannot establish ownership.
     """
     return bool(
-        tab.kind == "command"
+        tab.kind != "claude"
         and thread.agent == "codex"
         and tab.terminal_id
         and tab.terminal_id == thread.terminal_id
@@ -505,7 +505,8 @@ def settle_later() -> None:
 def settle_closed_tabs(min_age: float = registry.SETTLE_DELAY_SECONDS) -> None:
     """Record as closed the sessions and tabs closed in a Ghostty that still runs: it
     outlived them, so it did not crash."""
-    registry.settle_closed_tabs(min_age)
+    if registry.settle_closed_tabs(min_age):
+        settle_later()
 
     def settle(record: RunRecord) -> bool:
         if record.end_reason != INTERRUPTED or not registry.outlived_by_terminal(

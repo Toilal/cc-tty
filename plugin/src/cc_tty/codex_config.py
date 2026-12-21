@@ -8,8 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-# Each shows the conversation's name.
-_NAME_ITEMS = {"thread-name", "thread-title", "thread"}
+from cc_tty import codex_title
 
 
 def configured(key: str, home: Path, profile: str | None = None) -> list[str] | None:
@@ -24,11 +23,17 @@ def configured(key: str, home: Path, profile: str | None = None) -> list[str] | 
 def title_shows_name(
     home: Path, profile: str | None = None, override: str | None = None
 ) -> bool:
+    title = title_items(home, profile, override)
+    return title is None or not codex_title.NAMES.isdisjoint(title)
+
+
+def title_items(
+    home: Path, profile: str | None = None, override: str | None = None
+) -> list[str] | None:
     """`override`: the value a command line gives `tui.terminal_title`."""
     if override is not None:
-        return any(item in _NAME_ITEMS for item in re.findall(r"[\w-]+", override))
-    title = configured("terminal_title", home, profile)
-    return title is None or not _NAME_ITEMS.isdisjoint(title)
+        return re.findall(r"[\w-]+", override)
+    return configured("terminal_title", home, profile)
 
 
 def _items(path: Path, key: str) -> list[str] | None:

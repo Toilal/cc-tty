@@ -3,9 +3,10 @@ interrupted sessions in their windows, in their order.
 
 A snapshot lists, per window, the session ids of its tabs in order (panes of one tab
 in a row). Tabs are matched to sessions by title: Claude Code shows the session's
-name, else its conversation title, behind a status glyph. The watcher takes them as
-it reads Ghostty's tabs, when they may have changed; without it, the hooks do, in the
-background. A crash leaves the last ones on disk.
+name, else its conversation title, behind a status glyph; Codex what its configuration
+lists (`codex_title`), its project alone at times, with no sign while idle. The
+watcher takes them as it reads Ghostty's tabs, when they may have changed; without it,
+the hooks do, in the background. A crash leaves the last ones on disk.
 """
 
 from __future__ import annotations
@@ -14,12 +15,13 @@ import os
 import re
 import subprocess
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
-from cc_tty import claude, registry, runs, selfcmd, sessions, state
+from cc_tty import claude, codex_title, registry, runs, selfcmd, sessions, state
 
 if TYPE_CHECKING:
     from cc_tty.terminals import Backend
@@ -76,6 +78,13 @@ def tab_title(session: sessions.Session) -> str | None:
     return session.name or _transcript_title(session)
 
 
+def _drawing(shown: str, codex: dict[str, codex_title.Title]) -> list[str]:
+    """The Codex tabs that may show this title, those that show nothing else alone
+    when there are some."""
+    found = [sid for sid, title in codex.items() if title.matches(shown)]
+    return [sid for sid in found if codex[sid].whole] or found
+
+
 def match(
     titles: Sequence[Sequence[str]],
     live: Sequence[sessions.Session],
@@ -83,16 +92,26 @@ def match(
 ) -> list[list[str]]:
     """Session ids (`run:<id>` for command tabs) for the tab titles of each window;
     unknown or ambiguous titles and windows with none of them are left out."""
+    codex = {s.session_id: s.title for s in live if s.title}
+    drawn = {title: _drawing(title, codex) for window in titles for title in window}
+    # A project's name can be the title of a shell too.
+    times = Counter(sid for window in titles for t in window for sid in drawn[t])
     by_name: dict[str, list[str]] = {}
     for session in live:
-        if session.name:
+        if session.name and not session.title:
             by_name.setdefault(title_key(session.name), []).append(session.session_id)
     for record in command_tabs:
         by_name.setdefault(title_key(record.name), []).append(record.key)
     by_title: dict[str, list[str]] | None = None
 
-    def lookup(key: str) -> str | None:
+    def lookup(title: str) -> str | None:
         nonlocal by_title
+        if found := drawn[title]:
+            return found[0] if len(found) == 1 and times[found[0]] == 1 else None
+        key = title_key(title)
+        # Claude Code and command tabs always show a sign, a Codex none at times.
+        if not key or (codex and key == title.strip()):
+            return None
         ids = by_name.get(key)
         if ids is None:
             if by_title is None:
@@ -102,8 +121,8 @@ def match(
                 for session in live:
                     if session.name:
                         continue
-                    if title := _transcript_title(session):
-                        by_title.setdefault(title_key(title), []).append(
+                    if own := _transcript_title(session):
+                        by_title.setdefault(title_key(own), []).append(
                             session.session_id
                         )
             ids = by_title.get(key)
@@ -111,7 +130,7 @@ def match(
 
     windows = []
     for window in titles:
-        ids = [sid for t in window if (key := title_key(t)) and (sid := lookup(key))]
+        ids = [sid for title in window if (sid := lookup(title))]
         if ids:
             windows.append(list(dict.fromkeys(ids)))
     return windows
