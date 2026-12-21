@@ -448,6 +448,36 @@ def test_an_end_that_cannot_be_noted_yet_is_by_the_next_look(desk, monkeypatch) 
     assert record_of(first).lost_at
 
 
+@pytest.mark.parametrize("args", [(), ("--no-daemon",)])
+@pytest.mark.parametrize("ended", [True, False])
+def test_a_crash_is_one_batch_whatever_the_daemon_wrote_since(
+    desk, capsys, args, ended
+) -> None:
+    crashed = time.time() - 300
+    claude("one", desk.repo)
+    if ended:
+        registry._update(
+            "one",
+            lambda r: registry.replace(
+                r, ended_at=crashed, end_reason=registry.SIGNALLED
+            ),
+        )
+    (registry.state_dir() / "lost.lock").touch()
+    desk.client(10, *args, "resume", thread := conversation(desk))
+    [rollout] = desk.home.rglob(f"*{thread}*")
+    written = crashed if args else time.time() - 5
+    os.utime(rollout, (written, written))
+    sessions.live()
+    registry._update(
+        f"codex_{thread}", lambda r: registry.replace(r, started_at=crashed - 600)
+    )
+    desk.crash()
+    main(["restore", "--dry-run"])
+    out = capsys.readouterr().out
+    assert "--resume one" in out
+    assert thread in out
+
+
 def test_a_look_after_a_crash_leaves_its_date_to_the_batch(desk) -> None:
     desk.client(10, "resume", thread := conversation(desk))
     sessions.live()
