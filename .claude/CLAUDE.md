@@ -62,7 +62,8 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   Edit/Write/NotebookEdit/Bash touch another repository or `run_in_terminal` runs in
   one ("Keep working here" is kept
   per repository in `$.state`, whose contract is `types/cc-tty.d.ts`, until an hour
-  without touching it), both left out as the `hand_over` option says (`here`, or
+  without touching it, or for every repository for the whole session; nothing is asked
+  when the conversation, read by the session's model, already says to work here), both left out as the `hand_over` option says (`here`, or
   `terminal` outside a supported terminal), and the `report_back` tool a session that got a task calls to
   keep the one that handed it over posted (progress, decision needed, done), delivering
   only to a session remembered as having handed it one (a task the plugin's own send
@@ -89,7 +90,8 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   walking keys and their names), `band-model.ts` (what the band shows, one model
   for both bands). The others take `$`: `cli.ts` (`cc-tty` runs, routes,
   paths), `session.ts`, `signal.ts`, `answers.ts` (a finished turn's answer
-  read by a small model, `classify_answers`), `ask.ts`, `kept-here.ts`, `hand-over.ts`
+  read by a small model, `classify_answers`), `context.ts` (whether the conversation
+  already says where the work on another repository goes, `$.model.fork`), `ask.ts`, `kept-here.ts`, `hand-over.ts`
   (`hand_over`, `report_back`, the cross-repository guard), `run.ts`
   (`run_in_terminal` and the `Bash` guard), `naming.ts`, `watcher.ts` (the
   watcher's files followed, the walks), `band.ts` (the band drawn above the prompt
@@ -501,6 +503,10 @@ Claude Code:
   dialog on every call, in auto mode too, its "always allow" not kept (Claude Code
   2.1.340). A hook's own `ask` is a person's too (`ToolCheckResult.plugin`): no
   classifier settles it. Only an `ask` handed up as heard goes to the mode's decider.
+- `$.ui.ask` takes four choices at most: with five it rejects and shows nothing, as a
+  dismissed question does (`claude plugin test`, 2.1.353).
+- `$.model.fork` from a `tool.call` hook reads the running turn's prompt, the first
+  turn of a session included, in about 1.5 s on haiku (`claude -p`, 2.1.353).
 - `$.ui.ask` resolves to the label picked or to the text typed under "Other", and
   rejects when dismissed.
 

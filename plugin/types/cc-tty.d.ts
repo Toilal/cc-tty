@@ -4,6 +4,9 @@ declare module 'claude-code' {
       /** Repositories the user chose to work on from a session, with when it last
        * touched each (ms since the epoch). */
       keptHere: Record<string, number>
+      /** Set once the user chose to work on every repository from the session: all but
+       * those whose work they sent to a tab since. */
+      keptEverywhere: { but: string[] }
       /** The sessions that handed this one a task, with when (ms since the epoch):
        * the only ones its reports go to. */
       handedOverBy: Record<string, number>

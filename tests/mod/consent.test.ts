@@ -2,6 +2,7 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import { CHECK_DESCRIPTION, checkedForTerminal, checkedLine, isTerminalCheck } from '../../hooks/run'
 import { newSession } from '../../hooks/session'
+import { CHOICES } from './world'
 
 const RUN_TOOL = 'mcp__cc-tty__run_in_terminal'
 const HAND_OVER = 'mcp__cc-tty__hand_over'
@@ -192,12 +193,23 @@ test('a directory in another repository raises the hand-over question, then not 
   await $.tool.call(run)
   await $.tool.call(run)
 
-  expect(m.asked.map(q => q.labels)).toEqual([['Keep working here', 'Open a new tab', 'Open a new Codex tab']])
+  expect(m.asked.map(q => q.labels)).toEqual([CHOICES])
   expect(m.asked[0]?.question).toStartWith('This is work on api, outside web')
   expect(m.started().map(r => r.slice(0, 4))).toEqual([
     ['open-tab', '/work/api', '--run=npm run dev'],
     ['open-tab', '/work/api', '--run=npm run dev'],
   ])
+})
+
+test('a directory in another repository raises no question once the context keeps the work here', async ($, on) => {
+  const m = machine(on, ALLOWED)
+  const usage = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+  on('model.fork', () => ({ value: { isAnswered: true as const, text: 'everywhere', usage } }))
+
+  await $.tool.call({ tool: RUN_TOOL, command: 'npm run dev', directory: '/work/api', where: 'tab' })
+
+  expect(m.asked).toEqual([])
+  expect(m.started()).toHaveLength(1)
 })
 
 test('a directory in another repository handed over starts no command', async ($, on) => {

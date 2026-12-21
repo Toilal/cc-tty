@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { API, inTerminal, WATCHED, WEB, routes, tab, world } from './world'
+import { API, CHOICES, CHOICES_WITH_TAB, inTerminal, WATCHED, WEB, routes, tab, world } from './world'
 import type { Setup } from './world'
 
 const edit = (path: string) => ({ tool: 'Edit', file_path: path, old_string: 'a', new_string: 'b' }) as const
@@ -55,8 +55,8 @@ test('the question offers the sessions open when it is asked', async ($, on) => 
 
   expect(routes(w)).toEqual([API, API])
   expect(w.asked.map(q => q.options)).toEqual([
-    ['Keep working here', 'Open a new tab', 'Open a new Codex tab'],
-    ['Keep working here', 'Send to an open tab', 'Open a new tab', 'Open a new Codex tab'],
+    CHOICES,
+    CHOICES_WITH_TAB,
   ])
 })
 

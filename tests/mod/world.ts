@@ -11,6 +11,11 @@ import type { TabSession } from '../../hooks/cli'
 export const API = '/work/api'
 export const WEB = '/work/web'
 
+/** What the hand-over question offers with no tab open on the repository, with one,
+ * and with one once the user asked for a tab. */
+export const CHOICES = ['Keep working here', 'Keep working here, for every repository', 'Open a new tab', 'Open a new Codex tab']
+export const CHOICES_WITH_TAB = ['Keep working here', 'Keep working here, for every repository', 'Send to an open tab', 'Open a new tab']
+
 /** Where `waiting where` says the watcher's files are. */
 export const WAITING_DIR = '/state/waiting'
 
@@ -75,6 +80,8 @@ export const WATCHED = {
 
 type Answer = string | undefined
 
+const USAGE = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+
 /** The machine beneath the mod: what it asks of cc-tty, the user's answers, the
  * sessions it sends to. */
 export type Setup = {
@@ -94,6 +101,9 @@ export type Setup = {
   hanging?: string[]
   /** The answers to the questions, in turn; undefined dismisses one. */
   answers?: Answer[]
+  /** What the model says the conversation settles, `unsaid` unless said otherwise;
+   * `refuse` refuses the reading, `hang` never answers it. */
+  context?: string
   /** How a send to a session ends, delivered unless said otherwise; `reject` leaves
    * it unanswered, which rejects the mod's call. */
   send?: (to: string) => SessionSendResult | 'reject'
@@ -116,6 +126,8 @@ export type World = {
   /** The questions asked, with their options. */
   asked: { question: string; options: string[]; descriptions: string[] }[]
   sent: { to: string; text: string }[]
+  /** What the model was asked of the conversation, in turn. */
+  contextRead: string[]
   /** The tool calls the mod let through. */
   passed: string[]
   clock: MockClock
@@ -140,6 +152,7 @@ export function world(on: On, setup: Setup = {}): World {
   const failedOnce = new Set<string>()
   const asked: World['asked'] = []
   const sent: World['sent'] = []
+  const contextRead: string[] = []
   const passed: string[] = []
   const answers = [...(setup.answers ?? [])]
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -232,6 +245,12 @@ export function world(on: On, setup: Setup = {}): World {
     const answer = answers.shift()
     return answer === undefined ? { deny: 'dismissed' } : { result: { answers: { [question]: answer } } }
   })
+  on('model.fork', (_, e) => {
+    contextRead.push(e.prompt)
+    if (setup.context === 'refuse') return { deny: 'the organization blocks this model' }
+    if (setup.context === 'hang') return new Promise(() => {})
+    return { value: { isAnswered: true as const, text: setup.context ?? 'unsaid', usage: USAGE } }
+  })
   on('session.send', (_, e, next) => {
     sent.push({ to: e.to, text: e.text })
     const result = setup.send?.(e.to) ?? { isDelivered: true }
@@ -241,7 +260,7 @@ export function world(on: On, setup: Setup = {}): World {
     passed.push(e.tool)
     return { result: `${e.tool} ran` }
   })
-  return { ran, timeouts, asked, sent, passed, clock, put, written, reads, commands, prompt }
+  return { ran, timeouts, asked, sent, contextRead, passed, clock, put, written, reads, commands, prompt }
 }
 
 /** A session started in a terminal tab, its first look at the watcher's files taken. */

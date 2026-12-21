@@ -502,9 +502,29 @@ The mod (`hand-over.ts` for this part) adds:
   `eval`, `bash -c`, `make`, scripts, aliases and functions, or a `cd` made by an
   earlier call.
 
+Before asking, the mod (`context.ts`) looks for the answer in the conversation: it has the
+session's own model read it (`$.model.fork`: the session's last request again, with one
+question after it), so your messages, your `CLAUDE.md` and the summary of what was
+compacted all count. It goes by what you mean, in whatever words and language.
+
+- You said to do all the work in this tab, or asked Claude to work on its own ("handle
+  it all", "don't disturb me") without naming another tab: no question, for any repository. It holds until you write again;
+  the next change to another repository then reads the conversation anew.
+- You said to do this repository's work here: no question for it, as after "Keep working
+  here".
+- You said it goes to another tab: the question is asked, with that tab first.
+- Anything else, a reading that fails or one that takes more than 15 seconds: the
+  question is asked. Asking for a change in a repository does not say where it is made,
+  nor does auto mode.
+
+A repository already kept here, a subagent's call and a session nobody can answer in
+(`claude -p`) have nothing read. Neither does a repository whose work you just sent to a
+tab: changing it from this session asks, until you write again.
+
 Answer "Keep working here" and neither asks again for that repository in this session,
 until an hour goes by without the session touching it; another repository gets its own
-question. The choice is kept with the conversation (`$.state`, declared in
+question. Answer "Keep working here, for every repository" and none is asked about again,
+for the whole session. The choice is kept with the conversation (`$.state`, declared in
 `types/cc-tty.d.ts`): a reload of the plugin, a resume or a restore keep it too. Tool
 calls made together on one repository share one question.
 
@@ -512,7 +532,8 @@ Ask for the work in another tab afterwards ("do it in a new tab", "send it to th
 tab") and that wins: Claude passes `where` to `hand_over`, which puts that answer first
 in the question (still asked: a new tab starts a session on Claude's text, and `where`
 is Claude's word) and forgets "Keep working here" for that repository, so the next
-change to it from this session asks again.
+change to it from this session asks again. Chosen for every repository, it holds on for
+the others, and for that one too unless its work went to the tab.
 
 The question shows the whole task that would be sent, however long: a new tab starts
 a session on every word of it. The task itself, in a new tab's prompt as in the message to an open tab, starts with a line
@@ -523,6 +544,8 @@ depending on what runs:
 
 - **Keep working here**, first: what Claude Code does without the plugin. A question
   dismissed counts as this answer.
+- **Keep working here, for every repository**: the same, for the whole session. Not
+  offered when you asked for a tab.
 - **Send to an open tab**: the Claude sessions already open on that repository (any
   account) are listed, with the Codex tabs that can take a task (below); the prompt is delivered to the one you pick, as a message from a
   peer session, and its Ghostty tab comes to the front. Claude Code finds a session by
@@ -538,7 +561,9 @@ depending on what runs:
   `handed_over_by`). A report's sender is told by the pid in the envelope's address
   (`uds:…/cc-socks/<pid>.sock`), and counts only for a session known to have started
   before the report. The others keep `route`'s order, and the question is asked all the same.
-- **Open a new tab**: a session named after the repository (`claude --name api`;
+- **Open a new tab**: Claude Code's dialog takes four choices at most, so with a tab
+  already open on the repository this one stands for both agents and asks next, Claude
+  or Codex. With Claude, a session named after the repository (`claude --name api`;
   `api2`… when the name is taken) starts with the prompt.
   With the `parent_in_name` option on (off by default), the session handing the task
   over comes first (`web > api`, `web > api2`…), by its name, else its repository's.

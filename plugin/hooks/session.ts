@@ -12,6 +12,16 @@ import type { Attention, Signal } from './signal'
 export type Session = {
   /** The user's last prompt, the task a hand-over started by the guard carries. */
   lastPrompt: string | undefined
+  /** How many times the user wrote so far, commands included, a text counted as it is
+   * submitted and again as it joins the conversation. */
+  prompts: number
+  /** `prompts` when the conversation was last read as keeping the work on every
+   * repository here: it holds while the two are equal. */
+  stayAt: number | undefined
+  /** The repositories whose work the user sent to a tab, with `prompts` then. */
+  handedOver: Map<string, number>
+  /** Whether someone is there to answer a question, once the session's start told. */
+  interactive: boolean | undefined
   /** Commands the user chose to run here: not offered a pane again. */
   runHere: Set<string>
   /** The session's repository, found once; a failure is tried again on the next call. */
@@ -81,6 +91,10 @@ export type Session = {
 export function newSession(): Session {
   return {
     lastPrompt: undefined,
+    prompts: 0,
+    stayAt: undefined,
+    handedOver: new Map(),
+    interactive: undefined,
     runHere: new Set(),
     root: undefined,
     asking: new Map(),

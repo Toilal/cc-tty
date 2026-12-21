@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { API, opened, tab, world } from './world'
+import { API, CHOICES, CHOICES_WITH_TAB, opened, tab, world } from './world'
 import type { Setup } from './world'
 
 const HAND_OVER = 'mcp__cc-tty__hand_over'
@@ -25,7 +25,7 @@ test('to a new tab, open-tab runs once with the task as one argument', async ($,
   expect(r.result).toBe(
     `Handed over to a new terminal tab on ${API}. Do not do that work here: that session reports back here as it goes.`,
   )
-  expect(w.asked.map(q => q.options)).toEqual([['Keep working here', 'Open a new tab', 'Open a new Codex tab']])
+  expect(w.asked.map(q => q.options)).toEqual([CHOICES])
   expect(opened(w)).toHaveLength(1)
   const [command] = opened(w)
   expect(command).toHaveLength(4)
@@ -41,7 +41,7 @@ test('the new tab is said to take the repository\'s name alone', async ($, on) =
 
   await $.tool.call(handOver())
 
-  expect(w.asked[0]?.descriptions[1]).toStartWith('A new Claude session on api, named after it, starts in a terminal tab')
+  expect(w.asked[0]?.descriptions[2]).toStartWith('A new Claude session on api, named after it, starts in a terminal tab')
 })
 
 test('parent_in_name on, the new tab is said and asked to be named after both', { options: { parent_in_name: true } }, async ($, on) => {
@@ -51,7 +51,7 @@ test('parent_in_name on, the new tab is said and asked to be named after both', 
   await $.tool.call(EDIT)
 
   for (const { descriptions } of w.asked) {
-    expect(descriptions[1]).toStartWith('A new Claude session on api, named after this one and it ("… > api"; ')
+    expect(descriptions[2]).toStartWith('A new Claude session on api, named after this one and it ("… > api"; ')
   }
   expect(opened(w).map(c => c.slice(3))).toEqual([
     ['--handed-over-by=web-id', '--parent-in-name'],
@@ -196,7 +196,7 @@ test('undelivered: no focus, and the user is asked again, told which tab and why
 
   expect(opened(w)).toEqual([])
   expect(w.asked[1]?.question).toBe('api (api) could not be reached (gone). Where should the work on api be done?')
-  expect(w.asked[1]?.options).toEqual(['Keep working here', 'Open a new tab', 'Open a new Codex tab'])
+  expect(w.asked[1]?.options).toEqual(CHOICES)
   expect(r.result).toBe(
     'The user wants this done here, in this session. Go ahead with it. ' +
       'The task could not be delivered to the open tab "api (api)" (gone).',
@@ -259,9 +259,9 @@ test('an unreachable tab leaves the others to pick from', async ($, on) => {
 
   expect(w.sent.map(s => s.to)).toEqual(['api-id', 'api2-id'])
   expect(w.asked.map(q => q.options)).toEqual([
-    ['Keep working here', 'Send to an open tab', 'Open a new tab', 'Open a new Codex tab'],
+    CHOICES_WITH_TAB,
     ['api (api)', 'api2 (api)'],
-    ['Keep working here', 'Send to an open tab', 'Open a new tab', 'Open a new Codex tab'],
+    CHOICES_WITH_TAB,
   ])
   expect(opened(w)).toEqual([['focus', 'api2-id']])
   expect(r.result).toStartWith(
@@ -334,7 +334,6 @@ test('with no socket either, the tab is unreachable for the reason its id gave',
 
 const FROM_PLUGIN = { kind: 'peer', plugin: 'cc-tty' } as const
 const HOUR = 60 * 60 * 1000
-const TABS = ['Keep working here', 'Send to an open tab', 'Open a new tab', 'Open a new Codex tab']
 const WORKED = 'Already worked on a task with this session. '
 
 /** The tab question's options, as asked after "Send to an open tab". */
@@ -494,8 +493,8 @@ test('"Send to an open tab" names the linked session', async ($, on) => {
 
   await $.tool.call(handOver())
 
-  expect(w.asked[0]?.options).toEqual(TABS)
-  expect(w.asked[0]?.descriptions[1]).toBe(
+  expect(w.asked[0]?.options).toEqual(CHOICES_WITH_TAB)
+  expect(w.asked[0]?.descriptions[2]).toBe(
     'Pick one of the 2 Claude sessions open on api, api2 (api) first: it already worked on a task with this session. ' +
       'It gets the task, and its tab comes to the front.',
   )
@@ -506,7 +505,7 @@ test('"Send to an open tab" says the one tab open is linked', async ($, on) => {
 
   await $.tool.call(handOver())
 
-  expect(w.asked[0]?.descriptions[1]).toBe(
+  expect(w.asked[0]?.descriptions[2]).toBe(
     'The Claude session open on api (api (api), which already worked on a task with this session) gets the task, ' +
       'and its tab comes to the front.',
   )
@@ -515,12 +514,12 @@ test('"Send to an open tab" says the one tab open is linked', async ($, on) => {
 const CODEX = 'Open a new Codex tab'
 
 test('mixed agents show the Claude recipient and the Codex destination before sending', async ($, on) => {
-  const w = world(on, { sessions: [tab('api')], codexOpen: true, answers: ['Keep working here'] })
+  const w = world(on, { sessions: [tab('api')], codexOpen: true, answers: ['Open a new tab', undefined] })
   await $.tool.call(handOver())
-  expect(w.asked[0]?.options).toEqual(TABS)
-  expect(w.asked[0]?.descriptions[1]).toContain('Claude session open on api')
-  expect(w.asked[0]?.descriptions[3]).toContain(`Start Codex CLI in ${API}`)
-  expect(w.asked[0]?.descriptions[3]).toContain('cannot take a task now')
+  expect(w.asked[0]?.options).toEqual(CHOICES_WITH_TAB)
+  expect(w.asked[0]?.descriptions[2]).toContain('Claude session open on api')
+  expect(w.asked[1]?.descriptions[1]).toContain(`Start Codex CLI in ${API}`)
+  expect(w.asked[1]?.descriptions[1]).toContain('cannot take a task now')
   expect(w.sent).toEqual([])
 })
 
@@ -567,7 +566,7 @@ test('a task goes to an open Codex tab as its next turn, and Claude is told no r
 
   const r = await $.tool.call(handOver(undefined, prompt))
 
-  expect(w.asked[0]?.descriptions[1]).toBe(
+  expect(w.asked[0]?.descriptions[2]).toBe(
     'The Codex session open on api (api (api)) gets the task, and its tab comes to the front. Codex cannot report back here.',
   )
   expect(opened(w)).toEqual([['start-turn', 'api-id', `--prompt=${HEADING}\n\n${prompt}`], ['focus', 'api-id']])
@@ -584,7 +583,7 @@ test('open Claude and Codex tabs are offered together under their names', async 
 
   await $.tool.call(handOver())
 
-  expect(w.asked[0]?.descriptions[1]).toBe(
+  expect(w.asked[0]?.descriptions[2]).toBe(
     'Pick one of the 2 sessions open on api. It gets the task, and its tab comes to the front. Codex cannot report back here.',
   )
   expect(w.asked[1]?.question).toBe('Which session on api should get the task?')
@@ -601,7 +600,7 @@ test('a task the Codex daemon does not take is told, and the user asked again', 
   expect(w.asked[1]?.question).toBe(
     'api (api) could not be reached (start-turn failed). Where should the work on api be done?',
   )
-  expect(w.asked[1]?.options).toEqual(['Keep working here', 'Open a new tab', CODEX])
+  expect(w.asked[1]?.options).toEqual(CHOICES)
   expect(opened(w).map(args => args[0])).toEqual(['start-turn'])
   expect(r.result).toContain('could not be delivered to the open tab "api (api)" (start-turn failed).')
 })

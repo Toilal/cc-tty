@@ -6,6 +6,7 @@ import { drawAbove, drawHint } from './band'
 import { bandModel } from './band-model'
 import type { Announced, Walked } from './band-model'
 import { inSupportedTerminal } from './cli'
+import { noteUserText } from './context'
 import {
   asksHandOver,
   handedOverDenial,
@@ -101,6 +102,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
+    s.interactive = e.isInteractive
     if (o.autoName) noteStart($, s, { interactive: e.isInteractive })
     if (await asksHandOver($, o).catch(() => true)) await registerHandOverTool($)
     await registerReportTool($)
@@ -177,10 +179,17 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', ($, e, next) => {
     if (!e.command && !e.isMeta) s.lastPrompt = e.text
+    noteUserText(s, e.origin, e.isMeta)
     s.edits++
     s.draftEmpty = true
     return next(e)
    }).catch(($, e, next) => next(e))
+
+  // A prompt typed over a running turn joins the conversation later than it is submitted.
+  on('session.append', { door: ['prompt', 'command', 'delivery', 'attachment'] }, ($, e, next) => {
+    if (e.agentId === undefined) noteUserText(s, e.origin, e.message.isMeta)
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   // A task handed over by an open tab arrives as a message: the session it names is
   // remembered, for report_back to deliver to; a report's sender, for the hand-over
