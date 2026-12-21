@@ -1,17 +1,67 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shlex
 import subprocess
 import sys
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from pathlib import Path
 
-from cc_tty import agents, layout, locks, registry, restore, runs, terminals
+from cc_tty import (
+    agents,
+    layout,
+    locks,
+    names,
+    naming,
+    registry,
+    repos,
+    restore,
+    runs,
+    sessions,
+    terminals,
+)
 from cc_tty.commands import _selection
 
 # Above what the tabs of a large restore take to open, one after the other.
 LOCK_TIMEOUT = 45.0
+# What a daemon started here would keep of this session, and give its hooks.
+_OWN_ENV = ("CLAUDE", "CODEX_", "CC_TTY_", "GHOSTTY_SURFACE_ID")
+
+
+def _start_daemons(candidates: list[restore.Candidate]) -> None:
+    """Start the shared daemon of each Codex home about to need it; where it does not
+    start, its conversations run on a server of their own."""
+    for home in {c.config_dir for c in candidates if c.shared and c.config_dir}:
+        env = {k: v for k, v in os.environ.items() if not k.startswith(_OWN_ENV)}
+        try:
+            naming.start_daemon(
+                agents.launch("codex", shared=True), {**env, "CODEX_HOME": home}
+            )
+        except (OSError, subprocess.SubprocessError):
+            for c in candidates:
+                if c.shared and c.config_dir == home:
+                    c.shared = False
+                    print(
+                        f"{c.label}: Codex's shared daemon did not start, "
+                        "resumed with --no-daemon",
+                        file=sys.stderr,
+                    )
+
+
+def _name_codex(candidates: list[restore.Candidate], live: list[str | None]) -> None:
+    """Each Codex tab comes back under the name it had, unless a session that runs, or
+    another one restored, has it: one cc-tty gave then takes the next number."""
+    claude = {c.title for c in candidates if c.agent != "codex"}
+    codex = [c for c in candidates if c.agent == "codex"]
+    taken = names.taken([*live, *claude])
+    had = {c.title for c in codex}
+    for c in codex:
+        base = runs.clean_name(repos.name_for(c.cwd)) or "session"
+        stem = names.stem(c.title, base) if c.title else base
+        if stem and (not c.title or c.title in taken):
+            c.title = names.unique(stem, {*taken, *had})
+        taken.add(str(c.title))
 
 
 def _record_for(candidate: restore.Candidate) -> runs.RunRecord:
@@ -24,8 +74,8 @@ def _record_for(candidate: restore.Candidate) -> runs.RunRecord:
         record = runs.create(
             "codex",
             candidate.cwd,
-            shlex.join(agents.resume("codex", candidate.session_id)),
-            name=candidate.title or f"codex-{Path(candidate.cwd).name}",
+            shlex.join(agents.resume("codex", candidate.session_id, candidate.shared)),
+            name=candidate.title,
             session_id=candidate.session_id,
             config_dir=candidate.config_dir,
             save=False,
@@ -131,11 +181,11 @@ def _restore(args: argparse.Namespace) -> int:
                 try:
                     agents.resume("codex", c.session_id)
                 except OSError as error:
-                    print(f"skipped {c.session_id}: {error}", file=sys.stderr)
+                    print(f"skipped {c.label}: {error}", file=sys.stderr)
                     continue
             candidates.append(c)
         else:
-            print(f"skipped {c.session_id}: {c.cwd} no longer exists", file=sys.stderr)
+            print(f"skipped {c.label}: {c.cwd} no longer exists", file=sys.stderr)
     if not candidates:
         print("No interrupted session to restore.")
         return 0
@@ -149,7 +199,12 @@ def _restore(args: argparse.Namespace) -> int:
     threads = {c.session_id for c in candidates if c.agent == "codex"}
     aliases = {}
     if threads:
-        saved = [registry.get(key) for key in threads]
+        saved = [r for key in threads if (r := registry.get(key))]
+        for record in saved:
+            if record.claude_pid and record.proc_start:
+                # Snapshots taken before its conversation was known.
+                own = agents.codex_tab(record.claude_pid, record.proc_start)
+                aliases[own] = record.session_id
         for tab in runs.all_records():
             if tab.kind != "command":
                 continue
@@ -157,7 +212,7 @@ def _restore(args: argparse.Namespace) -> int:
                 if tab.session_id in threads:
                     aliases[tab.key] = tab.session_id
                 continue
-            matches = [r.session_id for r in saved if r and runs.hosted_codex(tab, r)]
+            matches = [r.session_id for r in saved if runs.hosted_codex(tab, r)]
             if len(matches) == 1:
                 aliases[tab.key] = matches[0]
     windows = layout.arrange(candidates, lambda c: c.session_id, aliases=aliases)
@@ -173,7 +228,15 @@ def _restore(args: argparse.Namespace) -> int:
     if target == "print" or args.dry_run:
         print("\n".join(_print_line(c) for c in layout.flatten(windows)))
         return 0
-    records = [[_record_for(c) for c in w] for w in windows]
+    _start_daemons(candidates)
+    # Read before the lock, which names a Codex tab found nameless too.
+    live = [s.name for s in sessions.live()]
+    with ExitStack() as stack:
+        # Named all the same when another command holds the lock.
+        with suppress(OSError):
+            stack.enter_context(names.allocation_lock())
+        _name_codex(candidates, live)
+        records = [[_record_for(c) for c in w] for w in windows]
     commands = [[runs.tab_command(r) for r in w] for w in records]
     here: list[str] = []
     elsewhere = commands

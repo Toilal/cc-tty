@@ -9,7 +9,7 @@ import tempfile
 from dataclasses import InitVar, dataclass
 from pathlib import Path
 
-from cc_tty import agents, claude, codex_tabs, procs, registry, repos
+from cc_tty import agents, claude, codex_tabs, codex_title, procs, registry, repos
 
 
 @dataclass
@@ -29,11 +29,18 @@ class Session:
     agent: agents.Agent = "claude"
     launch_id: InitVar[str | None] = None
     of_daemon: InitVar[bool] = False
+    shows: InitVar[codex_title.Title | None] = None
 
-    def __post_init__(self, launch_id: str | None, of_daemon: bool) -> None:
-        # Private transient identity, never included in ps or route output.
+    def __post_init__(
+        self,
+        launch_id: str | None,
+        of_daemon: bool,
+        shows: codex_title.Title | None,
+    ) -> None:
+        # Private and transient, never included in ps or route output.
         self.launch = launch_id
         self.shared = of_daemon
+        self.title = shows
 
 
 def known_config_dirs() -> list[str | None]:
@@ -96,6 +103,7 @@ def live(*, selected_pid: int | None = None) -> list[Session]:
                 agent="codex",
                 launch_id=tab.launch,
                 of_daemon=tab.shared,
+                shows=tab.title,
             )
     return sorted(found.values(), key=lambda s: (s.repo or s.cwd, s.name or ""))
 

@@ -126,7 +126,9 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   their working directory and start time. For those, it also reads the names of your
   Codex conversations (`session_index.jsonl`) and asks Codex's shared daemon, over
   its local socket, which conversations it runs: their directory, creation time and
-  name, and whether a turn is at work in them or waits for you.
+  name, and whether a turn is at work in them or waits for you. `restore` looks for the
+  file of each Codex conversation it reopens, by its name under `$CODEX_HOME/sessions`,
+  and reads its first line.
   When Claude lists interrupted sessions for you, it is shown a short excerpt of each
   one's last prompt and reply, for the sessions of its own Claude account only: of
   your other accounts' sessions, it sees when they were last active, not what they
@@ -134,10 +136,12 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
 - **What it stores:** session, tab, layout and session state records in its state
   directory: `~/.local/state/cc-tty/` on Linux, `~/Library/Application
   Support/cc-tty/` on macOS, `$XDG_STATE_HOME/cc-tty/` when that is set.
-  The name given to each Codex tab is kept with its process, until it ends. The Codex
-  plugin's hooks add the state of each conversation (thread and turn IDs, dates, the
-  daemon's process), and the last values of `notify`, `auto_switch` and
-  `auto_switch_delay` are kept for the Codex tabs.
+  The name given to each Codex tab is kept with its process, until it ends. A record of
+  each Codex tab is kept too, for `restore`: its name, directory, Codex home,
+  conversation id and the path of its file, process and terminal, and whether it runs
+  on Codex's shared daemon. The Codex plugin's hooks add the state of each conversation
+  (thread and turn IDs, dates, the daemon's process), and the last values of `notify`,
+  `auto_switch` and `auto_switch_delay` are kept for the Codex tabs.
   A session's record also keeps the plugin's options, its version and the path of
   the transcript. A tab's record holds the command the tab runs, and the first prompt
   of a Claude tab or a Codex tab, including a task handed over. Claude's prompt is
@@ -159,7 +163,7 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   `osascript`, `ioreg` (idle time), `ps` and `sysctl` (boot time) on macOS; `claude`
   to start or resume Claude sessions, `codex --no-daemon` for a new Codex tab
   (with Node for npm installations), `codex app-server daemon start` for a tab of
-  the shared daemon opened by `cc-tty codex` or the `codex-shell` function, and shell commands through your
+  the shared daemon opened by `cc-tty codex`, `restore` or the `codex-shell` function, and shell commands through your
   login shell (`$SHELL -l`). Once a command tab's command ends, its shell starts with
   rc files cc-tty writes to its state directory (bash `--rcfile`, zsh `ZDOTDIR`),
   which load yours, put the command in the history and keep the tab's title (`■

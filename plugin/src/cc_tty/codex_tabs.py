@@ -4,7 +4,6 @@ guessed, and its name in the list both agents share."""
 from __future__ import annotations
 
 import json
-import re
 import time
 from collections import Counter
 from contextlib import suppress
@@ -13,7 +12,18 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from cc_tty import agents, codex, codex_config, codex_daemon, names, procs, repos, runs
+from cc_tty import (
+    agents,
+    codex,
+    codex_config,
+    codex_daemon,
+    codex_title,
+    names,
+    procs,
+    registry,
+    repos,
+    runs,
+)
 
 DAEMON_SECONDS = 1.0
 # How often the daemon is asked about a tab whose conversation is not known, or not
@@ -33,19 +43,24 @@ class Tab:
     cwd: str
     home: Path
     terminal_id: str | None
+    terminal: str | None = None
     client: procs.CodexClient | None = None
     launch: str | None = None
     thread: str | None = None
     name: str = ""
     # Its conversation still has the name cc-tty gave it in another tab.
     misnamed: bool = False
+    # The conversation several tabs claim, tied to none.
+    contested: str | None = None
+    # The name Codex lists its conversation under.
+    listed: str | None = None
+    title: codex_title.Title | None = None
     entry: dict[str, Any] = field(default_factory=dict)
 
     @property
     def own_id(self) -> str:
         """What the tab goes by until its conversation is known."""
-        start = re.sub(r"[^0-9A-Za-z]", "", self.start)
-        return f"{agents.CODEX_TAB_PREFIX}{self.pid}-{start}"
+        return agents.codex_tab(self.pid, self.start)
 
     @property
     def session_id(self) -> str:
@@ -122,6 +137,13 @@ def tabs(live: list[str | None]) -> list[Tab]:
     _identify(found)
     _name(found, live)
     _show(found)
+    for tab in found:
+        tab.title = _title(tab)
+    _record(found)
+    ended = names.ended()
+    gone = [registry.note_gone(e["recorded"], e["pid"], e["start"]) for e in ended]
+    if any(gone):
+        runs.settle_later()
     entries = [
         {
             **tab.entry,
@@ -136,7 +158,7 @@ def tabs(live: list[str | None]) -> list[Tab]:
         for tab in found
     ]
     changed = [e for e in entries if e != before[e["pid"], e["start"]]]
-    if changed:
+    if changed or ended:
         with suppress(OSError):
             names.record(changed)
     return found
@@ -167,6 +189,7 @@ def _found(known: dict[tuple[int, str], dict[str, Any]]) -> list[Tab]:
                 cwd=record.cwd,
                 home=Path(record.config_dir or codex.home()),
                 terminal_id=record.terminal_id,
+                terminal=record.terminal,
                 client=client,
                 launch=record.other.get("launch"),
                 thread=agents.native_id("codex", record.session_id),
@@ -181,6 +204,7 @@ def _found(known: dict[tuple[int, str], dict[str, Any]]) -> list[Tab]:
             cwd=client.cwd,
             home=Path(client.home or Path.home() / ".codex").expanduser().resolve(),
             terminal_id=client.surface,
+            terminal=client.terminal,
             client=client,
         )
         for client in clients.values()
@@ -193,7 +217,7 @@ def _found(known: dict[tuple[int, str], dict[str, Any]]) -> list[Tab]:
     claims = Counter(tab.thread for tab in others)
     for tab in others:
         if tab.thread in owned or claims[tab.thread] > 1:
-            tab.thread = None
+            tab.contested, tab.thread = tab.thread, None
     found += others
     for tab in found:
         tab.entry = dict(known.get((tab.pid, tab.start), {}))
@@ -300,7 +324,7 @@ def _name(found: list[Tab], live: list[str | None]) -> None:
     unnamed = []
     for tab in found:
         history = titles[tab.home].get(tab.thread or "", [])
-        last = history[-1] if history else None
+        last = tab.listed = history[-1] if history else None
         if "resumed" not in tab.entry and tab.thread:
             tab.entry["resumed"] = bool(history) and tab.thread == tab.resumed
             if last and names.stem(last, _base(tab)):
@@ -378,9 +402,70 @@ def _allocate(found: list[Tab], unnamed: list[Tab], live: list[str | None]) -> N
         taken.add(tab.name)
 
 
+def _command(tab: Tab) -> procs.CodexCommand:
+    return tab.client.command if tab.client else procs.CodexCommand()
+
+
 def _shows_name(tab: Tab) -> bool:
-    command = tab.client.command if tab.client else procs.CodexCommand()
+    command = _command(tab)
     return codex_config.title_shows_name(tab.home, command.profile, command.title)
+
+
+def _title(tab: Tab) -> codex_title.Title:
+    command = _command(tab)
+    items = codex_config.title_items(tab.home, command.profile, command.title)
+    return codex_title.expected(items, tab.listed, repos.tree_name(tab.cwd))
+
+
+def _record(found: list[Tab]) -> None:
+    """Keep a session record of each tab, for `restore` to find after a crash. A tab
+    no longer tied to its conversation, or one of several that claim it, stands for
+    that conversation unless another tab does already: it is restored once."""
+    kept = {tab.session_id for tab in found if tab.thread}
+    for tab in found:
+        before = tab.entry.get("recorded")
+        key: str | None = tab.session_id
+        if tab.thread is None:
+            last = agents.reference("codex", tab.contested) if tab.contested else before
+            if last and not last.startswith(agents.CODEX_TAB_PREFIX):
+                key = None if last in kept else last
+                kept.add(last)
+        # A state directory that cannot be written costs the record, not the tab.
+        with suppress(OSError):
+            if before and before != key:
+                registry.note_left(before, tab.pid, tab.start)
+            if key:
+                _note_open(tab, key)
+            tab.entry["recorded"] = key
+
+
+def _note_open(tab: Tab, key: str) -> None:
+    terminal = procs.terminal_of(tab.pid)
+
+    def rollout() -> str | None:
+        if key.startswith(agents.CODEX_TAB_PREFIX):
+            return None
+        path = codex.rollout(tab.home, agents.native_id("codex", key))
+        return str(path) if path else None
+
+    registry.note_open(
+        registry.SessionRecord(
+            session_id=key,
+            agent="codex",
+            cwd=tab.cwd,
+            config_dir=str(tab.home),
+            claude_pid=tab.pid,
+            proc_start=tab.start,
+            terminal_id=tab.terminal_id,
+            terminal=tab.terminal,
+            terminal_pid=terminal[0] if terminal else None,
+            terminal_start=terminal[1] if terminal else None,
+            started_at=tab.started_at,
+            name=tab.name,
+            shared=tab.shared,
+        ),
+        rollout,
+    )
 
 
 def _show(found: list[Tab]) -> None:
@@ -407,4 +492,4 @@ def _show(found: list[Tab]) -> None:
                         "thread/name/set", threadId=tab.thread, name=tab.name
                     )
                     tab.entry["shown"] = tab.thread
-                    tab.entry["ours"] = tab.name
+                    tab.entry["ours"] = tab.listed = tab.name

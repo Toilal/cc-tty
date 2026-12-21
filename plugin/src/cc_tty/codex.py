@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import time
+from contextlib import suppress
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -17,6 +19,21 @@ def home() -> Path:
         .expanduser()
         .resolve()
     )
+
+
+def rollout(home: Path, thread: str, everywhere: bool = False) -> Path | None:
+    """The file of a conversation, there once it took a turn or a name: in the folder
+    of the day it started, which its id (UUIDv7) tells, else `everywhere`."""
+    days = ["*/*/*"] if everywhere else []
+    with suppress(ValueError, OverflowError, OSError):
+        started = datetime.fromtimestamp((UUID(thread).int >> 80) / 1000)
+        days.insert(0, f"{started:%Y/%m/%d}")
+    for day in days:
+        for suffix in ("jsonl", "jsonl.zst"):
+            found = (home / "sessions").glob(f"{day}/rollout-*-{thread}.{suffix}")
+            if path := next(found, None):
+                return path
+    return None
 
 
 def _index() -> Path:
@@ -191,6 +208,7 @@ def record(payload: dict[str, Any], received: int | None = None) -> None:
             terminal_pid=owner[0] if owner else None,
             terminal_start=owner[1] if owner else None,
             start_source=payload.get("source"),
+            shared=False,
         )
         if current and current.session_id == key:
             session.started_at = current.started_at
@@ -198,6 +216,8 @@ def record(payload: dict[str, Any], received: int | None = None) -> None:
         # A manual resume may replace the only evidence for an old layout
         # key. Preserve the association before replacing its terminal metadata.
         previous = registry.get(key)
+        if previous and (previous.claude_pid, previous.proc_start) == (pid, start):
+            session.name = previous.name
         if previous and (
             previous.terminal_id,
             previous.terminal_pid,

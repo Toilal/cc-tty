@@ -23,7 +23,7 @@ Features:
 - tabs, windows and panes from one request (`open-tab`, `open-tabs`, `split`), and
   `run_in_terminal`: a command that keeps running or needs the user offered a pane or
   a tab;
-- remember Claude sessions and the tabs cc-tty opens, and reopen the ones a crash
+- remember Claude and Codex sessions and the tabs cc-tty opens, and reopen the ones a crash
   or a kill interrupted, in their windows and tab order, each on its own account.
 
 `README.md` is the user-facing pitch (also the PyPI page: absolute links only), the site
@@ -116,10 +116,12 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   - `agents.py` — session keys and launch and resume arguments for each agent
   - `names.py` — the one list of tab names of both agents: those taken, the lock
     held while one is given, and the names given to processes (`names.json`).
-  - `naming.py` — name a fresh Codex thread before its interactive resume
+  - `naming.py` — name a fresh Codex thread before its interactive resume, start
+    Codex's shared daemon
   - `codex_tabs.py` — every Codex tab, found from its process, hooks or not: its
-    conversation (told by its command line or the daemon, never guessed) and its
-    name.
+    conversation (told by its command line or the daemon, never guessed), its
+    name and the session record each look keeps of it.
+  - `codex_title.py` — what Codex writes in a tab's title, by its configuration.
   - `codex_config.py` — the status line and title items of Codex's configuration.
   - `codex_daemon.py` — requests to Codex's shared app server (JSON-RPC in a
     WebSocket over its Unix socket).
@@ -501,6 +503,22 @@ Claude Code:
   classifier settles it. Only an `ask` handed up as heard goes to the mode's decider.
 - `$.ui.ask` resolves to the label picked or to the text typed under "Other", and
   rejects when dismissed.
+
+Codex (0.179.0):
+
+- A tab's title is `[spinner] [name | ]project` by default, the items joined with ` | `:
+  idle, `api2 | api`; working, `⠹ api2 | api`. The name is cut to 48 characters and the
+  project to 24, `...` included. The project is the root folder of the git working tree
+  (a linked worktree's own), else the current folder. After the first prompt the name
+  shown is one made from it that no file tells (`session_index.jsonl` gets only the
+  names set and Codex's own titles).
+- `thread/start` writes no rollout; a name or a turn does, at
+  `sessions/YYYY/MM/DD/rollout-<local time>-<id>.jsonl` (or `.jsonl.zst`). Resuming a
+  conversation without one fails (`no rollout found for thread id`).
+- The daemon keeps the conversations of a terminal that went. `codex --remote unix://
+  resume <id>` attaches to one again, while `--no-daemon resume <id>` finds it "open in
+  another app". A client told `--remote unix://` does not start the daemon: `codex
+  app-server daemon start` does, and returns 0 when it already runs.
 
 Multi-account (claude-switch): its `claude` wrapper (`~/.claude-switch/bin/claude`)
 picks `CLAUDE_CONFIG_DIR` from the cwd when the variable is unset, unless

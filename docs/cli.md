@@ -46,9 +46,9 @@ For example,
 keeps your chosen field. The launcher writes no configuration file. Changing
 the items during the session or replacing the provider prevents verification.
 Explicit `--remote` and `--no-daemon` options
-pass through without this shared navigation path. The launcher does not add crash restore. A tab opened by typing `codex` is listed,
-focused and closed like any other: the launcher adds the keyboard navigation, and
-follows a `/new` or a `/resume` made in the tab.
+pass through without this shared navigation path. A tab opened by typing `codex` is listed,
+focused and closed like any other, and a crash [restores it](#codex-tabs): the launcher
+adds the keyboard navigation, and follows a `/new` or a `/resume` made in the tab.
 
 ### `ps`
 
@@ -223,7 +223,7 @@ the session's hooks belong to that tab. Use the same flag when starting Codex
 by hand. Fresh sessions use the local app server to create and name a thread
 before resuming its UUID with a spinner and thread name in the title. This
 changes no global settings. If naming fails, follow the recovery command
-in the tab to resume the known UUID or launch manually. Restore skips naming.
+in the tab to resume the known UUID or launch manually. A restored tab keeps the name it had.
 
 Use `--prompt=--example` for a prompt starting with a dash. The launcher passes it
 as one argument after `--` and clears it from the private run record at startup.
@@ -313,19 +313,41 @@ On Linux, `split` needs one `config-file` include line in Ghostty's config, whic
 options. See [how restoring works](how-it-works.md#remembering-sessions) for what
 counts as interrupted and for `--scan`.
 
-For Codex CLI 0.172.0, enable the [Codex hooks](../README.md#optional-codex-cli-tracking) and start manual
-sessions with `codex --no-daemon`. After a Ghostty crash, cc-tty reopens each
-recorded thread once with `codex --no-daemon resume UUID` in its repository and
-original `CODEX_HOME`. A session without an end event joins the batch only if
-its recorded Ghostty process is gone too. For an uncertain exit, select the
-full `codex_…` ID explicitly. Use `--closed` for deliberate exits.
+### Codex tabs
 
-Codex threads need their original rollout file under `CODEX_HOME/sessions`.
-If the file is absent or mismatched, recover it from backup before retrying.
-If Codex or its Node runtime is missing, restore the executable on `PATH`.
-Other tabs can still reopen. cc-tty never retries the launch prompt or picks
-the latest Codex thread. A fresh tab may have no ID until its first turn.
-For reliable recovery use `--agent codex`. For `--run`, the hook links the
+Codex tabs come back with Claude's, in the same windows and order, whether they were
+opened by cc-tty or by typing `codex`, with the
+[Codex hooks](../README.md#optional-codex-cli-tracking) or without (tested with Codex
+0.179.0). Each resumes its own conversation, by its ID, in its directory, on its
+`CODEX_HOME`, under the name it had, and as it was started:
+
+- on Codex's shared daemon, with `codex --remote unix://`, the title showing the name.
+  `restore` starts the daemon first when it does not run; if it does not start, the tab
+  is resumed with `--no-daemon` and `restore` says so;
+- with `--no-daemon`, on a server of its own. So is a tab recorded by a version of
+  cc-tty that did not note how Codex ran.
+
+A name taken since by a running session is replaced by the next free number, unless
+you chose it. A conversation open in another tab is not opened again; one only the
+daemon still holds is. A Codex tab gone while Ghostty still runs was closed: use
+`--closed`. For an uncertain exit (no Ghostty process recorded), select the full
+`codex_…` ID explicitly.
+
+A tab that cannot be resumed is skipped, with its name and the reason, and the others
+reopen:
+
+- `its Codex conversation was never known`: [cc-tty never guesses](how-it-works.md#one-list-of-names)
+  which conversation a tab shows. `codex resume` in the tab's directory lists them;
+- `no turn was ever taken in its Codex conversation`: Codex kept nothing to resume;
+- `no matching file of its Codex conversation in …`: recover the conversation's file
+  under `CODEX_HOME/sessions` from a backup before retrying.
+
+If Codex or its Node runtime is missing, restore the executable on `PATH`. cc-tty never
+retries the launch prompt or picks the latest Codex conversation. After a `/new` or a
+`/resume` that cc-tty [cannot follow](how-it-works.md#one-list-of-names), the tab comes
+back on the conversation it was known by.
+
+For `--run`, the hook links the
 thread to the launcher when it can verify the process ancestry. On older
 installations cc-tty checks for a recorded thread in the same Ghostty
 process and surface during the command's lifetime. When the surface and lifetime match

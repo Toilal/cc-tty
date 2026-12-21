@@ -386,9 +386,8 @@ def run(args: argparse.Namespace) -> int:
                 )
                 key = agents.reference("codex", thread)
                 runs.follow(run_id, key, record.config_dir)
-                if shared:
-                    argv += ["--remote", "unix://"]
-                argv += ["-c", naming.TITLE, "resume", thread]
+                argv += naming.ATTACHED if shared else ("-c", naming.TITLE)
+                argv += ["resume", thread]
             except OSError as error:
                 print(f"cc-tty: {error}", file=sys.stderr)
                 return failed_launch()

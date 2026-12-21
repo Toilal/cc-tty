@@ -74,6 +74,20 @@ def given() -> list[dict[str, Any]]:
     return _entries(state.read_json(_path()))
 
 
+def ended() -> list[dict[str, Any]]:
+    """The Codex tabs whose process is gone, until the list is next written."""
+    data = state.read_json(_path())
+    return [
+        entry
+        for entry in (data if isinstance(data, list) else [])
+        if isinstance(entry, dict)
+        and isinstance(entry.get("recorded"), str)
+        and isinstance(entry.get("pid"), int)
+        and isinstance(entry.get("start"), str)
+        and not procs.is_alive(entry["pid"], entry["start"])
+    ]
+
+
 def record(entries: list[dict[str, Any]]) -> None:
     """Keep `entries`, each in place of its process's."""
     changed = {(entry["pid"], entry["start"]) for entry in entries}

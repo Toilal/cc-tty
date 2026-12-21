@@ -10,7 +10,7 @@ import functools
 import os
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -76,6 +76,19 @@ class SessionRecord:
     agent: agents.Agent = "claude"
     # Preserve the observation even when Ghostty exits later.
     ambiguous_exit: bool = False
+    # What a look at a Codex tab found: its name, and whether Codex's shared daemon
+    # runs its conversation. None: recorded by a version that did not look.
+    name: str | None = None
+    shared: bool | None = None
+
+    @property
+    def unidentified(self) -> bool:
+        """A Codex tab whose conversation was never known."""
+        return self.session_id.startswith(agents.CODEX_TAB_PREFIX)
+
+    @property
+    def looked_at(self) -> bool:
+        return self.agent == "codex" and self.shared is not None
 
     @property
     def running(self) -> bool:
@@ -182,15 +195,102 @@ def note_lost(session_id: str, lost_at: float | None) -> None:
         if (record.lost_at is None) == (lost_at is None):
             return None
         if record.agent == "codex":
+            identified = record.terminal_pid and record.terminal_start
+            outlived = _outlived_now(record)
             record.ambiguous_exit = lost_at is not None and (
-                not record.terminal_pid
-                or not record.terminal_start
-                or procs.is_alive(record.terminal_pid, record.terminal_start)
+                not identified or (outlived and not record.looked_at)
             )
+            if lost_at is not None and outlived and record.looked_at:
+                # Its terminal has yet to outlive it, from now on.
+                record.lost_at = time.time()
+                return record
         record.lost_at = lost_at
         return record
 
     _update(session_id, lose)
+
+
+def _outlived_now(record: SessionRecord) -> bool:
+    """Whether its terminal runs, asked anew: the watcher outlives terminals."""
+    return bool(
+        record.terminal_pid
+        and record.terminal_start
+        and procs.is_alive(record.terminal_pid, record.terminal_start)
+    )
+
+
+def note_open(seen: SessionRecord, rollout: Callable[[], str | None]) -> None:
+    """Keep the record of a Codex tab found open, `rollout` finding its
+    conversation's file once it has one."""
+
+    def keep(record: SessionRecord | None) -> SessionRecord | None:
+        same = (
+            record is not None
+            and record.claude_pid == seen.claude_pid
+            and record.proc_start == seen.proc_start
+        )
+        now = seen
+        if record is not None:
+            now = replace(seen, transcript_path=record.transcript_path)
+            now.other = {**record.other, **seen.other}
+        if record is not None and same:
+            if (
+                record.end_reason == CLOSED
+                and time.time() - (record.ended_at or 0) < SETTLE_DELAY_SECONDS
+            ):
+                return None
+            now.start_source = record.start_source
+            if record.terminal_pid:
+                # Its terminal gone, a client is another process's child until it ends.
+                now.terminal_pid = record.terminal_pid
+                now.terminal_start = record.terminal_start
+        now.transcript_path = now.transcript_path or rollout()
+        return None if now == record else now
+
+    _update(seen.session_id, keep)
+
+
+def note_left(session_id: str, pid: int, start: str) -> None:
+    """The Codex tab of this process is no longer known by `session_id`: it shows
+    another conversation, or its own is known at last."""
+    if session_id.startswith(agents.CODEX_TAB_PREFIX):
+        _path(session_id).unlink(missing_ok=True)
+        return
+
+    def leave(record: SessionRecord | None) -> SessionRecord | None:
+        if (
+            record is None
+            or record.ended_at is not None
+            or (record.claude_pid, record.proc_start) != (pid, start)
+        ):
+            return None
+        record.ended_at, record.end_reason = time.time(), "resume"
+        return record
+
+    _update(session_id, leave)
+
+
+def note_gone(session_id: str, pid: int, start: str) -> bool:
+    """Date the end of a Codex tab whose process is gone while its terminal runs:
+    closed, once the terminal has outlived it (`settle_closed_tabs`). Whether it
+    did."""
+    noted = False
+
+    def close(record: SessionRecord | None) -> SessionRecord | None:
+        nonlocal noted
+        if (
+            record is None
+            or record.gone_at is not None
+            or (record.claude_pid, record.proc_start) != (pid, start)
+            or not _outlived_now(record)
+        ):
+            return None
+        noted = True
+        record.lost_at = time.time()
+        return record
+
+    _update(session_id, close)
+    return noted
 
 
 def all_records() -> list[SessionRecord]:
@@ -383,27 +483,37 @@ def outlived_by_terminal(
 
 
 def _tab_closed(record: SessionRecord | None, min_age: float) -> bool:
-    return (
-        record is not None
-        and record.end_reason == SIGNALLED
-        and outlived_by_terminal(
-            record.ended_at, record.terminal_pid, record.terminal_start, min_age
-        )
+    if record is None:
+        return False
+    if record.end_reason == SIGNALLED:
+        gone_at = record.ended_at
+    elif record.end_reason is None and record.looked_at and not record.running:
+        gone_at = record.lost_at
+    else:
+        return False
+    return outlived_by_terminal(
+        gone_at, record.terminal_pid, record.terminal_start, min_age
     )
 
 
-def settle_closed_tabs(min_age: float = SETTLE_DELAY_SECONDS) -> None:
-    """Record as closed the sessions whose tab was closed in a running Ghostty."""
+def settle_closed_tabs(min_age: float = SETTLE_DELAY_SECONDS) -> bool:
+    """Record as closed the sessions whose tab was closed in a running Ghostty.
+    Whether some Codex tab went too recently to tell."""
 
     def settle(record: SessionRecord | None) -> SessionRecord | None:
         if record is None or not _tab_closed(record, min_age):
             return None
+        record.ended_at = record.gone_at
         record.end_reason = TAB_CLOSED
         return record
 
+    recent = False
     for record in all_records():
         if _tab_closed(record, min_age):
             _update(record.session_id, settle)
+        elif record.end_reason is None and _tab_closed(record, 0):
+            recent = True
+    return recent
 
 
 def keep_close(previous: SessionRecord, closed: SessionRecord) -> None:

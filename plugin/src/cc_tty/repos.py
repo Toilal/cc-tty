@@ -82,6 +82,13 @@ def name_for(directory: str | Path) -> str:
     return repo_name(root) if root else Path(directory).expanduser().resolve().name
 
 
+def tree_name(directory: str | Path) -> str:
+    """The name of the working tree holding `directory`, a linked worktree's its own,
+    else the directory's."""
+    found = _resolve(directory)
+    return found[1].name if found else Path(directory).expanduser().resolve().name
+
+
 def temp_dirs() -> list[Path]:
     return [Path(d).resolve() for d in {tempfile.gettempdir(), "/tmp", "/var/tmp"}]
 

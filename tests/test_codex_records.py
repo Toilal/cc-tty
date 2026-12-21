@@ -1,0 +1,747 @@
+"""The records kept of Codex tabs, and the restore that reads them."""
+
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import subprocess
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+import pytest
+
+from cc_tty import (
+    agents,
+    codex,
+    codex_tabs,
+    codex_title,
+    layout,
+    names,
+    naming,
+    procs,
+    registry,
+    repos,
+    restore,
+    runs,
+    sessions,
+)
+from cc_tty.cli import main
+from cc_tty.commands import hook
+from tests.test_codex_tabs import (
+    daemon,  # noqa: F401
+    machine,  # noqa: F401
+    titled,
+)
+
+GHOSTTY = 9000
+
+
+@pytest.fixture
+def desk(machine, isolated_home, monkeypatch):  # noqa: F811
+    """A Ghostty holding Codex tabs that can close, or go with it."""
+    monkeypatch.setattr(codex_tabs, "time", time)
+    registry._terminal_alive.cache_clear()
+    desk = SimpleNamespace(
+        terminal="t1",
+        running=True,
+        opened=[],
+        titles=[],
+        repo=machine.repo,
+        home=isolated_home / ".codex",
+        daemons=[],
+        daemon_starts=True,
+    )
+    known = procs.is_alive
+    monkeypatch.setattr(
+        procs,
+        "is_alive",
+        lambda pid, start=None: (
+            desk.running and start == desk.terminal
+            if pid == GHOSTTY
+            else known(pid, start)
+        ),
+    )
+    monkeypatch.setattr(procs, "terminal_of", lambda pid: (GHOSTTY, desk.terminal))
+
+    def start_daemon(command: list[str], env: dict[str, str]) -> None:
+        desk.daemons.append(env["CODEX_HOME"])
+        if not desk.daemon_starts:
+            raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(naming, "start_daemon", start_daemon)
+    backend = SimpleNamespace(
+        available=lambda: True,
+        layout=lambda: desk.titles,
+        open_tabs=lambda commands, target: desk.opened.append(commands),
+        caller_window_tabs=lambda: None,
+    )
+    monkeypatch.setattr("cc_tty.terminals.backend", lambda: backend)
+    binary = isolated_home / "bin" / "codex"
+    binary.parent.mkdir()
+    binary.write_text("#!/bin/sh\n")
+    binary.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{binary.parent}{os.pathsep}{os.environ['PATH']}")
+
+    def client(pid, *args, cwd=desk.repo):
+        machine.client(pid, *args, cwd=cwd, started_at=time.time() - 60 + pid / 100)
+
+    def crash() -> None:
+        machine.alive.clear()
+        desk.running = False
+        registry._terminal_alive.cache_clear()
+
+    def reboot(terminal: str) -> None:
+        desk.running, desk.terminal = True, terminal
+
+    def restored() -> list[list[runs.RunRecord]]:
+        """The tabs opened, per window."""
+        tabs = [r for r in runs.all_records() if r.awaited]
+        return [
+            [next(t for t in tabs if t.run_id in line) for line in window]
+            for window in desk.opened
+        ]
+
+    desk.client, desk.crash, desk.reboot = client, crash, reboot
+    desk.close = machine.alive.pop
+    desk.restored = restored
+    return desk
+
+
+def conversation(desk, turn: bool = True) -> str:
+    thread = str(uuid4())
+    if turn:
+        rollout = desk.home / f"sessions/2026/12/16/rollout-now-{thread}.jsonl"
+        rollout.parent.mkdir(parents=True, exist_ok=True)
+        meta = {"type": "session_meta", "payload": {"id": thread}}
+        rollout.write_text(json.dumps(meta) + "\n")
+    return thread
+
+
+def claude(session_id: str, cwd: Path) -> None:
+    registry.SessionRecord(
+        session_id,
+        str(cwd),
+        started_at=time.time() - 60,
+        claude_pid=2**22 + 1,
+        proc_start="gone",
+        terminal_pid=GHOSTTY,
+        terminal_start="t1",
+    ).save()
+
+
+def record_of(thread: str) -> registry.SessionRecord:
+    record = registry.get(f"codex_{thread}")
+    assert record is not None
+    return record
+
+
+# What is recorded
+
+
+def test_a_look_records_a_hand_typed_codex(desk) -> None:
+    thread = conversation(desk)
+    desk.client(10, "--no-daemon", "resume", thread)
+    sessions.live()
+    record = record_of(thread)
+    assert record.agent == "codex"
+    assert (record.name, record.cwd) == ("api", str(desk.repo))
+    assert (record.config_dir, record.shared) == (str(desk.home), False)
+    assert (record.claude_pid, record.terminal_id) == (10, "0x10")
+    assert (record.terminal_pid, record.terminal_start) == (GHOSTTY, "t1")
+
+
+@pytest.mark.parametrize(
+    ("args", "shared"),
+    [
+        ((), True),
+        (("--no-daemon",), False),
+        (("--remote", "unix://"), True),
+        (("--remote", "ws://host"), False),
+    ],
+)
+def test_the_record_tells_how_codex_ran(desk, args, shared) -> None:
+    thread = conversation(desk)
+    desk.client(10, *args, "resume", thread)
+    sessions.live()
+    assert record_of(thread).shared is shared
+
+
+def test_a_tab_of_an_unknown_conversation_is_recorded_until_it_is_known(
+    desk, monkeypatch
+) -> None:
+    desk.client(10, "--no-daemon")
+    sessions.live()
+    [before] = registry.all_records()
+    assert (before.unidentified, before.name) == (True, "api")
+
+    thread = conversation(desk)
+    desk.client(10, "--no-daemon", "resume", thread)
+    sessions.live()
+    [after] = registry.all_records()
+    assert after.session_id == f"codex_{thread}"
+    assert (after.name, after.started_at) == ("api", pytest.approx(before.started_at))
+
+
+def test_a_tab_that_changes_conversation_leaves_the_other(desk, monkeypatch) -> None:
+    first, second = conversation(desk), conversation(desk)
+    desk.client(10, "--no-daemon", "resume", first)
+    sessions.live()
+    told = registry.replace(record_of(first), session_id=f"codex_{second}")
+    monkeypatch.setattr(codex, "live", lambda: [told])
+    sessions.live()
+    assert record_of(first).end_reason == "resume"
+    assert record_of(second).running
+
+
+@pytest.mark.parametrize("clients", [1, 2])
+def test_records_are_written_only_when_they_change(desk, clients) -> None:
+    thread = conversation(desk)
+    for pid in range(10, 10 + clients):
+        desk.client(pid, "--no-daemon", "resume", thread)
+    sessions.live()
+    sessions.live()
+
+    def written() -> list[int]:
+        return [f.stat().st_mtime_ns for f in registry.sessions_dir().glob("*.json")]
+
+    before = written()
+    sessions.live()
+    assert written() == before
+
+
+def test_a_hook_keeps_what_a_look_found(desk, monkeypatch) -> None:
+    thread = conversation(desk)
+
+    def start() -> None:
+        codex.record(
+            {
+                "hook_event_name": "SessionStart",
+                "session_id": thread,
+                "cwd": str(desk.repo),
+                "source": "resume",
+            }
+        )
+
+    monkeypatch.setattr(procs, "codex_tui", lambda: (10, "start 10"))
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "0x10")
+    monkeypatch.setenv("TERM_PROGRAM", "ghostty")
+    monkeypatch.setenv("CODEX_HOME", str(desk.home))
+    desk.client(10, "--no-daemon", "resume", thread)
+    start()
+    assert (record_of(thread).name, record_of(thread).shared) == (None, False)
+    sessions.live()
+    start()
+    assert (record_of(thread).name, record_of(thread).shared) == ("api", False)
+
+
+@pytest.mark.parametrize("terminal", [True, False])
+def test_a_snapshot_records_the_tabs(desk, monkeypatch, terminal) -> None:
+    from cc_tty import terminals
+
+    monkeypatch.setattr(terminals.backend(), "available", lambda: terminal)
+    desk.client(10, "--no-daemon", "resume", thread := conversation(desk))
+    main(["snapshot"])
+    assert record_of(thread).name == "api"
+
+
+@pytest.mark.parametrize(
+    ("event", "looks"), [("SessionStart", 1), ("Stop", 1), ("UserPromptSubmit", 0)]
+)
+def test_a_codex_hook_looks_at_the_tabs(monkeypatch, event, looks) -> None:
+    started = []
+    monkeypatch.setattr(hook, "_snapshot_soon", lambda: started.append(1))
+    monkeypatch.setattr(
+        "sys.stdin",
+        SimpleNamespace(read=lambda: json.dumps({"hook_event_name": event})),
+    )
+    assert main(["hook", "codex"]) == 0
+    assert len(started) == looks
+
+
+# Closed or interrupted
+
+
+def test_a_crash_reopens_claude_and_codex_once_each(desk, capsys) -> None:
+    claude("one", desk.repo)
+    local, shared = conversation(desk), conversation(desk)
+    desk.client(10, "--no-daemon", "resume", local)
+    desk.client(11, "resume", shared)
+    sessions.live()
+    desk.crash()
+    desk.reboot("t2")
+    for _ in range(2):
+        assert main(["restore", "--target", "new-window"]) == 0
+    [tabs] = desk.restored()
+    commands = {t.session_id: shlex.split(t.command)[1:] for t in tabs}
+    assert commands.pop("one")
+    assert commands == {
+        f"codex_{local}": ["--no-daemon", "resume", local],
+        f"codex_{shared}": [*naming.ATTACHED, "resume", shared],
+    }
+
+
+@pytest.mark.parametrize("looked", [True, False])
+def test_a_tab_closed_on_purpose_is_only_offered_closed(desk, capsys, looked) -> None:
+    closed, kept = conversation(desk), conversation(desk)
+    desk.client(10, "resume", closed)
+    desk.client(11, "resume", kept)
+    sessions.live()
+    desk.close(10)
+    if looked:
+        sessions.live()
+        assert record_of(closed).lost_at
+        registry.settle_closed_tabs(0)
+        desk.crash()
+        desk.reboot("t2")
+    main(["restore", "--all", "--dry-run"])
+    out = capsys.readouterr().out
+    assert closed not in out
+    assert (kept in out) == looked
+    main(["restore", "--closed", "--dry-run"])
+    out = capsys.readouterr().out
+    assert closed in out
+    assert kept not in out
+
+
+def test_a_tab_gone_just_before_its_terminal_went_with_it(desk, capsys) -> None:
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.close(10)
+    sessions.live()
+    runs.settle_closed_tabs()
+    assert record_of(thread).end_reason is None
+    desk.crash()
+    main(["restore", "--dry-run"])
+    assert thread in capsys.readouterr().out
+
+
+def test_a_tab_just_gone_is_settled_later(desk, monkeypatch) -> None:
+    later = []
+    monkeypatch.setattr(runs, "settle_later", lambda: later.append(1))
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.close(10)
+    sessions.live()
+    sessions.live()
+    assert later == [1]
+    restore.settle()
+    assert later == [1, 1]
+    monkeypatch.setattr(registry, "SETTLE_DELAY_SECONDS", 0)
+    restore.settle(min_age=0)
+    record = record_of(thread)
+    assert record.end_reason == registry.TAB_CLOSED
+    assert record.ended_at == record.lost_at
+    assert later == [1, 1]
+
+
+def test_a_look_forgets_the_tabs_gone(desk) -> None:
+    desk.client(10, "resume", conversation(desk))
+    sessions.live()
+    desk.close(10)
+    sessions.live()
+    assert names.ended() == []
+
+
+def test_a_look_after_a_crash_leaves_its_date_to_the_batch(desk) -> None:
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.crash()
+    sessions.live()
+    assert record_of(thread).lost_at is None
+
+
+@pytest.mark.parametrize(("min_age", "reason"), [(0, registry.TAB_CLOSED), (10, None)])
+def test_a_tab_no_look_saw_go_is_closed_once_its_terminal_outlives_it(
+    desk, min_age, reason
+) -> None:
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.close(10)
+    names.record([])
+    before = time.time()
+    restore.settle(min_age)
+    record = record_of(thread)
+    assert record.end_reason == reason
+    assert (record.lost_at or 0) >= before
+
+
+def test_a_conversation_the_daemon_still_holds_is_reopened(
+    desk,
+    daemon,  # noqa: F811
+    capsys,
+) -> None:
+    thread = daemon.thread(desk.repo, created_at=time.time() - 58)
+    conversation_file = desk.home / f"sessions/2026/12/16/rollout-now-{thread}.jsonl"
+    conversation_file.parent.mkdir(parents=True)
+    meta = {"type": "session_meta", "payload": {"id": thread}}
+    conversation_file.write_text(json.dumps(meta) + "\n")
+    desk.client(10)
+    sessions.live()
+    assert record_of(thread).shared
+    desk.crash()
+    desk.reboot("t2")
+    assert main(["restore", "--target", "new-window"]) == 0
+    [[tab]] = desk.restored()
+    assert tab.session_id == f"codex_{thread}"
+
+
+@pytest.mark.parametrize("args", [("resume",), ("--no-daemon", "resume")])
+def test_a_conversation_open_in_another_tab_is_not_opened_again(
+    desk, capsys, args
+) -> None:
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.crash()
+    desk.reboot("t2")
+    desk.client(20, *args, thread)
+    assert main(["restore", "--target", "new-window"]) == 0
+    assert desk.opened == []
+
+
+def test_two_tabs_on_one_conversation_come_back_as_one(desk, capsys) -> None:
+    thread = conversation(desk)
+    desk.client(10, "resume", thread)
+    desk.client(11, "resume", thread)
+    sessions.live()
+    sessions.live()
+    assert [r.session_id for r in registry.all_records()] == [f"codex_{thread}"]
+    desk.crash()
+    main(["restore", "--dry-run"])
+    assert capsys.readouterr().out.count(f"resume {thread}") == 1
+
+
+# Resuming
+
+
+def test_the_daemon_is_started_once_per_codex_home(desk) -> None:
+    for pid in (10, 11):
+        desk.client(pid, "resume", conversation(desk))
+    desk.client(12, "--no-daemon", "resume", conversation(desk))
+    sessions.live()
+    desk.crash()
+    main(["restore", "--dry-run"])
+    assert desk.daemons == []
+    main(["restore", "--target", "new-window"])
+    assert desk.daemons == [str(desk.home)]
+
+
+def test_without_a_daemon_to_start_the_tab_runs_alone(desk, capsys) -> None:
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.crash()
+    desk.daemon_starts = False
+    assert main(["restore", "--target", "new-window"]) == 0
+    [[tab]] = desk.restored()
+    assert shlex.split(tab.command)[1:] == ["--no-daemon", "resume", thread]
+    err = capsys.readouterr().err
+    assert f"api (codex_{thread})" in err
+    assert "--no-daemon" in err
+
+
+def test_the_printed_command_starts_the_daemon_first(desk, capsys) -> None:
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.crash()
+    main(["restore", "--target", "print"])
+    steps = capsys.readouterr().out.strip().split(" && ")
+    assert steps[0] == f"cd {desk.repo}"
+    assert steps[1].endswith("codex app-server daemon start >/dev/null")
+    assert shlex.split(steps[2])[2:] == [*naming.ATTACHED, "resume", thread]
+    assert all(s.startswith(f"CODEX_HOME={desk.home} ") for s in steps[1:])
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("unknown", "its Codex conversation was never known"),
+        ("no turn", "no turn was ever taken"),
+        ("gone", "no matching file of its Codex conversation"),
+    ],
+)
+def test_a_tab_that_cannot_come_back_is_named_with_the_reason(
+    desk, capsys, case, reason
+) -> None:
+    good = conversation(desk)
+    desk.client(10, "--no-daemon", "resume", good)
+    bad = conversation(desk, turn=case == "gone")
+    desk.client(11, "--no-daemon", *([] if case == "unknown" else ["resume", bad]))
+    sessions.live()
+    if case == "gone":
+        registry._update(
+            f"codex_{bad}",
+            lambda r: registry.replace(
+                r, transcript_path=str(next(desk.home.rglob(f"*{bad}*")))
+            ),
+        )
+        next(desk.home.rglob(f"*{bad}*")).unlink()
+    desk.crash()
+    assert main(["restore", "--dry-run"]) == 0
+    output = capsys.readouterr()
+    assert [
+        line for line in output.err.splitlines() if "api2" in line and reason in line
+    ]
+    assert good in output.out
+    assert len(output.out.splitlines()) == 1
+
+
+def test_an_unknown_tab_a_command_opened_is_left_to_the_command(desk, capsys) -> None:
+    run = runs.create("command", str(desk.repo), "codex --no-daemon")
+    run.pid = 2**22 + 1
+    run.created_at = time.time() - 100
+    run.terminal_id, run.terminal_pid, run.terminal_start = "0x10", GHOSTTY, "t1"
+    run.save()
+    desk.client(10, "--no-daemon")
+    sessions.live()
+    desk.crash()
+    main(["restore", "--dry-run"])
+    output = capsys.readouterr()
+    assert "codex --no-daemon" in output.out
+    assert "never known" not in output.err
+
+
+# Names
+
+
+def test_each_comes_back_under_the_name_it_had(desk, isolated_home) -> None:
+    claude("one", desk.repo)
+    api, web = conversation(desk), conversation(desk)
+    titled(isolated_home, (web, "my own name"))
+    desk.client(10, "--no-daemon", "resume", api)
+    desk.client(11, "--no-daemon", "resume", web)
+    sessions.live()
+    desk.crash()
+    main(["restore", "--target", "new-window"])
+    [tabs] = desk.restored()
+    assert {t.session_id: t.name for t in tabs if t.kind == "codex"} == {
+        f"codex_{api}": "api",
+        f"codex_{web}": "my own name",
+    }
+
+
+@pytest.mark.parametrize(
+    ("had", "comes_back"), [("api", "api2"), ("chosen", "chosen"), (None, "api2")]
+)
+def test_a_name_taken_since_is_numbered_unless_the_users(desk, had, comes_back) -> None:
+    candidate = restore.Candidate(
+        "codex_x", str(desk.repo), None, 0.0, title=had, agent="codex"
+    )
+    from cc_tty.commands import restore as command
+
+    command._name_codex([candidate], ["api", "chosen"])
+    assert candidate.title == comes_back
+
+
+def test_a_nameless_one_takes_no_name_another_restored_has(desk) -> None:
+    from cc_tty.commands import restore as command
+
+    def candidate(key: str, title: str | None, agent: agents.Agent = "codex"):
+        return restore.Candidate(
+            key, str(desk.repo), None, 0.0, title=title, agent=agent
+        )
+
+    chosen = [
+        candidate("c", "api", "claude"),
+        candidate("codex_x", None),
+        candidate("codex_y", "api2"),
+        candidate("codex_z", None),
+    ]
+    command._name_codex(chosen, [])
+    assert [c.title for c in chosen] == ["api", "api3", "api2", "api4"]
+
+
+def test_a_nameless_tab_running_does_not_wait_for_the_lock_of_the_restore(
+    desk, monkeypatch
+) -> None:
+    held = []
+
+    @contextmanager
+    def lock() -> Iterator[None]:
+        assert not held, "taken twice"
+        held.append(1)
+        yield
+        held.pop()
+
+    monkeypatch.setattr(names, "allocation_lock", lock)
+    desk.client(10, "--no-daemon", "resume", conversation(desk))
+    sessions.live()
+    desk.crash()
+    desk.reboot("t2")
+    start = naming.start_daemon
+
+    def meanwhile(*args: object) -> None:
+        start(*args)
+        desk.client(30, "--no-daemon")
+
+    monkeypatch.setattr(naming, "start_daemon", meanwhile)
+    registry._update(
+        registry.all_records()[0].session_id,
+        lambda r: registry.replace(r, shared=True),
+    )
+    assert main(["restore", "--target", "new-window"]) == 0
+    [[tab]] = desk.restored()
+    assert tab.name == "api2"
+
+
+# Windows and order
+
+
+def test_windows_and_order_come_back_with_both_agents(desk) -> None:
+    web = desk.repo.parent / "web"
+    (web / ".git").mkdir(parents=True)
+    claude("one", desk.repo)
+    claude("two", web)
+    a, b = conversation(desk), conversation(desk)
+    desk.client(10, "resume", a)
+    desk.client(11, "--no-daemon", "resume", b, cwd=web)
+    live = [
+        *sessions.live(),
+        sessions.Session("one", 1, str(desk.repo), "cl", None, None, None, None),
+        sessions.Session("two", 2, str(web), "cl2", None, None, None, None),
+    ]
+    layout.record([["✳ cl2", "api"], ["⠋ web", "✳ cl"]], live)
+    desk.crash()
+    desk.reboot("t2")
+    assert main(["restore", "--target", "new-window"]) == 0
+    assert [[t.session_id for t in w] for w in desk.restored()] == [
+        ["two", f"codex_{a}"],
+        [f"codex_{b}", "one"],
+    ]
+
+
+def test_a_snapshot_taken_before_the_conversation_was_known_places_it(desk) -> None:
+    claude("one", desk.repo)
+    desk.client(10, "--no-daemon")
+    live = [
+        *sessions.live(),
+        sessions.Session("one", 1, str(desk.repo), "cl", None, None, None, None),
+    ]
+    layout.record([["api"], ["✳ cl"]], live)
+    desk.client(10, "--no-daemon", "resume", thread := conversation(desk))
+    sessions.live()
+    desk.crash()
+    main(["restore", "--target", "new-window"])
+    assert [[t.session_id for t in w] for w in desk.restored()] == [
+        [f"codex_{thread}"],
+        ["one"],
+    ]
+
+
+def _codex(key: str, name: str | None, project: str, items=None) -> sessions.Session:
+    return sessions.Session(
+        key, 1, "/api", name, None, None, "/api", None,
+        agent="codex", shows=codex_title.expected(items, name, project),
+    )  # fmt: skip
+
+
+def _claude(key: str, name: str) -> sessions.Session:
+    return sessions.Session(key, 1, "/api", name, None, None, "/api", None)
+
+
+@pytest.mark.parametrize("codex", ["api", "⠹ api", "🔔 api"])
+def test_a_project_both_agents_show_gives_each_its_place(codex) -> None:
+    live = [_claude("cl", "api"), _codex("cx", None, "api")]
+    assert layout.match([["✳ api"], [codex]], live) == [["cl"], ["cx"]]
+    assert layout.match([[codex, "◐ api"]], live) == [["cx", "cl"]]
+
+
+@pytest.mark.parametrize(
+    ("titles", "found"),
+    [
+        (["api2 | api", "⠙ do a thing | api"], ["named", "bare"]),
+        (["api"], ["bare"]),
+        (["api", "api"], []),
+        (["✳ else | api"], []),
+        (["▶ api"], []),
+    ],
+)
+def test_a_codex_title_finds_its_tab_or_none(titles, found) -> None:
+    live = [_codex("named", "api2", "api"), _codex("bare", None, "api")]
+    assert layout.match([titles], live) == ([found] if found else [])
+
+
+def test_a_conversation_named_after_its_project_is_told_from_a_nameless_one() -> None:
+    live = [_codex("named", "api", "api"), _codex("bare", None, "api")]
+    assert layout.match([["api | api", "api"]], live) == [["named", "bare"]]
+
+
+@pytest.mark.parametrize("title", ["✳ api", "api"])
+def test_a_name_no_codex_title_shows_is_no_tab_of_its(title) -> None:
+    codex_tab = _codex("cx", "api", "web", ["project"])
+    assert layout.match([[title]], [codex_tab]) == []
+    shell = layout.match([["api", "web"]], [codex_tab, _claude("cl", "api")])
+    assert shell == [["cx"]]
+
+
+def test_two_codex_tabs_showing_one_title_are_left_out() -> None:
+    live = [_codex("a", None, "api"), _codex("b", None, "api"), _claude("cl", "api")]
+    assert layout.match([["api", "⠋ api", "✳ api"]], live) == [["cl"]]
+
+
+@pytest.mark.parametrize(
+    ("items", "name", "title", "matches"),
+    [
+        (["thread-name"], "api2", "api2", True),
+        (["spinner", "thread-name"], "api2", "⠧ api2", True),
+        (["thread-name"], "n" * 60, "n" * 45 + "...", True),
+        (["project"], "api2", "p" * 21 + "...", True),
+        (["project", "model"], "api2", "p" * 21 + "... | gpt", True),
+        (["project"], "api2", "p" * 21 + "... | gpt", False),
+        (["model"], "api2", "gpt", False),
+        ([], "api2", "", False),
+        (None, "api2", f"[ ! ] Action Required | api2 | {'p' * 21}...", True),
+    ],
+)
+def test_what_codex_writes_for_its_configuration(items, name, title, matches) -> None:
+    assert codex_title.expected(items, name, "p" * 30).matches(title) is matches
+
+
+@pytest.mark.parametrize(
+    ("directory", "name"),
+    [("api/sub", "api"), ("wt-x", "wt-x"), ("plain", "plain")],
+)
+def test_the_project_codex_shows(isolated_home, directory, name) -> None:
+    (isolated_home / "api/.git/worktrees/x").mkdir(parents=True)
+    for folder in ("api/sub", "wt-x", "plain"):
+        (isolated_home / folder).mkdir()
+    link = isolated_home / "api/.git/worktrees/x"
+    (isolated_home / "wt-x/.git").write_text(f"gitdir: {link}\n")
+    assert repos.tree_name(isolated_home / directory) == name
+
+
+@pytest.mark.parametrize("day", ["the day it started", "another"])
+def test_a_compressed_conversation_comes_back(desk, capsys, day) -> None:
+    now = int(time.time() * 1000)
+    thread = str(UUID(int=now << 80 | 7 << 76 | 2 << 62 | 5))
+    folder = f"{datetime.now():%Y/%m/%d}" if day != "another" else "2020/01/01"
+    file = desk.home / f"sessions/{folder}/rollout-now-{thread}.jsonl.zst"
+    file.parent.mkdir(parents=True)
+    file.write_bytes(b"\x28\xb5\x2f\xfd")
+    desk.client(10, "--no-daemon", "resume", thread)
+    sessions.live()
+    assert bool(record_of(thread).transcript_path) == (day != "another")
+    desk.crash()
+    main(["restore", "--dry-run"])
+    assert f"resume {thread}" in capsys.readouterr().out
+
+
+def test_a_tab_cc_tty_opened_is_not_reported_when_its_conversation_is_known(
+    desk, capsys
+) -> None:
+    run = runs.create("codex", str(desk.repo), "codex", name="api")
+    run.pid = 2**22 + 1
+    run.created_at = time.time() - 100
+    run.terminal_id, run.terminal_pid, run.terminal_start = "0x10", GHOSTTY, "t1"
+    run.save()
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.crash()
+    main(["restore", "--dry-run"])
+    output = capsys.readouterr()
+    assert thread in output.out
+    assert "skipped" not in output.err
