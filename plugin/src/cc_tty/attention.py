@@ -99,11 +99,13 @@ def remember_options(
     hand_over: str | None = None,
 ) -> None:
     """A mod gives its options together. Without `notify`, they are those of one
-    session, set by hand."""
+    session, set by hand. Without `hand_over`, from a mod that does not give it, the
+    one recorded stays."""
     if notify is None or auto_switch is None or delay is None:
         return
-    mode = hand_over if hand_over in HAND_OVER_MODES else HAND_OVER_ASK
-    if (value := Options(notify, auto_switch, delay, mode)) != options():
+    known = options()
+    mode = hand_over if hand_over in HAND_OVER_MODES else known.hand_over
+    if (value := Options(notify, auto_switch, delay, mode)) != known:
         state.write_json(_options_path(), asdict(value))
 
 

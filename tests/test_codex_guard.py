@@ -467,3 +467,11 @@ def test_the_words_are_those_the_claude_mod_reads_the_conversation_with():
     flat = re.sub(r"'\s*\+?\s*\n\s*'?", "", block)
     for word, meaning in codex_guard.WORDS.items():
         assert f"{word}: {meaning}".split(": ", 1)[1] in flat, word
+
+
+def test_a_mod_giving_no_hand_over_keeps_the_one_recorded():
+    attention.remember_options("all", "off", 3.0, "here")
+    attention.remember_options("questions", "off", 3.0)
+
+    assert attention.options().hand_over == "here"
+    assert attention.options().notify == "questions"
