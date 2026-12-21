@@ -250,7 +250,7 @@ the tab is focused) and `attention` (the window's urgency hint, the dock icon bo
 on macOS) are on by default, `audio` and `system` off.
 
 A **Codex tab** has its state from [Codex's hooks](band.md#codex-activity), in a file of its
-own (`attention/codex/`). With `--no-daemon`, the hooks run in the tab. On the shared
+own (`attention/codex/`). On a server of its own (`--no-daemon`, `-c`, `--profile`), the hooks run in the tab. On the shared
 daemon they know a conversation, not a tab: their state is that of the tab showing it,
 and a tab whose conversation is [not known](#one-list-of-names) has no known state. What
 a conversation did before its tab opened waits for no visit. Codex has no mod: the
@@ -555,7 +555,7 @@ depending on what runs:
   `cc-tty start-turn`), which the tab shows and works on. It counts as handed over once
   the daemon answers with the turn it started; otherwise the tab is said unreachable
   and the question asked again without it. A Codex tab that cannot take a task now, one
-  running with `--no-daemon` included, is only mentioned.
+  on a server of its own (`--no-daemon`, `-c`, `--profile`) included, is only mentioned.
 - **Open a new Codex tab** starts Codex CLI in the directory shown, with the
   approved task as its initial prompt. Even when Claude suggests Codex first
   (`where: "codex-tab"`), you must confirm. If launch fails, cc-tty asks
