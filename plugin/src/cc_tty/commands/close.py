@@ -26,14 +26,19 @@ def _mark_closed(session_id: str, cwd: str, config_dir: str | None, pid: int) ->
     signalled: what a signalled session or tab records of its end leaves this one
     in place."""
     for record in runs.all_records():
-        if record.key == session_id and record.running:
-            # Several Codex tabs may have resumed this thread. Only the
-            # launcher enclosing the selected TUI is about to be closed.
-            if record.kind == "codex" and record.pid not in procs.tab_processes(pid):
-                continue
+        if not record.running:
+            continue
+        # Several Codex tabs may have resumed one thread, or show none known: only the
+        # launcher enclosing the selected TUI is about to be closed.
+        if (
+            record.pid in procs.tab_processes(pid)
+            if record.kind == "codex"
+            else record.key == session_id
+        ):
             runs.mark_closed(record)
     if not session_id.startswith("run:"):
-        registry.mark_closed(session_id, cwd, config_dir, pid)
+        key = codex_tabs.recorded_as(pid, session_id)
+        registry.mark_closed(key, cwd, config_dir, pid)
 
 
 def _refused(session: sessions.Session) -> str | None:
