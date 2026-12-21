@@ -3,7 +3,13 @@
     "cc-tty": {
       "command": "python3",
       "cwd": ".",
-      "env_vars": ["XDG_STATE_HOME", "CODEX_HOME"],
+      "env_vars": [
+        "XDG_STATE_HOME",
+        "CODEX_HOME",
+        "CC_TTY_CONFIG_DIRS",
+        "XDG_RUNTIME_DIR",
+        "DBUS_SESSION_BUS_ADDRESS"
+      ],
       "args": ["scripts/cc-tty", "statusline"]
     }
   }

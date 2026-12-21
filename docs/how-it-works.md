@@ -208,7 +208,7 @@ inherits the surface but names itself, and the tab is not its own. The band, the
 the switches, `run_in_terminal` and the `hand_over` option's `terminal` follow this
 rule.
 
-Each session's last state is a small file, `attention/<session id>.json` in the state
+Each Claude session's last state is a small file, `attention/<session id>.json` in the state
 directory: `working`, `waiting` or `done`, since when, the session's `auto_switch` and
 `auto_switch_delay` options, and whether the user visited it since (`served`).
 
@@ -237,6 +237,17 @@ Ghostty. Ghostty's `bell-features` do the rest: `title` (a 🔔 in the tab's tit
 the tab is focused) and `attention` (the window's urgency hint, the dock icon bouncing
 on macOS) are on by default, `audio` and `system` off.
 
+A **Codex tab** has its state from [Codex's hooks](band.md#codex-activity), in a file of its
+own (`attention/codex/`). With `--no-daemon`, the hooks run in the tab. On the shared
+daemon they know a conversation, not a tab: their state is that of the tab showing it,
+and a tab whose conversation is [not known](#one-list-of-names) has no known state. What
+a conversation did before its tab opened waits for no visit. Codex has no mod: the
+watcher rings its tabs, as `notify` says, and only once an approval has been pending
+for 2 seconds, since Codex asks its hooks before it knows whether the approval needs
+you. `notify`, `auto_switch` and `auto_switch_delay` are those the mods last gave
+(`waiting/options.json`), their defaults as long as none did. `cc-tty waiting start
+--session codex_UUID --auto-switch all` sets them for one Codex session alone.
+
 The **queue** is the sessions in Ghostty that are `waiting` or `done` and that the
 user has not visited since: `waiting` first, then `done`, each the longest waiting
 first. `cc-tty next` goes to the first of it, its own session left out, and marks
@@ -248,7 +259,8 @@ The watcher, `cc-tty watch`, runs while sessions are open in Ghostty, one per
 machine whatever the account (a lock file, `waiting/watch.lock`). A session starts
 it, unless one runs, when it starts in Ghostty (`waiting start`, which also sets the
 session's `auto_switch` and delay, as its mod has them, in the record of its state)
-and at each change of state. It stops once no session runs in Ghostty, and restarts
+and at each change of state. A Codex starts it too, from its hooks (a tool's end
+aside), or from its footer every 10 seconds at most while none runs. It stops once no session runs in Ghostty, and restarts
 itself when cc-tty's code changes on disk.
 
 It records its version and the folder it runs from in `waiting/watcher.json`. A
@@ -294,8 +306,9 @@ state starts another.
 
 ### The band
 
-The watcher lists every session in Ghostty for the bands (`waiting/sessions.json`),
-each with its state and whether it is in the queue, in the `order` the mods pass it
+The watcher lists every session in Ghostty, of either agent, for the bands of the
+Claude tabs and the footers of the Codex ones (`waiting/sessions.json`), under its name
+alone, each with its state and whether it is in the queue, in the `order` the mods pass it
 (`waiting/order`):
 
 - `tabs` (the default): as Ghostty's tabs, window by window, read from the
@@ -497,7 +510,7 @@ depending on what runs:
 - **Keep working here**, first: what Claude Code does without the plugin. A question
   dismissed counts as this answer.
 - **Send to an open tab**: the Claude sessions already open on that repository (any
-  account) are listed; the prompt is delivered to the one you pick, as a message from a
+  account) are listed, with the Codex tabs that can take a task (below); the prompt is delivered to the one you pick, as a message from a
   peer session, and its Ghostty tab comes to the front. Claude Code finds a session by
   its id only among those of its own account: one of another account gets the task,
   and later its reports go back, at the socket that session listens on
@@ -522,13 +535,20 @@ depending on what runs:
   Remote Control on, the new one starts with it too, under its name
   (`'--remote-control=web > api'`).
 
+- **An open Codex tab** is offered with the Claude ones when its conversation is
+  [known](#one-list-of-names), Codex's daemon answers and no turn is at work in it. The
+  task becomes the conversation's next turn (`turn/start` on the daemon,
+  `cc-tty start-turn`), which the tab shows and works on. It counts as handed over once
+  the daemon answers with the turn it started; otherwise the tab is said unreachable
+  and the question asked again without it. A Codex tab that cannot take a task now, one
+  running with `--no-daemon` included, is only mentioned.
 - **Open a new Codex tab** starts Codex CLI in the directory shown, with the
   approved task as its initial prompt. Even when Claude suggests Codex first
-  (`where: "codex-tab"`), you must confirm. An existing Codex tab on that
-  repository is mentioned separately. Queueing a message cannot confirm receipt
-  there, so cc-tty offers only a new Codex tab. If launch fails, cc-tty asks
+  (`where: "codex-tab"`), you must confirm. If launch fails, cc-tty asks
   Claude to check with you before proceeding. Ghostty can open a tab even when
   Codex fails to start. Check the task in that tab and follow its progress there.
+
+Codex cannot report back, from a new tab or an open one, and Claude is told so.
 
 An answer typed in your own words instead of a choice, to this question as to the
 others the mod asks, refuses the tool call that raised it and gives Claude your words:

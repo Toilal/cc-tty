@@ -6,7 +6,18 @@ import os
 import signal
 import sys
 
-from cc_tty import agents, codex_tabs, procs, registry, runs, sessions, terminals
+from cc_tty import (
+    agents,
+    attention,
+    codex_tabs,
+    codex_turns,
+    procs,
+    registry,
+    repos,
+    runs,
+    sessions,
+    terminals,
+)
 from cc_tty.commands._pick import one_session
 
 
@@ -28,8 +39,6 @@ def _mark_closed(session_id: str, cwd: str, config_dir: str | None, pid: int) ->
 
 def _refused(session: sessions.Session) -> str | None:
     """Why the tab may not be closed: a command never closes the tab it runs in."""
-    if session.launch:
-        return "close shared Codex from its own tab"
     refusal = "refusing to close the session running this command"
     if session.pid == procs.find_claude_pid():
         return refusal
@@ -42,15 +51,35 @@ def _refused(session: sessions.Session) -> str | None:
     if thread := os.getenv("CODEX_THREAD_ID"):
         if session.session_id == agents.CODEX_PREFIX + thread:
             return refusal
-        if (
-            session.session_id.startswith(agents.CODEX_TAB_PREFIX)
-            and sessions.codex_caller() is None
-        ):
+        if _may_run_this(session) and sessions.codex_caller() is None:
             return (
                 "refusing to close a Codex tab that may be the one running this "
-                "command: its conversation is not known"
+                "command: which tab shows this conversation is not known"
             )
     return None
+
+
+def _may_run_this(session: sessions.Session) -> bool:
+    """Whether the tab could show the conversation running this command, no tab being
+    known to: a subagent's, or one opened with `/new` in a tab known by another."""
+    if session.session_id.startswith(agents.CODEX_TAB_PREFIX):
+        return True
+    here = repos.repo_root(os.getcwd())
+    place = str(here) if here else os.getcwd()
+    return session.shared and place == (session.repo or session.cwd)
+
+
+def _left_at_work(session: sessions.Session) -> str:
+    """What to add once a tab of Codex's daemon is closed."""
+    if not session.shared:
+        return ""
+    at_work = codex_turns.at_work(session)
+    if at_work is None:
+        found = attention.recorded(session.session_id, session.pid)
+        if found is None or not found.state:
+            return " A turn at work in it goes on in Codex's daemon."
+        at_work = found.state in (attention.WORKING, attention.WAITING)
+    return " Its turn at work goes on in Codex's daemon." if at_work else ""
 
 
 def run(args: argparse.Namespace) -> int:
@@ -65,6 +94,7 @@ def run(args: argparse.Namespace) -> int:
         _mark_closed, session.session_id, session.cwd, session.config_dir, session.pid
     )
     label = session.name or session.session_id
+    left = _left_at_work(session)
     if not args.keep_shell:
         try:
             closed = terminals.backend().close(session, mark_closed)
@@ -72,7 +102,7 @@ def run(args: argparse.Namespace) -> int:
             print(f"cc-tty: {error}.", file=sys.stderr)
             return 1
         if closed:
-            print(f"Closed the terminal of '{label}'.")
+            print(f"Closed the terminal of '{label}'.{left}")
             return 0
     if session.agent == "codex" and not codex_tabs.still_runs(
         session.pid, session.session_id
@@ -82,7 +112,7 @@ def run(args: argparse.Namespace) -> int:
     mark_closed()
     os.kill(session.pid, signal.SIGTERM)
     if args.keep_shell:
-        print(f"Stopped '{label}'; its terminal stays open.")
+        print(f"Stopped '{label}'; its terminal stays open.{left}")
     else:
-        print(f"Stopped '{label}' (no terminal found).", file=sys.stderr)
+        print(f"Stopped '{label}' (no terminal found).{left}", file=sys.stderr)
     return 0

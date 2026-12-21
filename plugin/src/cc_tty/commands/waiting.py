@@ -92,6 +92,7 @@ def run(args: argparse.Namespace) -> int:
     elif args.action == "start":
         if args.order:
             roster.set_order(args.order)
+        attention.remember_options(args.notify, args.auto_switch, args.delay)
         if args.session:
             attention.set_options(
                 sessions.canonical_id(args.session),

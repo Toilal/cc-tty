@@ -135,12 +135,14 @@ an existing choice, use `/statusline` → **Choose a status line provider** →
 **cc-tty**. Automatic setup requires Python 3.11+ or `tomli` and skips symlinked
 configuration files. Open a second tracked session and submit
 a first prompt to see the [two-line band](https://github.com/Toilal/cc-tty/blob/main/docs/band.md#codex-activity).
-With the shared daemon, displayed threads appear in Codex footers in the same
-Codex home. They expire after ten seconds without a refresh. For tab navigation,
-install the shell CLI and launch [`cc-tty codex`](https://github.com/Toilal/cc-tty/blob/main/docs/cli.md#codex)
+A Codex tab, on the shared daemon or not, is a session like Claude's: the band and the
+Codex footers show both under the same names and in the same order, its tab rings when
+a turn ends or an approval stays pending, and `cc-tty focus`, `next` and `close` take it
+by name. To walk the sessions with keys from Codex,
+install the shell CLI and launch [`cc-tty codex --keys`](https://github.com/Toilal/cc-tty/blob/main/docs/cli.md#codex)
 in each Ghostty tab. For crash restore, keep using `codex --no-daemon`.
-Try `$cc-tty:sessions` to list sessions, focus one or visit the next waiting
-tab, `$cc-tty:tab` for a new Codex tab and `$cc-tty:doctor` to check the setup.
+Try `$cc-tty:sessions` to list the sessions of both agents, focus or close one, or visit
+the next waiting tab, `$cc-tty:tab` for a new Codex or Claude tab and `$cc-tty:doctor` to check the setup.
 
 To update, run `codex plugin marketplace upgrade cc-tty` and reinstall with
 `codex plugin remove cc-tty@cc-tty` then `codex plugin add cc-tty@cc-tty`.
@@ -173,9 +175,9 @@ already use.
 ```
 
 In Ghostty run `codex --no-daemon` (or `codex --no-daemon resume`) and review
-and trust these commands when Codex asks. A shared server can serve several
-tabs, so cc-tty follows the activity of a local interactive process with this flag
-only. It lists and names every Codex tab either way: from another tab try
+and trust these commands when Codex asks. On the shared daemon, cc-tty follows the
+activity of the tabs whose conversation it knows. It lists and names every Codex tab
+either way: from another tab try
 `cc-tty ps`, then `cc-tty focus api` for a repository named `api`.
 On macOS, use Ghostty 1.4+ to identify a Codex tab by its terminal device.
 When Codex is running on Ghostty 1.3 for macOS, closing a Claude session
@@ -233,13 +235,14 @@ touched, asking where the task should go.
 > This is work on **api**, outside **web**, with this task: … Where should it be done?
 > **Keep working here** · **Send to an open tab** · **Open a new tab** · **Open a new Codex tab**
 
-Send the task to the Claude tab already open on that repository and it comes to the
-front (the one already working on a task with this session offered first), or start a fresh Claude session in a new tab, named after both (`web > api`; `api` alone when they share the repository): it keeps
+Send the task to the Claude or Codex tab already open on that repository and it comes to the
+front (the one already working on a task with this session offered first), or start a fresh Claude session in a new tab, named after both (`web > api`; `api` alone when they share the repository): Claude keeps
 the session that sent it posted, at each important step and once done. Keep working here and it stops asking about
 that repository until an hour goes by without this session touching it. Your sessions stay focused, and so do their contexts.
 
 Choose **Open a new Codex tab** to start Codex CLI in the displayed directory with the task.
-Follow its progress there. Existing Codex tabs cannot confirm receipt, and Codex does not report back to Claude.
+An open Codex tab with no turn at work gets the task as its next turn. Follow its
+progress there: Codex does not report back to Claude.
 
 The `hand_over` plugin option asks only in a supported terminal (`terminal`) or never
 (`here`).

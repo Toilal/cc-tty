@@ -103,6 +103,12 @@ def _activity(
         watcher.ensure_watching()
 
 
+def _watch() -> None:
+    from cc_tty.waiting import watcher
+
+    watcher.watch_codex()
+
+
 def record(payload: dict[str, Any], received: int | None = None) -> None:
     if received is None:
         received = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
@@ -133,6 +139,12 @@ def record(payload: dict[str, Any], received: int | None = None) -> None:
             server,
             received,
         )
+        # Codex waits for its hooks, and tools end many times a turn.
+        if event != "PostToolUse":
+            _watch()
+        return
+    if event == "SessionStart" and procs.codex_server():
+        _watch()
         return
     surface, terminal = os.getenv("GHOSTTY_SURFACE_ID"), os.getenv("TERM_PROGRAM")
     if not procs.in_supported_terminal(surface, terminal):
@@ -227,6 +239,8 @@ def record(payload: dict[str, Any], received: int | None = None) -> None:
 
     with procs.snapshot():
         state.update(_index(), change)
+    if event == "SessionStart":
+        _watch()
 
 
 def owns(pid: int, key: str) -> bool:

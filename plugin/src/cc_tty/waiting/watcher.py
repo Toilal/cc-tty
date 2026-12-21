@@ -53,6 +53,8 @@ LAYOUT_REFRESH_SECONDS = 60.0
 EMPTY_TICKS_BEFORE_EXIT = 3
 # A desktop that cannot tell the idle time (no Mutter) is asked again this late.
 IDLE_RETRY_SECONDS = 60.0
+# Codex asks its hooks before it knows whether the approval needs its user.
+APPROVAL_BELL_SECONDS = 2.0
 FAILURES_BEFORE_GIVING_UP = 10
 LONGEST_BACKOFF_SECONDS = 30.0
 ANSWER_REACH_SECONDS = 10.0
@@ -425,6 +427,25 @@ class Watcher:
             roster.write_roster(listed_now, queued)
         return listed_now
 
+    def _ring(self, seen: Seen) -> None:
+        """The bell of the Codex sessions, which have no mod to ring it."""
+        notify = attention.options().notify
+        for session in seen.live:
+            state = seen.states.get(session.session_id)
+            if (
+                session.agent != "codex"
+                or state is None
+                or state.served
+                or not attention.applies(state.state, notify)
+                or (
+                    state.state == attention.WAITING
+                    and attention.asked_for(state, seen.now) < APPROVAL_BELL_SECONDS
+                )
+            ):
+                continue
+            if attention.rings(session.session_id, session.pid, state):
+                attention.ring(session.pid)
+
     def tick(self, now: float) -> bool:
         """One look at the desktop; False once there is nothing left to watch."""
         # Ahead of the look: a switch called off changes whether it asks the idle
@@ -436,6 +457,7 @@ class Watcher:
         self._heed_input(seen)
         if self.home and (self.home not in seen.by_id or seen.current == self.home):
             self.home = None
+        self._ring(seen)
         listed = self.publish(seen)
         self._back_from_answer(seen)
         settled = not seen.waiting and self.home is None and self.pending is None
@@ -766,7 +788,12 @@ def decide(
 def _approval(seen: Seen, sid: str) -> bool:
     target = seen.by_id.get(sid)
     state = seen.states.get(sid)
-    return bool(target and target.launch and state and state.state == attention.WAITING)
+    return bool(
+        target
+        and target.agent == "codex"
+        and state
+        and state.state == attention.WAITING
+    )
 
 
 def _follow(seen: Seen, pending: files.Pending) -> Decision:
@@ -996,6 +1023,13 @@ def watch(backend: Backend, wait: float = 0.0) -> None:
     if renewed:
         command = _command()
         os.execv(command[0], command)
+
+
+def watch_codex() -> None:
+    """Start the watcher for a Codex, whose daemon also serves clients that run in
+    no terminal: there, a watcher would only end at once."""
+    if is_watching() or procs.codex_clients():
+        ensure_watching()
 
 
 def _command() -> list[str]:

@@ -28,10 +28,12 @@ class Session:
     handed_over_by: str | None = None
     agent: agents.Agent = "claude"
     launch_id: InitVar[str | None] = None
+    of_daemon: InitVar[bool] = False
 
-    def __post_init__(self, launch_id: str | None) -> None:
+    def __post_init__(self, launch_id: str | None, of_daemon: bool) -> None:
         # Private transient identity, never included in ps or route output.
         self.launch = launch_id
+        self.shared = of_daemon
 
 
 def known_config_dirs() -> list[str | None]:
@@ -93,17 +95,28 @@ def live(*, selected_pid: int | None = None) -> list[Session]:
                 started_at=tab.started_at,
                 agent="codex",
                 launch_id=tab.launch,
+                of_daemon=tab.shared,
             )
     return sorted(found.values(), key=lambda s: (s.repo or s.cwd, s.name or ""))
 
 
-def codex_caller() -> Session | None:
+def codex_caller(candidates: list[Session] | None = None) -> Session | None:
     """The displayed thread identifies the client even under a shared server."""
     thread = os.getenv("CODEX_THREAD_ID")
     if not thread:
         return None
     key = agents.CODEX_PREFIX + thread
-    return next((s for s in live() if s.session_id == key and s.agent == "codex"), None)
+    pool = live() if candidates is None else candidates
+    return next((s for s in pool if s.session_id == key and s.agent == "codex"), None)
+
+
+def caller(candidates: list[Session]) -> Session | None:
+    """The session this command runs in, whichever its agent."""
+    if found := codex_caller(candidates):
+        return found
+    tui = procs.codex_tui()
+    pid = tui[0] if tui else procs.find_claude_pid()
+    return next((s for s in candidates if s.pid == pid), None) if pid else None
 
 
 def canonical_id(session_id: str) -> str:

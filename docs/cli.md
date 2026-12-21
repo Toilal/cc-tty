@@ -46,9 +46,9 @@ For example,
 keeps your chosen field. The launcher writes no configuration file. Changing
 the items during the session or replacing the provider prevents verification.
 Explicit `--remote` and `--no-daemon` options
-pass through without this shared navigation path. Ordinary `codex`
-keeps the [shared band](band.md#shared-daemon) without verified focus.
-Close shared sessions in Codex itself. The launcher does not add crash restore.
+pass through without this shared navigation path. The launcher does not add crash restore. A tab opened by typing `codex` is listed,
+focused and closed like any other: the launcher adds the keyboard navigation, and
+follows a `/new` or a `/resume` made in the tab.
 
 ### `ps`
 
@@ -59,16 +59,19 @@ cc-tty ps --account example.com   # only one Claude account's (email match)
 ```
 
 ```
-   NAME          ACCOUNT           STATE    GHOSTTY  PID    SESSION   WHERE
-*  api           user@example.com  working  yes      48213  3f2a9c1e  api
-   web           user@example.com  waiting  yes      48377  9b04d2aa  web
-   docs          user@example.com  done     yes      49120  c71e5f03  docs/site
-   ▶ api-server  -                 -        yes      48290  command   api
+   NAME          AGENT   ACCOUNT           STATE    TERMINAL  PID    SESSION             WHERE
+*  api           claude  user@example.com  working  yes       48213  3f2a9c1e            api
+   api2          codex   -                 working  yes       48655  codex_0199f3a2-7b1  api
+   web           claude  user@example.com  waiting  yes       48377  9b04d2aa            web
+   docs          claude  user@example.com  done     yes       49120  c71e5f03            docs/site
+   ▶ api-server  -       -                 -        yes       48290  command             api
 ```
 
-`*` marks the session that ran the command. STATE is `working`, `waiting` (a question
+`*` marks the session that ran the command. AGENT is `claude` or `codex` (`kind` with
+`--json`): the band and `waiting` show the names alone. STATE is `working`, `waiting` (a question
 or a permission to answer) or `done` (its turn is over), `-` for a session that has
-reported none since the plugin loaded in it, and for command tabs. WHERE is the
+reported none since the plugin loaded in it, for a Codex tab whose conversation is not
+known or whose hooks are not trusted, and for command tabs. WHERE is the
 repository, and the directory inside it.
 
 Claude and Codex sessions share [one list of names](how-it-works.md#one-list-of-names):
@@ -143,8 +146,14 @@ command.
 
 ```sh
 cc-tty close api2                 # close its tab; not offered by restore afterwards
-cc-tty close api2 --keep-shell    # stop Claude only, keep the tab and its shell
+cc-tty close api2 --keep-shell    # stop the session only, keep the tab and its shell
 ```
+
+A session closes by its name whichever its agent. Closing a Codex tab of the shared
+daemon ends that tab and its client: the daemon and its other clients go on, and so
+does a turn at work in the conversation, which `close` then says. Codex cannot close
+the tab it runs in, nor one that might be: a tab of the same repository, or of an
+unknown conversation, when cc-tty cannot tell which tab the command comes from.
 
 ## Opening tabs and panes
 
@@ -483,8 +492,8 @@ in any release: do not build on them.
 - `signal`: the mod recording whether a session works or waits
   (`signal working`, `signal waiting`, `signal done`, with `--session`, `--bell`,
   `--unless-focused` (no bell when the session's terminal has the keyboard),
-  `--auto-switch`, `--delay`, `--order`);
-- `watch`: the watcher behind the band, started by the mod (`watch --wait SECONDS`
+  `--notify`, `--auto-switch`, `--delay`, `--order`);
+- `watch`: the watcher behind the band, started by the mod or Codex's hooks and footer (`watch --wait SECONDS`
   to wait for a running one to step down);
 - `auto-name`: the name the mod gives a new session (`auto-name --directory DIR`);
 - `statusline`: the local MCP server for the Codex session band;
@@ -495,5 +504,5 @@ in any release: do not build on them.
   prints the last one);
 - the mod's band, actions `waiting --help` leaves out too: `waiting cancel WHY`,
   `waiting id SESSION`, `waiting to SESSION --from SESSION --answer`,
-  `waiting start --order ORDER --session SESSION --auto-switch SETTING --delay
-  SECONDS`, `waiting where`.
+  `waiting start --order ORDER --session SESSION --notify SETTING --auto-switch
+  SETTING --delay SECONDS`, `waiting where`.

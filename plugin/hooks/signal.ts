@@ -44,7 +44,7 @@ async function drainSignals($: EngineInterface, s: Session, o: Options): Promise
 async function sendSignal($: EngineInterface, o: Options, { state, unlessFocused }: Signal): Promise<void> {
   const id = await $.session.id()
   const bell = covers(o.notify, state) ? ['--bell', ...(unlessFocused ? ['--unless-focused'] : [])] : []
-  const focus = ['--auto-switch', o.autoSwitch, '--delay', String(o.autoSwitchDelay), '--order', o.order]
+  const focus = ['--notify', o.notify, '--auto-switch', o.autoSwitch, '--delay', String(o.autoSwitchDelay), '--order', o.order]
   await cli($, ['signal', state, '--session', id, ...bell, ...focus])
 }
 

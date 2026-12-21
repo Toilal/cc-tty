@@ -1,0 +1,82 @@
+"""The turns of the conversations the daemon runs for open tabs: whether one is at
+work, and starting one with a task."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import suppress
+from pathlib import Path
+
+from cc_tty import agents, codex_daemon, shared_codex
+from cc_tty.sessions import Session
+
+READ_SECONDS = 1.0
+START_SECONDS = 10.0
+
+
+def _thread(session: Session) -> str | None:
+    """The conversation of a tab of the daemon, None when it is not known."""
+    if not session.shared or session.session_id.startswith(agents.CODEX_TAB_PREFIX):
+        return None
+    return agents.native_id("codex", session.session_id)
+
+
+def _status(daemon: codex_daemon.Daemon, thread: str) -> str | None:
+    found = daemon.request("thread/read", threadId=thread).get("thread")
+    status = found.get("status") if isinstance(found, dict) else None
+    kind = status.get("type") if isinstance(status, dict) else None
+    return kind if isinstance(kind, str) else None
+
+
+def at_work(session: Session) -> bool | None:
+    """Whether a turn is at work in the session, None when it cannot be told."""
+    if (thread := _thread(session)) is None or not session.config_dir:
+        return None
+    home = Path(session.config_dir)
+    with suppress(OSError), codex_daemon.Daemon(home, READ_SECONDS) as daemon:
+        if status := _status(daemon, thread):
+            return status == "active"
+    return None
+
+
+def reachable(candidates: list[Session]) -> set[str]:
+    """The sessions, among `candidates`, that can take a task now."""
+    found: set[str] = set()
+    for home in {s.config_dir for s in candidates if s.config_dir and _thread(s)}:
+        here = [s for s in candidates if s.config_dir == home]
+        with suppress(OSError):
+            found.update(_idle(Path(home), here))
+    return found
+
+
+def _idle(home: Path, candidates: list[Session]) -> Iterator[str]:
+    displayed = shared_codex.displayed(home)
+    with codex_daemon.Daemon(home, READ_SECONDS) as daemon:
+        for session in candidates:
+            # After a `/new`, a tab still goes by the conversation it left, where a
+            # task would be worked on unseen.
+            if displayed and session.session_id not in displayed:
+                continue
+            if thread := _thread(session):
+                with suppress(codex_daemon.Refused):
+                    if _status(daemon, thread) == "idle":
+                        yield session.session_id
+
+
+def start(session: Session, task: str) -> str:
+    """Start a turn on `task` in the conversation the session shows: the id of the
+    turn, once the daemon has started it. Raises `OSError` otherwise."""
+    if (thread := _thread(session)) is None or not session.config_dir:
+        raise codex_daemon.Unavailable("no daemon runs its conversation")
+    with codex_daemon.Daemon(Path(session.config_dir), START_SECONDS) as daemon:
+        status = _status(daemon, thread)
+        if status != "idle":
+            why = "a turn is at work in it" if status == "active" else "it is not open"
+            raise codex_daemon.Unavailable(why)
+        answer = daemon.request(
+            "turn/start", threadId=thread, input=[{"type": "text", "text": task}]
+        )
+        turn = answer.get("turn")
+        if not isinstance(turn, dict) or not isinstance(turn.get("id"), str):
+            raise codex_daemon.Unavailable("the Codex daemon told of no turn")
+        return str(turn["id"])

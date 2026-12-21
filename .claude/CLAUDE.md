@@ -18,7 +18,7 @@ Features:
 - the automatic switches (`auto_switch`): once the user is idle, the watcher brings
   the sessions waiting for them to the front in turn;
 - hand work on another repository over to a Claude tab (an open one on that repository,
-  or a new one, named `<sender> > <repository>`), after asking the user; each new
+  or a new one, named `<sender> > <repository>`) or a Codex one, after asking the user; each new
   session named after its repository;
 - tabs, windows and panes from one request (`open-tab`, `open-tabs`, `split`), and
   `run_in_terminal`: a command that keeps running or needs the user offered a pane or
@@ -123,19 +123,25 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   - `codex_config.py` — the status line and title items of Codex's configuration.
   - `codex_daemon.py` — requests to Codex's shared app server (JSON-RPC in a
     WebSocket over its Unix socket).
+  - `codex_turns.py` — the turns of the daemon's conversations shown in tabs: whether one
+    is at work, which tabs can take a task, and starting a turn with one (`start-turn`).
   - `codex.py` — Codex hook events and the index of live conversations
   - `bindings.py` — live Codex client identity and fresh focus checks.
   - `marker.py` — encode and read the launch ID in Codex status line items.
   - `codex_keys.py` — optional shared Codex keyboard navigation and terminal relay.
   - `codex_setup.py` — one-time status line selection on the installed plugin’s first trusted session start.
-  - `shared_codex.py` — view-only presence and turn state in Codex footers.
+  - `shared_codex.py` — the journals of the daemon's hooks (each conversation's turn
+    state) and the presence its footers record, which a footer shows while no watcher
+    runs.
   - `claude.py` — read-only access to Claude Code's files (config dirs, accounts, live
     sessions, transcripts).
   - `restore.py` — interrupted-session detection, the dating of the ends nothing
     recorded (`settle`), batching, account, repository and name filters, resume
     command.
   - `attention.py` — whether a session works or waits for its user (`ps`, `next`),
-    recorded by the mod (`signal`), and the bell rung on its terminal.
+    recorded by the mod (`signal`) or, for a Codex tab, read from Codex's hooks, the
+    options of the last mod to speak, which the Codex tabs follow, and the bell rung on
+    its terminal (by the watcher for a Codex tab).
   - `waiting/` — the sessions waiting for the user and the automatic switches to
     them; imports go one way, `files` → `roster` → `moves` → `watcher`, and
     `__init__.py` holds only the docstring:

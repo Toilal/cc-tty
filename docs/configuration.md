@@ -34,6 +34,11 @@ started afterwards gets them, a running one after `/reload-plugins`. `same_accou
 is read by the hooks, which record it with the session: in a running session, it
 applies after the next turn.
 
+Codex has no options of its own: the bell of a Codex tab follows `notify`, and the
+switches to and from it `auto_switch` and `auto_switch_delay`, as the last Claude
+session to start or change state had them. As long as the Claude plugin has never run
+on the machine, they have their defaults: every tab rings, no automatic switch.
+
 ## Environment variables
 
 | Variable | Effect |

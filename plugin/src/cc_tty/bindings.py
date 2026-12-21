@@ -123,7 +123,13 @@ def refresh(
         if "relay" in prior:
             prior["band"] = band
         changed = attention.display(
-            key, pid, start, peer["state"], peer["since"], peer.get("order")
+            key,
+            pid,
+            start,
+            peer["state"],
+            peer["since"],
+            peer.get("order"),
+            prior["at"],
         )
         # A focus confirmation reading this timestamp must also see its activity.
         state.write_json(source, prior)
