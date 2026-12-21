@@ -227,11 +227,18 @@ def _entries(key: str, thread: Node, peers: list[Node]) -> list[Node]:
             and stem(item["name"], name)
         )
     ]
+    peer = next((p for p in peers if p["session"] == key), {})
+    own = {
+        "session": key,
+        "name": name,
+        "state": peer.get("state", ""),
+        "since": peer.get("since", 0),
+        "queued": False,
+    }
     if not tabs:
-        own = {"session": key, "name": name, "state": "", "since": 0, "queued": False}
         return [own, *listed]
     if len(tabs) == 1:
-        listed[tabs[0]]["session"] = key
+        listed[tabs[0]] = {**own, "name": listed[tabs[0]]["name"]}
     return listed
 
 
