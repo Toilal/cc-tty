@@ -388,12 +388,16 @@ def asked_for(seen: Attention, now: float) -> float:
     return now - _event_at(seen)
 
 
+def has_rung(seen: Attention) -> bool:
+    return bool(seen.other.get("rung") == _event_at(seen))
+
+
 def rings(session_id: str, pid: int, seen: Attention) -> bool:
     """Whether the state `seen` of a Codex session has yet to ring its tab, which
     this call then counts as done."""
-    at = _event_at(seen)
-    if seen.other.get("rung") == at:
+    if has_rung(seen):
         return False
+    at = _event_at(seen)
     rung = False
 
     def change(data: Any) -> Any:
@@ -401,7 +405,7 @@ def rings(session_id: str, pid: int, seen: Attention) -> bool:
         found = _parse(path, data)
         if found is None or (found.state, _event_at(found)) != (seen.state, at):
             return None
-        if found.other.get("rung") == at:
+        if has_rung(found):
             return None
         found.other["rung"] = at
         rung = True
