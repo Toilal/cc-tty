@@ -11,6 +11,8 @@ from cc_tty import claude, state
 Agent = Literal["claude", "codex"]
 # Claude's existing keys stay addressable in snapshots and open terminals.
 CODEX_PREFIX = "codex_"
+# A Codex tab whose conversation is not known, by its process.
+CODEX_TAB_PREFIX = CODEX_PREFIX + "tab-"
 
 
 def reference(agent: Agent, native: str) -> str:

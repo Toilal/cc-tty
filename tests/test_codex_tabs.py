@@ -29,6 +29,7 @@ from cc_tty import (
 )
 from cc_tty.cli import main
 from cc_tty.commands import auto_name, doctor, exec_run
+from cc_tty.commands import close as close_command
 from tests.test_delegate import _write_live_session
 
 NOW = 1_800_000_000
@@ -629,3 +630,51 @@ def test_doctor_tells_when_the_title_hides_the_name(
 def test_no_state_is_written_without_a_codex_tab(machine) -> None:
     assert sessions.live() == []
     assert not (registry.state_dir() / "names.json").exists()
+
+
+@pytest.fixture
+def closed(monkeypatch) -> list[int]:
+    """The processes whose tab was closed."""
+    pids: list[int] = []
+
+    def close(session, before):
+        before()
+        pids.append(session.pid)
+        return True
+
+    monkeypatch.setattr(
+        close_command.terminals, "backend", lambda: SimpleNamespace(close=close)
+    )
+    return pids
+
+
+@pytest.mark.parametrize("caller", ["itself", "unknown", "other", "shell"])
+def test_a_shared_codex_never_closes_its_own_tab(
+    machine, daemon, monkeypatch, closed, capsys, caller
+) -> None:
+    machine.client(10)
+    if caller == "unknown":
+        machine.client(11)
+        thread = daemon.thread(machine.repo)
+    else:
+        thread = daemon.thread(machine.repo)
+        shown()
+        other = daemon.thread(machine.repo, created_at=NOW + 20)
+        machine.client(11)
+        thread = other if caller == "other" else thread
+    if caller != "shell":
+        monkeypatch.setenv("CODEX_THREAD_ID", thread)
+    allowed = caller in ("other", "shell")
+    assert main(["close", "api"]) == (0 if allowed else 1)
+    assert closed == ([10] if allowed else [])
+    assert ("refusing to close" in capsys.readouterr().err) is not allowed
+
+
+def test_an_unknown_codex_still_closes_a_known_session(
+    machine, daemon, monkeypatch, closed, isolated_home
+) -> None:
+    _write_live_session(isolated_home / ".claude", "c", machine.repo, name="mine")
+    machine.client(10)
+    monkeypatch.setenv("CODEX_THREAD_ID", str(uuid4()))
+    assert main(["close", "mine"]) == 0
+    assert closed == [os.getpid()]
