@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from cc_tty import agents, attention, codex_daemon, shared_codex
 from cc_tty.sessions import Session
@@ -21,11 +22,29 @@ def _thread(session: Session) -> str | None:
     return agents.native_id("codex", session.session_id)
 
 
-def _status(daemon: codex_daemon.Daemon, thread: str) -> str | None:
+def _read(daemon: codex_daemon.Daemon, thread: str) -> dict[str, Any]:
     found = daemon.request("thread/read", threadId=thread).get("thread")
     status = found.get("status") if isinstance(found, dict) else None
-    kind = status.get("type") if isinstance(status, dict) else None
+    return status if isinstance(status, dict) else {}
+
+
+def _status(daemon: codex_daemon.Daemon, thread: str) -> str | None:
+    kind = _read(daemon, thread).get("type")
     return kind if isinstance(kind, str) else None
+
+
+def asks(session: Session) -> bool | None:
+    """Whether the conversation waits for an answer of its user, None when it cannot
+    be told."""
+    thread = _thread(session)
+    if thread is None or not session.config_dir or _left(session):
+        return None
+    home = Path(session.config_dir)
+    with suppress(OSError), codex_daemon.Daemon(home, READ_SECONDS) as daemon:
+        status = _read(daemon, thread)
+        if status.get("type"):
+            return bool(status.get("activeFlags"))
+    return None
 
 
 def at_work(session: Session) -> bool | None:

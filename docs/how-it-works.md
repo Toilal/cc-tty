@@ -244,7 +244,9 @@ and a tab whose conversation is [not known](#one-list-of-names) has no known sta
 a conversation did before its tab opened waits for no visit. Codex has no mod: the
 watcher rings its tabs, as `notify` says, and only once an approval has been pending
 for 2 seconds, since Codex asks its hooks before it knows whether the approval needs
-you. `notify`, `auto_switch` and `auto_switch_delay` are those the mods last gave
+you. No hook tells that an approval was settled before its command ends: the watcher
+asks the shared daemon whether the conversation still waits for you, and rings when it
+cannot tell. `notify`, `auto_switch` and `auto_switch_delay` are those the mods last gave
 (`waiting/options.json`), their defaults as long as none did. `cc-tty waiting start
 --session codex_UUID --auto-switch all` sets them for one Codex session alone.
 

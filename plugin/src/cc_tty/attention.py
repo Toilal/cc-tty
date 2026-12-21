@@ -377,33 +377,39 @@ def ring(claude_pid: int) -> bool:
     return True
 
 
+def _event_at(seen: Attention) -> float:
+    """When a Codex last asked or ended: an approval can keep the place of an earlier
+    one in the queue."""
+    return float(seen.other.get("event_at", seen.at))
+
+
 def asked_for(seen: Attention, now: float) -> float:
-    """How long the last approval a Codex asked for has been pending: its place in
-    the queue can be that of an earlier one."""
-    return now - float(seen.other.get("event_at", seen.at))
+    """How long the last approval a Codex asked for has been pending."""
+    return now - _event_at(seen)
 
 
 def rings(session_id: str, pid: int, seen: Attention) -> bool:
     """Whether the state `seen` of a Codex session has yet to ring its tab, which
     this call then counts as done."""
-    if seen.other.get("rung") == seen.at:
+    at = _event_at(seen)
+    if seen.other.get("rung") == at:
         return False
     rung = False
 
     def change(data: Any) -> Any:
         nonlocal rung
         found = _parse(path, data)
-        if found is None or (found.state, found.at) != (seen.state, seen.at):
+        if found is None or (found.state, _event_at(found)) != (seen.state, at):
             return None
-        if found.other.get("rung") == found.at:
+        if found.other.get("rung") == at:
             return None
-        found.other["rung"] = found.at
+        found.other["rung"] = at
         rung = True
         return state.as_data(found)
 
     path = _path(session_id, pid)
     state.update(path, change)
-    seen.other["rung"] = seen.at
+    seen.other["rung"] = at
     return rung
 
 
