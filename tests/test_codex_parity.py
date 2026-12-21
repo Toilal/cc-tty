@@ -320,6 +320,19 @@ def test_a_finished_codex_turn_rings_and_joins_the_queue(
     assert json.loads(roster.roster_path().read_text())[0]["queued"]
 
 
+def test_a_turn_ended_in_silence_does_not_ring_once_notify_changes(
+    tab, hooks, desktop
+) -> None:
+    _options("off", "off")
+    watching = watcher.Watcher(desktop)
+    hooks("UserPromptSubmit", tab)
+    hooks("Stop", tab)
+    watching.tick(T0)
+    _options("all", "off")
+    watching.tick(T0 + 1)
+    assert desktop.rung == []
+
+
 @pytest.mark.parametrize(
     ("notify", "settled", "rung"),
     [("all", True, 0), ("all", False, 1), ("questions", False, 1), ("off", False, 0)],
