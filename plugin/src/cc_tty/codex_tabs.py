@@ -160,7 +160,7 @@ def tabs(live: list[str | None]) -> list[Tab]:
     changed = [e for e in entries if e != before[e["pid"], e["start"]]]
     if changed or ended:
         with suppress(OSError):
-            names.record(changed)
+            names.record(changed, forget=ended)
     return found
 
 

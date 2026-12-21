@@ -348,6 +348,20 @@ def test_a_look_forgets_the_tabs_gone(desk) -> None:
     assert names.ended() == []
 
 
+@pytest.mark.parametrize("meanwhile", ["another tab", "a Claude session", "nothing"])
+def test_a_tab_closed_is_noted_whoever_is_named_next(desk, meanwhile) -> None:
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.close(10)
+    if meanwhile == "another tab":
+        desk.client(11, "--no-daemon")
+    elif meanwhile == "a Claude session":
+        names.reserve("claude", os.getpid(), "api2")
+    sessions.live()
+    assert record_of(thread).lost_at
+    assert names.ended() == []
+
+
 def test_a_look_after_a_crash_leaves_its_date_to_the_batch(desk) -> None:
     desk.client(10, "resume", thread := conversation(desk))
     sessions.live()
@@ -363,7 +377,7 @@ def test_a_tab_no_look_saw_go_is_closed_once_its_terminal_outlives_it(
     desk.client(10, "resume", thread := conversation(desk))
     sessions.live()
     desk.close(10)
-    names.record([])
+    names.record([], forget=names.ended())
     before = time.time()
     restore.settle(min_age)
     record = record_of(thread)

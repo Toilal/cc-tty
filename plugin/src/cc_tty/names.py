@@ -75,8 +75,11 @@ def given() -> list[dict[str, Any]]:
 
 
 def ended() -> list[dict[str, Any]]:
-    """The Codex tabs whose process is gone, until the list is next written."""
-    data = state.read_json(_path())
+    """The Codex tabs with a session record whose process is gone, until `forget`."""
+    return _ended(state.read_json(_path()))
+
+
+def _ended(data: object) -> list[dict[str, Any]]:
     return [
         entry
         for entry in (data if isinstance(data, list) else [])
@@ -88,12 +91,16 @@ def ended() -> list[dict[str, Any]]:
     ]
 
 
-def record(entries: list[dict[str, Any]]) -> None:
-    """Keep `entries`, each in place of its process's."""
-    changed = {(entry["pid"], entry["start"]) for entry in entries}
+def record(
+    entries: list[dict[str, Any]], forget: Iterable[dict[str, Any]] = ()
+) -> None:
+    """Keep `entries`, each in place of its process's, and those `ended` until the
+    look that noted their end has them forgotten."""
+    changed = {(entry["pid"], entry["start"]) for entry in (*entries, *forget)}
 
     def change(data: object) -> list[dict[str, Any]]:
-        kept = [e for e in _entries(data) if (e["pid"], e["start"]) not in changed]
+        before = [*_entries(data), *_ended(data)]
+        kept = [e for e in before if (e["pid"], e["start"]) not in changed]
         return [*kept, *entries]
 
     state.update(_path(), change)
