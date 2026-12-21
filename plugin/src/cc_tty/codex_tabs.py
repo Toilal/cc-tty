@@ -169,15 +169,20 @@ def _directory(path: str) -> str:
 
 
 def _identify(found: list[Tab]) -> None:
-    """Tie a client to its conversation when the daemon leaves no doubt: the only
-    one unidentified in its directory, and the only conversation started there
-    since."""
+    """Tie a client to its conversation when the daemon leaves no doubt: the client
+    was never unidentified along with another of its directory, and the conversation
+    is the only one started there since."""
     unknown = [tab for tab in found if tab.thread is None and tab.shared]
     crowd = Counter((tab.home, _directory(tab.cwd)) for tab in unknown)
+    for tab in unknown:
+        # The conversation of one that closes stays loaded: the last tab left could
+        # be tied to it.
+        if crowd[tab.home, _directory(tab.cwd)] > 1:
+            tab.entry["doubtful"] = True
     asking = [
         tab
         for tab in unknown
-        if crowd[tab.home, _directory(tab.cwd)] == 1
+        if not tab.entry.get("doubtful")
         and tab.client
         and not tab.client.marked
         and tab.client.command.conversation is None

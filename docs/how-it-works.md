@@ -180,8 +180,8 @@ with the process, in `names.json` in the state directory.
 The tab's conversation is known from the [hooks](../README.md#optional-codex-cli-tracking),
 from `codex resume <id>`, or from the daemon, which cc-tty asks which conversations
 it runs. The daemon does not say which tab shows which one: cc-tty ties them only
-when a single tab and a single conversation started since are left in a directory,
-and never guesses otherwise. After a `/new` or a `/resume` in a tab that neither the
+when a single conversation was started in the directory since the tab opened, and no
+other tab there was unidentified at the same time. It never guesses. After a `/new` or a `/resume` in a tab that neither the
 hooks nor [`cc-tty codex`](cli.md#codex) follow, the tab keeps its name.
 
 When Codex's title shows the conversation's name (`thread-name` in
