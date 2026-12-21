@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
 
-from cc_tty import agents, codex_daemon, shared_codex
+from cc_tty import agents, attention, codex_daemon, shared_codex
 from cc_tty.sessions import Session
 
 READ_SECONDS = 1.0
@@ -30,13 +30,17 @@ def _status(daemon: codex_daemon.Daemon, thread: str) -> str | None:
 
 def at_work(session: Session) -> bool | None:
     """Whether a turn is at work in the session, None when it cannot be told."""
-    if (thread := _thread(session)) is None or not session.config_dir:
+    thread = _thread(session)
+    if thread is None or not session.config_dir or _left(session):
         return None
     home = Path(session.config_dir)
     with suppress(OSError), codex_daemon.Daemon(home, READ_SECONDS) as daemon:
         if status := _status(daemon, thread):
             return status == "active"
-    return None
+    found = attention.recorded(session.session_id, session.pid)
+    if found is None or not found.state:
+        return None
+    return found.state in (attention.WORKING, attention.WAITING)
 
 
 def reachable(candidates: list[Session]) -> set[str]:

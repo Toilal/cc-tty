@@ -8,7 +8,6 @@ import sys
 
 from cc_tty import (
     agents,
-    attention,
     codex_tabs,
     codex_turns,
     procs,
@@ -75,10 +74,7 @@ def _left_at_work(session: sessions.Session) -> str:
         return ""
     at_work = codex_turns.at_work(session)
     if at_work is None:
-        found = attention.recorded(session.session_id, session.pid)
-        if found is None or not found.state:
-            return " A turn at work in it goes on in Codex's daemon."
-        at_work = found.state in (attention.WORKING, attention.WAITING)
+        return " A turn at work in it goes on in Codex's daemon."
     return " Its turn at work goes on in Codex's daemon." if at_work else ""
 
 

@@ -223,6 +223,16 @@ def test_close_says_that_a_turn_goes_on_in_the_daemon(
     assert [key for key, _ in shown().values()] == ["codex_" + other]
 
 
+def test_close_tells_of_a_turn_in_a_conversation_opened_since(
+    tab, machine, daemon, presence, desktop, capsys
+) -> None:
+    daemon.threads[0]["status"] = {"type": "idle"}
+    presence(machine.repo, tab, 5)
+    desktop.close = lambda session, closing: True  # type: ignore[attr-defined]
+    assert main(["close", "api"]) == 0
+    assert "A turn at work in it goes on" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("caller", ["subagent", "elsewhere"])
 def test_a_codex_that_no_tab_shows_closes_no_tab_of_its_repository(
     tab, machine, monkeypatch, capsys, desktop, caller
