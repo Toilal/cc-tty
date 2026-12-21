@@ -724,6 +724,10 @@ def test_two_codex_tabs_showing_one_title_are_left_out() -> None:
         (["project"], "api2", "p" * 21 + "... | gpt", False),
         (["model"], "api2", "gpt", False),
         ([], "api2", "", False),
+        (["thread-name"], "a | b", "⠧ a | b", True),
+        (["thread-name"], "a | b", "a", False),
+        (["project", "thread-name"], "a | b", "p" * 21 + "... | a | b", True),
+        (["thread-name"], "a | " + "b" * 60, "a | " + "b" * 41 + "...", True),
         (None, "api2", f"[ ! ] Action Required | api2 | {'p' * 21}...", True),
     ],
 )

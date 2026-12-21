@@ -43,15 +43,16 @@ def expected(items: Collection[str] | None, name: str | None, project: str) -> T
     """The title of a tab whose configuration lists `items` (None for Codex's own),
     `name` being its conversation's, None when it has none or it is not known."""
     items = frozenset(DEFAULT if items is None else items)
-    parts = []
+    parts: list[str] = []
     shows_name = not NAMES.isdisjoint(items)
     if shows_name and name:
-        parts.append(_cut(name, NAME_LENGTH))
+        parts += _cut(name, NAME_LENGTH)
     if not _PROJECTS.isdisjoint(items):
-        parts.append(_cut(project, PROJECT_LENGTH))
+        parts += _cut(project, PROJECT_LENGTH)
     known = items <= NAMES | _PROJECTS | _SIGNS
     return Title(tuple(parts), whole=known and bool(name or not shows_name))
 
 
-def _cut(text: str, length: int) -> str:
-    return text if len(text) <= length else text[: length - 3] + "..."
+def _cut(text: str, length: int) -> list[str]:
+    cut = text if len(text) <= length else text[: length - 3] + "..."
+    return cut.split(_SEPARATOR)
