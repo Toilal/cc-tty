@@ -389,6 +389,12 @@ def test_macos_codex_argv(tui, monkeypatch, argv, expected):
         (["--no-daemon", "please", "review", "this"], False),
         (["--no-daemon", "please", "exec"], False),
         (["--no-daemon", "doctor"], False),
+        (["-c", "model=x"], True),
+        (["--profile", "lab", "resume"], True),
+        (["--profile", "lab", "exec", "task"], False),
+        (["--no-daemon", "--remote", "unix://"], True),
+        (["--remote", "unix://", "-c", "model=x"], False),
+        (["app-server", "--listen", "unix://"], False),
     ],
 )
 def test_codex_global_options(args, expected):

@@ -339,8 +339,8 @@ reopen (`--closed` alone passes over an empty Codex tab to the last one closed w
 something to resume):
 
 - `its Codex conversation was never known`: [cc-tty never guesses](how-it-works.md#one-list-of-names)
-  which conversation a tab shows. That of a `codex --no-daemon` typed by hand is known
-  from the hooks alone. `codex resume` in the tab's directory lists them;
+  which conversation a tab shows. That of a new conversation on a server of its own
+  (`--no-daemon`, `-c`, `--profile`) is known from the hooks alone. `codex resume` in the tab's directory lists them;
 - `no turn was ever taken in its Codex conversation, or its file is not in …`: Codex
   keeps a conversation from its first turn on, and one of a server elsewhere
   (`--remote ws://…`) is kept there;

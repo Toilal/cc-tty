@@ -526,10 +526,11 @@ def codex_server() -> str | None:
 
 
 def codex_tui() -> tuple[int, str] | None:
-    """The nearest Codex must own the TUI. A shared server or nested exec
+    """The nearest Codex must own the TUI: a client then, that runs its conversation
+    itself, whichever option had it do so. A shared server or nested exec
     can inherit the same Ghostty environment without owning its tab."""
     parent = _codex_parent()
-    if parent and _interactive_codex(parent[2]):
+    if parent and parent[2] and _interactive_codex(parent[2]):
         return parent[0], parent[1]
     return None
 
@@ -696,7 +697,9 @@ def _codex_command(args: list[str]) -> CodexCommand | None:
 
 def _interactive_codex(args: list[str], *, shared: bool = False) -> bool:
     command = _codex_command(args)
-    return command is not None and command.local != shared
+    if command is None:
+        return False
+    return not command.local if shared else command.local or command.remote is None
 
 
 @dataclass(frozen=True)
