@@ -380,7 +380,7 @@ def test_a_title_that_hides_the_name_leaves_the_conversation_to_codex(
     (isolated_home / ".codex" / config).write_text(
         '[tui]\nterminal_title = ["spinner", "project"]\n'
     )
-    machine.client(10, *args)
+    machine.client(10, "--remote", "unix://", *args)
     thread = daemon.thread(machine.repo)
     assert shown() == {10: ("codex_" + thread, "api")}
     assert bool(daemon.asked("thread/name/set")) is named
@@ -695,8 +695,11 @@ def test_the_shell_function_keeps_the_mode_typed(
         (["--remote", "unix://"], procs.CodexCommand(remote="unix://")),
         (
             ["-c", "a=1", "resume", "-m", "x", "abc", "go on"],
-            procs.CodexCommand(conversation="resume", target="abc"),
+            procs.CodexCommand(conversation="resume", target="abc", configured=True),
         ),
+        (["--profile=x"], procs.CodexCommand(profile="x", configured=True)),
+        (["--oss"], procs.CodexCommand(configured=True)),
+        (["-m", "x", "--search"], procs.CodexCommand()),
         (["fork"], procs.CodexCommand(conversation="fork")),
         (["-i", "a.png", "b.png", "-C", "/s"], procs.CodexCommand(directory="/s")),
         (["--", "exec"], procs.CodexCommand()),

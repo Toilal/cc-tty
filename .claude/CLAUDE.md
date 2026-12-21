@@ -519,6 +519,9 @@ Codex (0.179.0):
   resume <id>` attaches to one again, while `--no-daemon resume <id>` finds it "open in
   another app". A client told `--remote unix://` does not start the daemon: `codex
   app-server daemon start` does, and returns 0 when it already runs.
+- A client given a configuration of its own (`-c`, `--profile`, `--disable`, `--oss`,
+  `--strict-config`) runs a server of its own, unless told `--remote unix://`; `-m`,
+  `-s`, `-a`, `-C` and `--search` stay on the shared daemon.
 
 Multi-account (claude-switch): its `claude` wrapper (`~/.claude-switch/bin/claude`)
 picks `CLAUDE_CONFIG_DIR` from the cwd when the variable is unset, unless
