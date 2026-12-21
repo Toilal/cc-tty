@@ -49,7 +49,7 @@ panes need. Options are set with `/plugin configure`:
 
 ## What it runs, reads and stores
 
-cc-tty makes no network request of its own. The Claude or Codex session you choose handles the task as a prompt and may send it to its configured provider. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else.
+cc-tty makes no network request of its own. The Claude or Codex session you choose handles the task as a prompt and may send it to its configured provider. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else. Before it asks where work on another repository goes (`hand_over`), it has the session's own model read the conversation, by the same way, to tell whether you already said it.
 
 - **Hooks.** `SessionStart`, `Stop` and `SessionEnd` run
   `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty hook …`, which records the session
@@ -74,6 +74,11 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
     login); a failure of its own lets the tool call through, but a new tab you chose
     that then fails to open refuses it; its questions go through `AskUserQuestion`,
     to which it adds the descriptions of its own choices, and to no other question;
+  - before asking about another repository, has the session's own model read the
+    conversation (`$.model.fork`: the session's last request again, its conversation
+    and instructions, with one question after it, on the session's own account), and
+    asks nothing when you already said to do the work here; the answer is kept in
+    memory until you write again;
   - has a command bound for a pane or a tab meet what the same command run with Bash
     meets: your permission rules and mode, and the `PreToolUse` hooks set on `Bash`;
     it reads Claude Code's `sandbox` setting, since a pane or a tab runs outside the

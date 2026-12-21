@@ -1,16 +1,19 @@
 /* "Keep working here": the repositories the user chose to work on from this session,
- * kept with the transcript. */
+ * or every one, kept with the transcript. */
 
 import type { EngineInterface } from 'claude-code'
 
 const KEPT_HERE = { plugin: 'cc-tty', key: 'keptHere' } as const
+const KEPT_EVERYWHERE = { plugin: 'cc-tty', key: 'keptEverywhere' } as const
 
 /** How long "Keep working here" holds for a repository this session leaves alone. */
 const KEEP_HERE_MS = 60 * 60 * 1000
 
-/** Whether the user chose to work on `root` from this session and touched it within
- * KEEP_HERE_MS; touching it renews the choice. */
+/** Whether the user chose to work on every repository from this session, or on `root`
+ * and touched it within KEEP_HERE_MS; touching it renews that choice. */
 export async function keepsHere($: EngineInterface, root: string): Promise<boolean> {
+  const everywhere = (await $.state.get(KEPT_EVERYWHERE)).value
+  if (everywhere && !everywhere.but.includes(root)) return true
   const { value = {} } = await $.state.get(KEPT_HERE)
   const now = await $.clock.now()
   const touched = value[root]
@@ -30,4 +33,17 @@ export async function forgetKeptHere($: EngineInterface, root: string): Promise<
   if (!(root in value)) return
   const { [root]: _forgotten, ...others } = value
   await $.state.set(KEPT_HERE, others, { lasts: 'transcript' })
+}
+
+export async function keepEverywhere($: EngineInterface): Promise<void> {
+  await $.state.set(KEPT_EVERYWHERE, { but: [] }, { lasts: 'transcript' })
+}
+
+/** The work on `root` went to a tab: it is no longer kept here, whatever was chosen
+ * for every repository. */
+export async function leaveHere($: EngineInterface, root: string): Promise<void> {
+  await forgetKeptHere($, root)
+  const { value } = await $.state.get(KEPT_EVERYWHERE)
+  if (!value || value.but.includes(root)) return
+  await $.state.set(KEPT_EVERYWHERE, { but: [...value.but, root] }, { lasts: 'transcript' })
 }

@@ -112,7 +112,7 @@
     "hand_over": {
       "type": "string",
       "title": "Work on another repository",
-      "description": "When Claude is about to change another repository than its session's (an edit, a commit, an install), or you ask for work there: ask whether to send it to the Claude tab open on that repository, a new tab, or keep working here (ask); ask only in sessions running in a terminal cc-tty supports, Ghostty (terminal); never ask, the work stays in the session, as without the plugin (here). Keep working here silences the question for one repository until an hour passes without touching it.",
+      "description": "When Claude is about to change another repository than its session's (an edit, a commit, an install), or you ask for work there: ask whether to send it to the Claude tab open on that repository, a new tab, or keep working here (ask); ask only in sessions running in a terminal cc-tty supports, Ghostty (terminal); never ask, the work stays in the session, as without the plugin (here). No question when the conversation or CLAUDE.md already says to do the work here, or to work on your own: the session's model reads it first, on the session's account. Keep working here silences the question for one repository until an hour passes without touching it, or for every repository, for the whole session.",
       "options": [
         "ask",
         "terminal",

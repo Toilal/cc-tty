@@ -11,6 +11,12 @@ leaves something to you. That text goes through the session's own Claude Code cl
 and account to the model provider that wrote it, nowhere else, and is billed there as
 a few tokens.
 
+Before cc-tty asks where work on another repository goes (the `hand_over` option), it has
+the session's own model read the conversation, to tell whether you already said it. The
+conversation goes where the session's requests go, through the same client and account,
+nowhere else, and is billed there as one more short request. With `hand_over` set to
+`here`, nothing is asked and nothing is read.
+
 The [plugin's README](https://github.com/Toilal/cc-tty/blob/main/plugin/README.md#what-it-runs-reads-and-stores)
 lists, in technical detail, everything it runs, reads and stores.
 
