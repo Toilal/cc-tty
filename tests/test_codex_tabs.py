@@ -77,6 +77,7 @@ class FakeDaemon:
     """A Codex app server, on a real socket."""
 
     def __init__(self, home: Path) -> None:
+        self.home = home
         self.threads: list[dict[str, object]] = []
         self.requests: list[tuple[str, dict[str, object]]] = []
         self.replies: dict[str, object] = {}
@@ -170,6 +171,7 @@ class FakeDaemon:
             thread = next(t for t in self.threads if t["id"] == params["threadId"])
             if method == "thread/name/set":
                 thread["name"] = params["name"]
+                titled(self.home, (str(thread["id"]), str(params["name"])))
                 return {"result": {}}
             return {"result": {"thread": thread}}
         return {"result": {}}
@@ -420,6 +422,51 @@ def test_a_name_the_user_chose_is_kept_and_counted(
     assert shown()[11][1] == "review"
     machine.client(12)
     assert [shown()[pid][1] for pid in (10, 11, 12)] == ["release", "review", "api"]
+
+
+@pytest.mark.parametrize(
+    ("had", "name"),
+    [("api", "api2"), ("web > api", "web > api"), ("api7", "api7"), ("api1", "api1")],
+)
+def test_a_resumed_conversation_never_takes_a_running_tabs_name(
+    machine, daemon, isolated_home, had, name
+) -> None:
+    machine.client(10)
+    assert shown()[10][1] == "api"
+    old = daemon.thread(machine.repo, created_at=NOW - 5000, name=had)
+    titled(isolated_home, (old, had))
+    machine.client(11, "resume", old)
+    for _ in range(2):
+        assert shown() == {
+            10: ("codex_tab-10-start10", "api"),
+            11: ("codex_" + old, name),
+        }
+    renamed = [{"threadId": old, "name": name}] if name != had else []
+    assert daemon.asked("thread/name/set") == renamed
+
+
+def test_a_handed_over_name_is_numbered_when_resumed(
+    machine, daemon, isolated_home
+) -> None:
+    threads = [daemon.thread(machine.repo, NOW - 5000) for _ in range(2)]
+    titled(isolated_home, *((thread, "web > api") for thread in threads))
+    machine.client(10, "resume", threads[0])
+    machine.client(11, "resume", threads[1])
+    assert [shown()[pid][1] for pid in (10, 11)] == ["web > api", "web > api2"]
+
+
+def test_the_users_name_wins_over_one_cc_tty_gave(
+    machine, daemon, isolated_home
+) -> None:
+    old = daemon.thread(machine.repo, created_at=NOW - 5000, name="api")
+    titled(isolated_home, (old, "api"))
+    machine.client(10, "resume", old)
+    assert shown()[10][1] == "api"
+    machine.client(11)
+    assert shown()[11][1] == "api2"
+    titled(isolated_home, (old, "api2"))
+    assert shown()[10][1] == "api2"
+    assert not daemon.asked("thread/name/set")
 
 
 def test_a_title_codex_gave_by_itself_renames_nothing(

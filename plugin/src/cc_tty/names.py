@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections.abc import Iterable, Iterator
@@ -128,3 +129,10 @@ def unique(base: str, taken: Iterable[str | None]) -> str:
     if base not in names:
         return base
     return next(f"{base}{n}" for n in count(2) if f"{base}{n}" not in names)
+
+
+def stem(name: str, base: str) -> str | None:
+    """`name` without its number, when it is one given from `base`: `api`, `api2`,
+    `web > api`."""
+    match = re.fullmatch(rf"((?:.+ > )?{re.escape(base)})(?:[2-9]|[1-9]\d+)?", name)
+    return match[1] if match else None
