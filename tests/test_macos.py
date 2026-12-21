@@ -459,7 +459,7 @@ def test_focus_codex_caller_by_device(monkeypatch):
     )
     monkeypatch.setattr(macos.sessions, "live", lambda: [client])
     monkeypatch.setattr(macos.procs, "tty_of", lambda pid: "/dev/ttys001")
-    monkeypatch.setattr(macos.codex, "owns", lambda pid, key: True)
+    monkeypatch.setattr(macos.codex_tabs, "still_runs", lambda pid, key: True)
     calls = []
 
     def script(body, *args):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import socket
 import struct
 import tempfile
@@ -30,6 +31,7 @@ from cc_tty import (
 from cc_tty.cli import main
 from cc_tty.commands import auto_name, doctor, exec_run
 from cc_tty.commands import close as close_command
+from cc_tty.terminals.ghostty import macos
 from tests.test_delegate import _write_live_session
 
 NOW = 1_800_000_000
@@ -678,3 +680,48 @@ def test_an_unknown_codex_still_closes_a_known_session(
     monkeypatch.setenv("CODEX_THREAD_ID", str(uuid4()))
     assert main(["close", "mine"]) == 0
     assert closed == [os.getpid()]
+
+
+@pytest.mark.parametrize("known", [False, True])
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_tab_found_from_its_process_is_focused_on_macos(
+    machine, daemon, monkeypatch, known, gone
+) -> None:
+    machine.client(10)
+    if known:
+        daemon.thread(machine.repo)
+    calls = []
+
+    def script(body, *args):
+        if body == macos.LIST_TERMINAL_TTYS:
+            if gone:
+                machine.alive.clear()
+            return "1\t/dev/ttys001\n2\t/dev/ttys002"
+        calls.append(args)
+        return "ok"
+
+    monkeypatch.setattr(macos, "osascript", script)
+    monkeypatch.setattr(procs, "tty_of", lambda pid: "/dev/ttys002")
+    [session] = sessions.live()
+    assert session.session_id.startswith("codex_tab-") is not known
+    assert macos.MacOSBackend().focus(session) is not gone
+    assert calls == ([] if gone else [("focus", "2")])
+
+
+@pytest.mark.parametrize("known", [False, True])
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_tab_found_from_its_process_is_stopped_in_place(
+    machine, daemon, monkeypatch, capsys, known, gone
+) -> None:
+    machine.client(10)
+    if known:
+        daemon.thread(machine.repo)
+    [session] = sessions.live()
+    if gone:
+        machine.alive.clear()
+    signalled = []
+    monkeypatch.setattr(close_command, "one_session", lambda query: session)
+    monkeypatch.setattr(close_command.os, "kill", lambda *args: signalled.append(args))
+    assert main(["close", "--keep-shell", "api"]) == int(gone)
+    assert signalled == ([] if gone else [(10, signal.SIGTERM)])
+    assert ("no longer running" in capsys.readouterr().err) is gone
