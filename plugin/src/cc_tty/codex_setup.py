@@ -6,6 +6,7 @@ import hashlib
 import importlib
 import os
 import re
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -66,6 +67,7 @@ def _select(path: Path) -> bool:
             handle.flush()
             if path.is_symlink() or path.read_bytes() != original:
                 return False
+            shutil.copymode(path, temp)
             os.replace(temp, path)
         finally:
             temp.unlink(missing_ok=True)

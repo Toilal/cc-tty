@@ -43,7 +43,9 @@ def start(monkeypatch):
 def test_first_start_only(config, monkeypatch, section):
     original = ENABLED + section
     config.write_bytes(original.encode())
+    config.chmod(0o640)
     start(monkeypatch)
+    assert config.stat().st_mode & 0o777 == 0o640
     updated = config.read_bytes().decode()
     newline = "\r\n" if "\r\n" in original else "\n"
     assert updated.count(codex_setup.PROVIDER) == 1
