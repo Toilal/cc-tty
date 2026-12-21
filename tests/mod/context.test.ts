@@ -205,6 +205,32 @@ test('a repository handed over asks unread until the user writes, then only what
   expect(w.contextRead[2]).toContain('handed over to another tab earlier')
 })
 
+test('a repository sent to a tab is known as such by a mod loaded again', async ($, on) => {
+  const w = world(on, { context: 'everywhere' })
+  on('state.get', (_, e) => ({
+    value: e.key === 'sentToTab' ? { value: [API], version: 1 } : { value: undefined, version: 0 },
+  }))
+
+  await $.tool.call(edit(API))
+  await $.tool.call(edit(DOCS))
+
+  expect(w.contextRead[0]).toContain('handed over to another tab earlier')
+  expect(w.contextRead).toHaveLength(1)
+})
+
+test('a repository sent to a tab is kept with the conversation', async ($, on) => {
+  world(on, { answers: ['Open a new tab'] })
+  const kept: unknown[] = []
+  on('state.set', (_, e, next) => {
+    kept.push([e.key, e.value, e.lasts])
+    return next(e)
+  })
+
+  await $.tool.call(edit(API))
+
+  expect(kept).toEqual([['sentToTab', [API], 'transcript']])
+})
+
 test('an answer in the user\'s own words is read with the rest of the context', async ($, on) => {
   const setup: Setup = { answers: ['stay here, for everything'] }
   const w = world(on, setup)
