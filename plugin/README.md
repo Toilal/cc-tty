@@ -77,8 +77,9 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   - before asking about another repository, has the session's own model read the
     conversation (`$.model.fork`: the session's last request again, its conversation
     and instructions, with one question after it, on the session's own account), and
-    asks nothing when you already said to do the work here; the answer is kept in
-    memory until you write again;
+    asks nothing when you already said to do the work here. Said of every repository,
+    the answer is kept in memory until you write again; said of one, it is stored as
+    "Keep working here" is (see below);
   - has a command bound for a pane or a tab meet what the same command run with Bash
     meets: your permission rules and mode, and the `PreToolUse` hooks set on `Bash`;
     it reads Claude Code's `sandbox` setting, since a pane or a tab runs outside the
@@ -147,6 +148,10 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   on Codex's shared daemon. The Codex plugin's hooks add the state of each conversation
   (thread and turn IDs, dates, the daemon's process), and the last values of `notify`,
   `auto_switch` and `auto_switch_delay` are kept for the Codex tabs.
+  With each conversation, in Claude Code's own store for plugins (`$.state`): the paths
+  of the repositories you kept in the session (each with when it was last touched), the
+  choice for every repository, the paths of those you sent to a tab, and the ids of the
+  sessions it exchanged tasks or reports with.
   A session's record also keeps the plugin's options, its version and the path of
   the transcript. A tab's record holds the command the tab runs, and the first prompt
   of a Claude tab or a Codex tab, including a task handed over. Claude's prompt is
