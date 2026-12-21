@@ -15,6 +15,7 @@ from typing import Any
 from uuid import UUID
 
 from cc_tty import __version__, agents, bindings, codex, marker, procs, shared_codex
+from cc_tty.names import stem
 from cc_tty.waiting import files, roster
 
 Node = dict[str, Any]
@@ -179,6 +180,29 @@ def _local_entries() -> list[Node]:
         return []
 
 
+def _merged(entries: list[Node], peers: list[Node]) -> list[Node]:
+    """One entry a tab: a conversation the list does not know is shown by one of the
+    Codex tabs of its repository whose conversation is unknown."""
+    listed = {item["session"] for item in entries}
+    peers = [item for item in peers if item["session"] not in listed]
+    merged = list(entries)
+    for name in dict.fromkeys(item["name"] for item in peers):
+        here = [item for item in peers if item["name"] == name]
+        tabs = [
+            i
+            for i, item in enumerate(merged)
+            if item["session"].startswith(agents.CODEX_TAB_PREFIX)
+            and stem(item["name"], name)
+        ]
+        # Which of several tabs shows it is unknown, and so is its number.
+        if len(here) == len(tabs) == 1:
+            here = [{**here[0], "name": merged[tabs[0]]["name"]}]
+        for i, item in zip(tabs, here):
+            merged[i] = item
+        merged += here[len(tabs) :]
+    return merged
+
+
 def band(
     thread: Node,
     size: int,
@@ -187,9 +211,7 @@ def band(
     navigation: list[tuple[str, str]] | None = None,
 ) -> list[Node]:
     key = agents.reference("codex", str(UUID(thread["id"])))
-    entries = _local_entries()
-    local = {item["session"] for item in entries}
-    entries.extend(item for item in peers if item["session"] not in local)
+    entries = _merged(_local_entries(), peers)
     if len(entries) < 2:
         return []
     ids = [e["session"] for e in entries]

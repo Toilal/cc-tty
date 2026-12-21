@@ -37,7 +37,7 @@ This takes effect on subsequent launches. A marker under the cc-tty state
 directory records setup per Codex home so clearing the setting stays effective.
 Use `/statusline` for existing clients or if automatic setup was skipped.
 Trust the plugin hooks for activity updates. Tested with Codex 0.178.0.
-Each refresh records the displayed thread ID, workspace basename and timestamps
+Each refresh records the displayed thread ID, repository name and timestamps
 under `codex/shared` in cc-tty's local state, scoped by a hash of the Codex home.
 Hooks update the turn ID and activity. No snapshot, account details, prompt or
 transcript is saved there. Hook events alone cannot put a thread in the band.

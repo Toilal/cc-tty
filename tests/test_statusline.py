@@ -508,6 +508,44 @@ def test_shared_mixed(sample, shared, monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ("tabs", "displayed", "listed"),
+    [
+        (["api2"], 1, ["claude", "api2"]),
+        (["api2", "api3"], 2, ["claude", "api", "api"]),
+        (["api2", "api3"], 1, ["claude", "api", "api3"]),
+        (["api2"], 2, ["claude", "api", "api"]),
+        (["web"], 1, ["claude", "web", "api"]),
+        ([], 1, ["claude", "api"]),
+    ],
+)
+def test_shared_unknown_tab_listed_once(
+    shared, isolated_home, monkeypatch, tabs, displayed, listed
+):
+    path = roster.roster_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [entry("claude", "working"), *(entry(name, "") for name in tabs)]
+    for i, item in enumerate(rows):
+        item["session"] = f"codex_tab-{i}-1" if i else "claude"
+    path.write_text(json.dumps(rows))
+    repo = isolated_home / "api"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "src").mkdir()
+    for thread in shared:
+        thread["workspace"]["cwd"] = str(repo / "src")
+    merged = []
+    merge = band._merged
+    monkeypatch.setattr(
+        band, "_merged", lambda *args: merged.append(merge(*args)) or merged[-1]
+    )
+    for thread in shared[:displayed]:
+        assert shared_read(thread)["type"] == "col"
+    assert [item["name"] for item in merged[-1]] == listed
+    keys = [item["session"] for item in merged[-1]]
+    assert len(set(keys)) == len(keys)
+    assert {"codex_" + thread["id"] for thread in shared[:displayed]} <= set(keys)
+
+
+@pytest.mark.parametrize(
     "damage", ["missing", "duplicate", "name", "state", "since", "queued", "id"]
 )
 def test_invalid_local_roster_keeps_shared_pair(sample, shared, damage):
