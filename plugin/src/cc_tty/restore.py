@@ -425,6 +425,8 @@ class _Lost:
     last_alive: float
     terminal: tuple[int, str]
     date: Callable[[float], None]
+    # Codex's shared daemon goes on writing the conversation of a tab that went.
+    outlived: bool = False
 
 
 def _terminal_of(record: registry.SessionRecord | runs.RunRecord) -> tuple[int, str]:
@@ -478,9 +480,9 @@ def _dates(
     dates = []
     for item in lost:
         with_terminal = taken_down.get(item.terminal)
-        if (
-            with_terminal is not None
-            and with_terminal >= item.last_alive - registry.SETTLE_DELAY_SECONDS
+        if with_terminal is not None and (
+            item.outlived
+            or with_terminal >= item.last_alive - registry.SETTLE_DELAY_SECONDS
         ):
             dates.append(with_terminal)
         elif not watched:
@@ -507,6 +509,7 @@ def _lost_sessions(
                 max(written_at or 0.0, record.started_at),
                 _terminal_of(record),
                 partial(registry.note_lost, record.session_id),
+                outlived=bool(record.shared),
             )
 
 
