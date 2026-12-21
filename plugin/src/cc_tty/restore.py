@@ -214,6 +214,29 @@ def _before_first_turn(
     )
 
 
+def _launcher_end(
+    tabs: Iterable[runs.RunRecord], record: registry.SessionRecord
+) -> registry.SessionRecord:
+    """The user quit or closed what the tab ran: the Codex in it ended then, even with
+    no look between that and the end of its terminal."""
+    if record.agent != "codex" or record.end_reason:
+        return record
+    hosts = [
+        tab
+        for tab in tabs
+        if tab.session_id in (None, record.session_id)
+        and runs.hosted_codex(tab, record)
+    ]
+    if len(hosts) != 1:
+        return record
+    [host] = hosts
+    if host.end_reason == runs.EXITED:
+        return replace(record, ended_at=host.ended_at, end_reason=registry.CLOSED)
+    if host.end_reason in registry.CLOSED_END_REASONS:
+        return replace(record, ended_at=host.ended_at, end_reason=host.end_reason)
+    return record
+
+
 def _command_history(
     tabs: Iterable[runs.RunRecord], record: registry.SessionRecord
 ) -> tuple[registry.SessionRecord, runs.RunRecord | None]:
@@ -302,7 +325,7 @@ def from_registry(
             # The command that started it does again.
             continue
         record, command = _command_history(beside, record)
-        record = _before_first_turn(record, launch)
+        record = _launcher_end(tabs, _before_first_turn(record, launch))
         if not _registry_pick(record, closed):
             continue
         gone_at = record.gone_at

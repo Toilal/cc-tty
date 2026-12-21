@@ -142,6 +142,17 @@ def record_of(thread: str) -> registry.SessionRecord:
     return record
 
 
+def launched(kind: str, command: str = "codex") -> runs.RunRecord:
+    """The tab of pid 10, as its launcher records it."""
+    run = runs.create(kind, "/", command, name="api")
+    run.cwd = str(Path.home() / "api")
+    run.pid = 2**22 + 1
+    run.created_at = time.time() - 100
+    run.terminal_id, run.terminal_pid, run.terminal_start = "0x10", GHOSTTY, "t1"
+    run.save()
+    return run
+
+
 # What is recorded
 
 
@@ -433,6 +444,45 @@ def test_a_tab_no_look_saw_go_is_closed_once_its_terminal_outlives_it(
     assert (record.lost_at or 0) >= before
 
 
+@pytest.mark.parametrize("kind", ["codex", "command"])
+@pytest.mark.parametrize(
+    ("reason", "closed"),
+    [
+        (runs.EXITED, True),
+        (registry.CLOSED, True),
+        (registry.TAB_CLOSED, True),
+        (runs.INTERRUPTED, False),
+        (None, False),
+    ],
+)
+def test_a_codex_its_launcher_saw_quit_was_not_interrupted(
+    desk, capsys, kind, reason, closed
+) -> None:
+    run = launched(kind)
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    if reason:
+        runs.end(run.run_id, reason)
+    desk.crash()
+    main(["restore", "--dry-run"])
+    assert (thread in capsys.readouterr().out) != closed
+    main(["restore", "--closed", "--dry-run"])
+    assert (thread in capsys.readouterr().out) == closed
+
+
+def test_a_conversation_reopened_since_its_launcher_ended_was_interrupted(
+    desk, capsys
+) -> None:
+    run = launched("codex")
+    runs.update(run.run_id, lambda r: setattr(r, "ended_at", time.time() - 80) or True)
+    runs.update(run.run_id, lambda r: setattr(r, "end_reason", runs.EXITED) or True)
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.crash()
+    main(["restore", "--dry-run"])
+    assert thread in capsys.readouterr().out
+
+
 def test_a_conversation_the_daemon_still_holds_is_reopened(
     desk,
     daemon,  # noqa: F811
@@ -568,11 +618,7 @@ def test_a_tab_that_cannot_come_back_is_named_with_the_reason(
 
 
 def test_an_unknown_tab_a_command_opened_is_left_to_the_command(desk, capsys) -> None:
-    run = runs.create("command", str(desk.repo), "codex --no-daemon")
-    run.pid = 2**22 + 1
-    run.created_at = time.time() - 100
-    run.terminal_id, run.terminal_pid, run.terminal_start = "0x10", GHOSTTY, "t1"
-    run.save()
+    launched("command", "codex --no-daemon")
     desk.client(10, "--no-daemon")
     sessions.live()
     desk.crash()
@@ -814,11 +860,7 @@ def test_a_compressed_conversation_comes_back(desk, capsys, day) -> None:
 def test_a_tab_cc_tty_opened_is_not_reported_when_its_conversation_is_known(
     desk, capsys
 ) -> None:
-    run = runs.create("codex", str(desk.repo), "codex", name="api")
-    run.pid = 2**22 + 1
-    run.created_at = time.time() - 100
-    run.terminal_id, run.terminal_pid, run.terminal_start = "0x10", GHOSTTY, "t1"
-    run.save()
+    launched("codex")
     desk.client(10, "resume", thread := conversation(desk))
     sessions.live()
     desk.crash()
