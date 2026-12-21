@@ -532,6 +532,7 @@ def test_a_task_starts_in_the_conversation_of_the_open_tab(
         ("unloaded", "it is not open"),
         ("error", "refused turn/start"),
         ("turnless", "told of no turn"),
+        ("cut", "it may be at work on it"),
         ("absent", "does not answer"),
         ("closed", "its tab is closed"),
         ("left", "shows another conversation"),
@@ -544,6 +545,8 @@ def test_a_task_the_daemon_does_not_take_is_told(
     daemon.threads[0]["status"] = {"type": kind}
     if case == "error":
         daemon.replies["turn/start"] = {"message": "no"}
+    if case == "cut":
+        daemon.cut.add("turn/start")
     if case == "absent":
         control = isolated_home / ".codex" / "app-server-control"
         (control / "app-server-control.sock").unlink()

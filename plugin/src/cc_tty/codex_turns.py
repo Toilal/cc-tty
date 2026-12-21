@@ -86,9 +86,14 @@ def start(session: Session, task: str) -> str:
         if status != "idle":
             why = "a turn is at work in it" if status == "active" else "it is not open"
             raise codex_daemon.Unavailable(why)
-        answer = daemon.request(
-            "turn/start", threadId=thread, input=[{"type": "text", "text": task}]
-        )
+        said = [{"type": "text", "text": task}]
+        try:
+            answer = daemon.request("turn/start", threadId=thread, input=said)
+        except codex_daemon.Refused:
+            raise
+        except OSError as error:
+            why = "the Codex daemon did not confirm the task: it may be at work on it"
+            raise codex_daemon.Unavailable(why) from error
         turn = answer.get("turn")
         if not isinstance(turn, dict) or not isinstance(turn.get("id"), str):
             raise codex_daemon.Unavailable("the Codex daemon told of no turn")

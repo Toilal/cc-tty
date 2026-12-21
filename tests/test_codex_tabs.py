@@ -83,6 +83,7 @@ class FakeDaemon:
         self.replies: dict[str, object] = {}
         self.results: dict[str, object] = {}
         self.refused: set[str] = set()
+        self.cut: set[str] = set()
         self.silent = self.closing = False
         self.folder = tempfile.TemporaryDirectory(prefix="cdx")
         path = Path(self.folder.name) / "s"
@@ -152,6 +153,8 @@ class FakeDaemon:
                 continue
             params = message.get("params", {})
             self.requests.append((message["method"], params))
+            if message["method"] in self.cut:
+                return
             body = {"id": message["id"], **self._answer(message["method"], params)}
             # A notification, a ping, then the answer in two frames.
             self._frame(connection, 0x81, b'{"method":"noise"}')
