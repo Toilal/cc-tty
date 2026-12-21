@@ -1,0 +1,286 @@
+"""A Bash command line split into words and operators as the shell reads it, from its
+text alone: quotes removed, heredoc bodies and comments dropped, substitutions kept
+apart, those inside double quotes too.
+
+The twin of the mod's `hooks/shell.ts`: a change to one is made to the other, its case
+in `tests/fixtures/bash-targets.ts`.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Union
+
+_SPECIAL_PARAMETER = re.compile(r"[A-Za-z_0-9?@*#$!-]", re.ASCII)
+_DIGITS = re.compile(r"[0-9]+\Z", re.ASCII)
+_LEADING_TABS = re.compile(r"\A\t+")
+_REDIRECTS = ("<<<", "<<-", ">>", ">|", ">&", "<<", "<&", "<>")
+
+MAX_NESTING = 32
+"""Substitutions nested deeper are not read: the lexer never runs out of stack."""
+
+
+@dataclass
+class Word:
+    """A word as the shell would pass it, its quotes removed; `dynamic` when it holds
+    an expansion (`$x`, a backtick, `$(…)`), whose value the text does not give.
+    `subs`: the command lists of its substitutions, run in subshells."""
+
+    text: str
+    dynamic: bool = False
+    subs: list[list[Token]] = field(default_factory=list)
+
+
+@dataclass
+class Op:
+    op: str
+
+
+@dataclass
+class Redirect:
+    op: str
+
+
+Token = Union[Word, Op, Redirect]
+
+
+@dataclass
+class Lexed:
+    tokens: list[Token]
+    end: int
+
+
+@dataclass
+class _Heredoc:
+    delimiter: str
+    strip_tabs: bool
+
+
+class _Lexer:
+    def __init__(self, src: str, start: int, inside: bool, nesting: int) -> None:
+        self.src = src
+        self.i = start
+        self.inside = inside
+        self.nesting = nesting
+        self.tokens: list[Token] = []
+        self.text = ""
+        self.in_word = False
+        self.quoted = False
+        self.dynamic = False
+        self.subs: list[list[Token]] = []
+        self.depth = 0
+        self.heredoc_next: bool | None = None
+        self.heredocs: list[_Heredoc] = []
+
+    def at(self, k: int) -> str:
+        return self.src[k] if 0 <= k < len(self.src) else ""
+
+    def flush(self) -> None:
+        if not self.in_word:
+            return
+        if self.heredoc_next is not None:
+            self.heredocs.append(_Heredoc(self.text, self.heredoc_next))
+            self.heredoc_next = None
+        self.tokens.append(Word(self.text, self.dynamic, self.subs))
+        self.text = ""
+        self.in_word = self.quoted = self.dynamic = False
+        self.subs = []
+
+    def op(self, value: str, length: int) -> None:
+        self.flush()
+        self.tokens.append(Op(value))
+        self.i += length
+
+    def skip_balanced(self, open_: str, close: str) -> None:
+        """Past the parenthesis or brace closing the one at `i`."""
+        level = 0
+        src = self.src
+        while self.i < len(src):
+            c = src[self.i]
+            if c == open_:
+                level += 1
+            elif c == close:
+                level -= 1
+                if level == 0:
+                    break
+            self.i += 1
+        self.i += 1
+
+    def substitution(self) -> None:
+        """A `$(…)`, `<(…)` or `>(…)` from `i`."""
+        self.in_word = self.dynamic = True
+        self.i += 1
+        if self.nesting >= MAX_NESTING:
+            self.skip_balanced("(", ")")
+            return
+        inner = lex(self.src, self.i + 1, True, self.nesting + 1)
+        self.subs.append(inner.tokens)
+        self.i = inner.end + 1
+
+    def backticks(self, in_quotes: bool) -> None:
+        """A backtick substitution from `i`, its text read once its escapes are
+        removed; `in_quotes`, a `\\"` is an escape too."""
+        body: list[str] = []
+        src = self.src
+        self.i += 1
+        while self.i < len(src) and src[self.i] != "`":
+            escaped = self.at(self.i + 1) if src[self.i] == "\\" else ""
+            if escaped != "" and (
+                escaped in ("\\", "`", "$") or (in_quotes and escaped == '"')
+            ):
+                body.append(escaped)
+                self.i += 1
+            else:
+                body.append(src[self.i])
+            self.i += 1
+        self.i += 1
+        self.in_word = self.dynamic = True
+        if self.nesting < MAX_NESTING:
+            self.subs.append(lex("".join(body), 0, False, self.nesting + 1).tokens)
+
+    def dollar(self) -> None:
+        """A `$` at `i`: an expansion, or the character itself."""
+        nxt = self.at(self.i + 1)
+        self.in_word = True
+        if nxt == "(" and self.at(self.i + 2) == "(":
+            self.dynamic = True
+            self.i += 1
+            self.skip_balanced("(", ")")
+        elif nxt == "(":
+            self.substitution()
+        elif nxt == "{":
+            self.dynamic = True
+            self.i += 1
+            self.skip_balanced("{", "}")
+        else:
+            if nxt and _SPECIAL_PARAMETER.match(nxt):
+                self.dynamic = True
+            self.text += "$"
+            self.i += 1
+
+    def skip_heredocs(self) -> None:
+        heredocs, self.heredocs = self.heredocs, []
+        src = self.src
+        for heredoc in heredocs:
+            while self.i < len(src):
+                eol = src.find("\n", self.i)
+                line_end = len(src) if eol < 0 else eol
+                line = src[self.i : line_end]
+                self.i = line_end + 1
+                if heredoc.strip_tabs:
+                    line = _LEADING_TABS.sub("", line, count=1)
+                if line == heredoc.delimiter:
+                    break
+
+    def run(self) -> Lexed:
+        src = self.src
+        while self.i < len(src):
+            i = self.i
+            c = src[i]
+            nxt = self.at(i + 1)
+            if c == "\\":
+                if nxt == "\n":
+                    self.i += 2
+                else:
+                    self.text += nxt
+                    self.in_word = True
+                    self.i += 2
+            elif c == "'":
+                close = src.find("'", i + 1)
+                end = len(src) if close < 0 else close
+                self.text += src[i + 1 : end]
+                self.in_word = self.quoted = True
+                self.i = end + 1
+            elif c == '"':
+                self.in_word = self.quoted = True
+                self.i += 1
+                while self.i < len(src) and src[self.i] != '"':
+                    d = src[self.i]
+                    if (
+                        d == "\\"
+                        and self.at(self.i + 1)
+                        and self.at(self.i + 1) in '"\\$`\n'
+                    ):
+                        self.text += src[self.i + 1]
+                        self.i += 2
+                    elif d == "`":
+                        self.backticks(True)
+                    elif d == "$":
+                        self.dollar()
+                    else:
+                        self.text += d
+                        self.i += 1
+                self.i += 1
+            elif c == "`":
+                self.backticks(False)
+            elif c == "$":
+                if nxt == "'":
+                    self.in_word = True
+                    self.i += 1
+                else:
+                    self.dollar()
+            elif c in "<>" and nxt == "(":
+                self.substitution()
+            elif c == "#" and not self.in_word:
+                while self.i < len(src) and src[self.i] != "\n":
+                    self.i += 1
+            elif c in " \t\r":
+                self.flush()
+                self.i += 1
+            elif c == "\n":
+                self.op("\n", 1)
+                self.skip_heredocs()
+            elif c == ";":
+                self.op(";", 2 if nxt == ";" else 1)
+            elif c == "&":
+                if nxt == "&":
+                    self.op("&&", 2)
+                elif nxt == ">":
+                    self.flush()
+                    value = "&>>" if self.at(i + 2) == ">" else "&>"
+                    self.tokens.append(Redirect(value))
+                    self.i += len(value)
+                else:
+                    self.op("&", 1)
+            elif c == "|":
+                self.op(
+                    "||" if nxt == "|" else "|", 2 if nxt in ("|", "&") and nxt else 1
+                )
+            elif c == "(":
+                self.depth += 1
+                self.op("(", 1)
+            elif c == ")":
+                if self.inside and self.depth == 0:
+                    self.flush()
+                    return Lexed(self.tokens, i)
+                self.depth -= 1
+                self.op(")", 1)
+            elif c in "<>":
+                # `2>file`: the digits name a descriptor, not a word.
+                if (
+                    self.in_word
+                    and not self.quoted
+                    and not self.dynamic
+                    and _DIGITS.match(self.text)
+                ):
+                    self.text = ""
+                    self.in_word = False
+                self.flush()
+                value = next((o for o in _REDIRECTS if src.startswith(o, i)), c)
+                if value in ("<<", "<<-"):
+                    self.heredoc_next = value == "<<-"
+                self.tokens.append(Redirect("<<" if value == "<<-" else value))
+                self.i += len(value)
+            else:
+                self.text += c
+                self.in_word = True
+                self.i += 1
+        self.flush()
+        return Lexed(self.tokens, len(src))
+
+
+def lex(src: str, start: int, inside: bool, nesting: int = 0) -> Lexed:
+    """Splits `src` from `start` into words and operators, up to its end or, `inside` a
+    substitution, the `)` that closes it; `nesting` counts the substitutions around."""
+    return _Lexer(src, start, inside, nesting).run()

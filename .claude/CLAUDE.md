@@ -203,6 +203,9 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
     whether a process draws in Ghostty (`in_supported_terminal`: `TERM_PROGRAM` first), pid
     liveness with start time, environment variables, a tab's processes, Claude's pid,
     the boot time (`sysctl` on macOS).
+  - `shell.py`, `wrappers.py`, `bash_targets.py` — the twins of the mod's `shell.ts`,
+    `wrappers.ts` and `bash-targets.ts`: the places a shell command line writes, for
+    a Codex hook, which runs no TypeScript.
   - `cli.py` — argparse: every command and its options, each pointing at its handler.
   - `commands/` — one module per command, exposing `run(args) -> int`, and the
     helpers several share: `_pick.py` (one session or command tab by name or id),
@@ -352,6 +355,10 @@ it needs and never import `cc_tty.commands` from library modules.
   files. `tests/mod/world.ts` refuses a `cc-tty` command line that follows no
   form, `tests/test_contract.py` parses each form and compares what Python writes.
   A command line the mod runs, or a file it reads, changes there first.
+  `bash-targets.ts` holds the cases of the places a command line writes, which the
+  mod's `bash-targets.ts` and the CLI's `bash_targets.py` both give: a change to one
+  of those twins, or to `shell`, `wrappers`, is made to the other, its case added
+  there.
 
 ## Hard-won facts (verified on Ghostty 1.4.0 GTK, Claude Code 2.1)
 
