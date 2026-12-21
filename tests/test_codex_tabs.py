@@ -618,7 +618,7 @@ def test_a_conversation_the_daemon_refuses_holds_up_no_other(
 
 
 def test_an_unwritable_list_of_names_still_names(machine, monkeypatch) -> None:
-    def full(*args: object) -> None:
+    def full(*args: object, **kwargs: object) -> None:
         raise OSError("disk full")
 
     monkeypatch.setattr(names, "record", full)
