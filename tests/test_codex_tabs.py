@@ -508,6 +508,22 @@ def test_the_users_name_wins_over_one_cc_tty_gave(
     assert not daemon.asked("thread/name/set")
 
 
+@pytest.mark.parametrize("looks", [[["review"], ["api"]], [["review", "api"]]])
+def test_a_name_chosen_again_is_no_longer_cc_ttys(
+    machine, daemon, isolated_home, looks
+) -> None:
+    thread = daemon.thread(machine.repo)
+    machine.client(10)
+    assert shown()[10][1] == "api"
+    for chosen in looks:
+        titled(isolated_home, *((thread, name) for name in chosen))
+        for _ in range(2):
+            assert shown()[10][1] == chosen[-1]
+    assert daemon.asked("thread/name/set") == [{"threadId": thread, "name": "api"}]
+    [entry] = names.given()
+    assert "ours" not in entry
+
+
 def test_a_title_codex_gave_by_itself_renames_nothing(
     machine, daemon, isolated_home
 ) -> None:

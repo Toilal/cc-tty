@@ -161,7 +161,7 @@ def _found(known: dict[tuple[int, str], dict[str, Any]]) -> list[Tab]:
         # Worked out from the clock on Linux, it varies from one reading to the next.
         tab.started_at = tab.entry.get("at", tab.started_at)
         if tab.entry.get("thread") != tab.thread:
-            for told in ("titled", "resumed", "asked", "ours"):
+            for told in ("titled", "resumed", "asked", "ours", "read"):
                 tab.entry.pop(told, None)
     return sorted(found, key=lambda tab: (tab.started_at, tab.pid))
 
@@ -266,6 +266,10 @@ def _name(found: list[Tab], live: list[str | None]) -> None:
             tab.entry["resumed"] = bool(history) and tab.thread == tab.resumed
             if last and names.stem(last, _base(tab)):
                 tab.entry["ours"] = last
+        since = history[tab.entry.get("read", len(history)) :]
+        if any(name != tab.entry.get("ours") for name in since):
+            tab.entry.pop("ours", None)
+        tab.entry["read"] = len(history)
         ours = last is not None and last == tab.entry.get("ours")
         tab.entry["titled"] = bool(history or tab.entry.get("titled"))
         run = _launcher(tab)
