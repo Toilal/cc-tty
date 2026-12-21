@@ -195,8 +195,9 @@ other tab has it, and takes the next free number otherwise.
 
 Codex records your `/rename` and its own title alike. The first name of a conversation
 that had none is therefore read as Codex's title: with `--no-daemon`, or a title that
-leaves the name out, the tab keeps the name cc-tty gave it. A second `/rename`, or
-resuming the conversation, makes that name the tab's.
+leaves the name out, the tab keeps the name cc-tty gave it, and that first name only
+counts as taken. A second `/rename`, or resuming the conversation, makes that name the
+tab's.
 
 ## Sessions waiting for you
 
