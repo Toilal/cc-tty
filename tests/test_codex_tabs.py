@@ -81,6 +81,7 @@ class FakeDaemon:
         self.threads: list[dict[str, object]] = []
         self.requests: list[tuple[str, dict[str, object]]] = []
         self.replies: dict[str, object] = {}
+        self.refused: set[str] = set()
         self.silent = self.closing = False
         self.folder = tempfile.TemporaryDirectory(prefix="cdx")
         path = Path(self.folder.name) / "s"
@@ -160,6 +161,8 @@ class FakeDaemon:
             self._frame(connection, 0x80, text[5:])
 
     def _answer(self, method: str, params: dict[str, object]) -> dict[str, object]:
+        if params.get("threadId") in self.refused:
+            return {"error": {"message": "no"}}
         if method in self.replies:
             return {"error": self.replies[method]}
         if method == "thread/loaded/list":
@@ -526,6 +529,26 @@ def test_a_name_refused_by_the_daemon_is_tried_again(
     monkeypatch.setattr(codex_tabs, "time", SimpleNamespace(time=lambda: later))
     shown()
     assert daemon.threads[0]["name"] == "api"
+
+
+def test_a_conversation_the_daemon_refuses_holds_up_no_other(
+    machine, daemon, isolated_home
+) -> None:
+    web = isolated_home / "web"
+    web.mkdir()
+    daemon.refused.add(daemon.thread(isolated_home))
+    thread = daemon.thread(machine.repo)
+    machine.client(10)
+    assert shown()[10][0] == "codex_" + thread
+    gone, kept = (daemon.thread(web, created_at=NOW - 5000) for _ in range(2))
+    daemon.refused.add(gone)
+    machine.client(11, "resume", gone, cwd=web)
+    machine.client(12, "resume", kept, cwd=web)
+    assert [shown()[pid][1] for pid in (11, 12)] == ["web", "web2"]
+    assert {t["id"]: t["name"] for t in daemon.threads[2:]} == {
+        gone: None,
+        kept: "web2",
+    }
 
 
 def test_an_unwritable_list_of_names_still_names(machine, monkeypatch) -> None:
