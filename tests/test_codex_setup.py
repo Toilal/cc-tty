@@ -9,9 +9,10 @@ import pytest
 
 from cc_tty import codex, codex_setup, selfcmd
 from cc_tty.cli import main
+from cc_tty.commands import doctor
 
 ENABLED = '[plugins."cc-tty@cc-tty"]\nenabled = true\n'
-pytestmark = pytest.mark.skipif(
+needs_parser = pytest.mark.skipif(
     not (importlib.util.find_spec("tomllib") or importlib.util.find_spec("tomli")),
     reason="No TOML parser available",
 )
@@ -36,6 +37,7 @@ def start(monkeypatch):
     assert main(["hook", "codex"]) == 0
 
 
+@needs_parser
 @pytest.mark.parametrize(
     "section",
     ["", "[tui]", "[tui] # mine\r\nstatus_line = ['model']\r\n[other]\r\nx = 1\r\n"],
@@ -58,6 +60,7 @@ def test_first_start_only(config, monkeypatch, section):
     assert config.read_text() == ENABLED
 
 
+@needs_parser
 @pytest.mark.parametrize(
     "text",
     [
@@ -75,6 +78,7 @@ def test_preserve_config(config, monkeypatch, text):
     assert config.read_text() == text
 
 
+@needs_parser
 def test_manual_hook_and_symlink(config, monkeypatch):
     target = config.with_suffix(".original")
     target.write_text(ENABLED)
@@ -87,3 +91,19 @@ def test_manual_hook_and_symlink(config, monkeypatch):
     monkeypatch.setattr(selfcmd, "SRC", config.parent / "manual/src")
     start(monkeypatch)
     assert config.read_text() == ENABLED
+
+
+def test_without_a_toml_parser_the_choice_is_left_to_the_user(config, monkeypatch):
+    def missing(name):
+        raise ModuleNotFoundError(name)
+
+    monkeypatch.setattr(codex_setup.importlib, "import_module", missing)
+    config.write_text(ENABLED)
+    assert doctor._codex_status_line() == []
+    (config.parent / "plugins/cache/cc-tty/cc-tty").mkdir(parents=True)
+    codex_setup.configure()
+    assert config.read_text() == ENABLED
+    [check] = doctor._codex_status_line()
+    assert (check.status, "/statusline" in check.detail) == (doctor.WARN, True)
+    config.write_text(ENABLED + "[tui]\nstatus_line_provider = 'default'\n")
+    assert doctor._codex_status_line() == []

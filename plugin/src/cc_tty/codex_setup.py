@@ -10,10 +10,21 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from types import ModuleType
 
 from cc_tty import codex, locks, selfcmd, state
 
 PROVIDER = 'status_line_provider = { server = "cc-tty", tool = "statusline" }'
+
+
+def parser() -> ModuleType | None:
+    """Python 3.9 and 3.10 have no TOML parser of their own."""
+    try:
+        return importlib.import_module(
+            "tomllib" if sys.version_info >= (3, 11) else "tomli"
+        )
+    except ImportError:
+        return None
 
 
 def configure() -> None:
@@ -32,11 +43,9 @@ def configure() -> None:
 
 
 def _select(path: Path) -> bool:
-    if path.is_symlink() or not path.is_file():
+    toml = parser()
+    if toml is None or path.is_symlink() or not path.is_file():
         return False
-    toml = importlib.import_module(
-        "tomllib" if sys.version_info >= (3, 11) else "tomli"
-    )
     original = path.read_bytes()
     text = original.decode("utf-8")
     config = toml.loads(text)
