@@ -530,23 +530,19 @@ def _simple_command(line: _Context, words: Sequence[Word], out: list[Place]) -> 
         out.append(ctx.cwd)
 
 
-def _walk(
-    ctx: _Context,
-    tokens: Sequence[Token],
-    k: int,
-    out: list[Place],
-    subshell: bool = False,
-) -> int:
-    """Walks a command list from `k`, up to its end or, in a `subshell`, the `)`
-    closing it."""
+def _walk(ctx: _Context, tokens: Sequence[Token], out: list[Place]) -> None:
+    """Walks a command list, each subshell in a copy of the context around it, which
+    its `)` gives back."""
+    around: list[_Context] = []
+    k = 0
     while k < len(tokens):
         token = tokens[k]
         if isinstance(token, Op):
-            if token.op == ")" and subshell:
-                return k
             if token.op == "(":
-                k = _walk(ctx.copy(), tokens, k + 1, out, True) + 1
-                continue
+                around.append(ctx)
+                ctx = ctx.copy()
+            elif token.op == ")" and around:
+                ctx = around.pop()
             k += 1
             continue
         words: list[Word] = []
@@ -561,7 +557,7 @@ def _walk(
                     continue
                 k += 1
                 for sub in target.subs:
-                    _walk(ctx.copy(), sub, 0, out)
+                    _walk(ctx.copy(), sub, out)
                 if (
                     t.op in _WRITING_REDIRECTS
                     and not target.dynamic
@@ -572,11 +568,10 @@ def _walk(
                 continue
             if isinstance(t, Word):
                 for sub in t.subs:
-                    _walk(ctx.copy(), sub, 0, out)
+                    _walk(ctx.copy(), sub, out)
                 words.append(t)
             k += 1
         _simple_command(ctx, words, out)
-    return k
 
 
 def bash_targets(command: str) -> list[str]:
@@ -584,5 +579,5 @@ def bash_targets(command: str) -> list[str]:
     out: list[Place] = []
     # What was read before a failure still stands.
     with contextlib.suppress(Exception):
-        _walk(_Context(".", None), lex(command, 0, False).tokens, 0, out)
+        _walk(_Context(".", None), lex(command, 0, False).tokens, out)
     return list(dict.fromkeys(p for p in out if p is not None))

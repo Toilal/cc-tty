@@ -20,6 +20,13 @@ test('never throws, the lexer neither, however deep the substitutions', () => {
   }
 })
 
+test('subshells are read however deep they are nested', () => {
+  const { open, inner, close, after, cases } = CASES.subshells
+  for (const { depth, targets } of cases) {
+    expect(bashTargets(`${open.repeat(depth)}${inner}${close.repeat(depth)}${after}`)).toEqual(targets)
+  }
+})
+
 test('substitutions nested past the limit are left unread, what stands around them is read', () => {
   const { open, inner, close, after, cases } = CASES.nesting
   for (const { depth, targets } of cases) {

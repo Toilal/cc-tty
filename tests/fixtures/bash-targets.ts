@@ -191,5 +191,6 @@ export default {
     {"prefix":"echo \"","text":"a","repeat":400000},
     {"text":"a","repeat":400000}
   ],
-  "nesting": {"open":"echo \"$(","inner":"rm /w/other/x","close":")\"","after":" && rm /w/other/y","cases":[{"depth":30,"targets":["/w/other/x","/w/other/y"]},{"depth":40,"targets":["/w/other/y"]}]}
+  "nesting": {"open":"echo \"$(","inner":"rm /w/other/x","close":")\"","after":" && rm /w/other/y","cases":[{"depth":30,"targets":["/w/other/x","/w/other/y"]},{"depth":40,"targets":["/w/other/y"]}]},
+  "subshells": {"open":"(","inner":"rm /w/other/x","close":")","after":" && rm /w/other/y","cases":[{"depth":1500,"targets":["/w/other/x","/w/other/y"]},{"depth":5000,"targets":["/w/other/x","/w/other/y"]}]}
 }
