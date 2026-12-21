@@ -49,15 +49,18 @@ def reachable(candidates: list[Session]) -> set[str]:
     return found
 
 
+def _left(session: Session, displayed: set[str] | None) -> bool:
+    """Whether the tab shows another conversation, after a `/new`, than the one it
+    still goes by, where a task would be worked on unseen."""
+    return displayed is not None and session.session_id not in displayed
+
+
 def _idle(home: Path, candidates: list[Session]) -> Iterator[str]:
     displayed = shared_codex.displayed(home)
     with codex_daemon.Daemon(home, READ_SECONDS) as daemon:
         for session in candidates:
-            # After a `/new`, a tab still goes by the conversation it left, where a
-            # task would be worked on unseen.
-            if displayed and session.session_id not in displayed:
-                continue
-            if thread := _thread(session):
+            thread = _thread(session)
+            if thread and not _left(session, displayed):
                 with suppress(codex_daemon.Refused):
                     if _status(daemon, thread) == "idle":
                         yield session.session_id
@@ -68,7 +71,10 @@ def start(session: Session, task: str) -> str:
     turn, once the daemon has started it. Raises `OSError` otherwise."""
     if (thread := _thread(session)) is None or not session.config_dir:
         raise codex_daemon.Unavailable("no daemon runs its conversation")
-    with codex_daemon.Daemon(Path(session.config_dir), START_SECONDS) as daemon:
+    home = Path(session.config_dir)
+    if _left(session, shared_codex.displayed(home)):
+        raise codex_daemon.Unavailable("its tab shows another conversation")
+    with codex_daemon.Daemon(home, START_SECONDS) as daemon:
         status = _status(daemon, thread)
         if status != "idle":
             why = "a turn is at work in it" if status == "active" else "it is not open"

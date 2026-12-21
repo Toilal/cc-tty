@@ -5,7 +5,7 @@ import type { EngineInterface } from 'claude-code'
 import { choose, inOwnWords } from './ask'
 import type { Choice } from './ask'
 import { toolTargets } from './bash-targets'
-import { cli, currentRoot, inSupportedTerminal, resolvePath, route, routeOf } from './cli'
+import { cli, CommandFailed, currentRoot, inSupportedTerminal, resolvePath, route, routeOf } from './cli'
 import type { Route, TabSession } from './cli'
 import { forgetKeptHere, keepHere, keepsHere } from './kept-here'
 import type { Options } from './options'
@@ -33,7 +33,7 @@ const STAY = 'Keep working here'
  * session reads: an organization's plugin may keep a person's plugins out of the
  * system prompt (`prompt.compose`). */
 const HAND_OVER_DESCRIPTION = [
-  'Hand a task about another git repository than the one this session works in over to a terminal tab after asking the user. They can choose an existing Claude tab, a new Claude or Codex tab, or keep working here.',
+  'Hand a task about another git repository than the one this session works in over to a terminal tab after asking the user. They can choose an open Claude or Codex tab, a new one of either, or keep working here.',
   'The user installed it to choose where such work goes: when they ask you to change code or run a task in another repository, use it before doing that work from this session, and follow their answer, which may be to keep working here. Reading another repository for reference does not need it.',
   'When the user said where the work should go ("in a new tab", "in the api tab"), pass `where`, even if they chose to keep working here before: what they ask now wins. The user still confirms, with that choice first.',
   'Codex cannot report back. A Claude session that takes the task reports back here with messages: at each important step (tell the user in a line), when it needs a decision (bring it to the user), and when it is done (tell the user, then go on with what depended on it).',
@@ -158,10 +158,20 @@ export const HAND_OVER_WHERE: readonly HandOverWhere[] = ['new-tab', 'open-tab',
 /** Where a hand-over went (nowhere: the work stays here), and the open tabs the task
  * could not be delivered to on the way, each with why. `refused`: why the call that
  * raised the question is refused though the work went nowhere, when the user answered
- * in their own words or the tab they chose failed to open. */
-export type HandedOver = { went?: string; codex?: boolean; unreachable: string[]; refused?: string }
+ * in their own words or the tab they chose failed to open. `codex`: Codex got it, in a
+ * tab only asked for, or as a turn its daemon told it started. */
+export type HandedOver = { went?: string; codex?: 'requested' | 'started'; unreachable: string[]; refused?: string }
 
 type OpenTab = { session: TabSession; label: string; linked: boolean }
+
+const isCodex = (tab: OpenTab) => tab.session.agent === 'codex'
+const NO_REPORT = 'Codex cannot report back here.'
+
+/** What the open tabs run, as the questions say it. */
+const sessionsOf = (open: readonly OpenTab[]) =>
+  open.every(isCodex) ? 'Codex session'
+  : open.some(isCodex) ? 'session'
+  : 'Claude session'
 
 function handOverChoices(repo: string, open: readonly OpenTab[], directory: string, codexOpen: boolean): Choice[] {
   const options: Choice[] = [
@@ -176,9 +186,10 @@ function handOverChoices(repo: string, open: readonly OpenTab[], directory: stri
     options.push({
       label: EXISTING_TAB,
       description:
-        open.length === 1
-          ? `The Claude session open on ${repo} (${open[0]?.label}${linked ? ', which already worked on a task with this session' : ''}) gets the task, and its tab comes to the front.`
-          : `Pick one of the ${open.length} Claude sessions open on ${repo}${worked}. It gets the task, and its tab comes to the front.`,
+        (open.length === 1
+          ? `The ${sessionsOf(open)} open on ${repo} (${open[0]?.label}${linked ? ', which already worked on a task with this session' : ''}) gets the task, and its tab comes to the front.`
+          : `Pick one of the ${open.length} ${sessionsOf(open)}s open on ${repo}${worked}. It gets the task, and its tab comes to the front.`) +
+        (open.some(isCodex) ? ` ${NO_REPORT}` : ''),
     })
   }
   options.push({
@@ -188,8 +199,10 @@ function handOverChoices(repo: string, open: readonly OpenTab[], directory: stri
   options.push({
     label: CODEX_TAB,
     description:
-      `Start Codex CLI in ${directory} with this task. Follow progress there. Codex cannot report back here.` +
-      (codexOpen ? ' An existing Codex tab is open, but cc-tty cannot confirm delivery to it.' : ''),
+      `Start Codex CLI in ${directory} with this task. Follow progress there. ${NO_REPORT}` +
+      (codexOpen
+        ? ' A Codex tab already open there cannot take a task now: a turn is at work in it, or cc-tty cannot reach its conversation.'
+        : ''),
   })
   return options
 }
@@ -207,9 +220,9 @@ async function pickTab(
     label: i === 0 && o.linked ? `${o.label} (Recommended)` : o.label,
     description:
       (o.linked ? 'Already worked on a task with this session. ' : '') +
-      `${o.session.account ?? 'default account'}, in ${o.session.cwd}`,
+      (isCodex(o) ? `Codex, in ${o.session.cwd}. ${NO_REPORT}` : `${o.session.account ?? 'default account'}, in ${o.session.cwd}`),
   }))
-  const { label, words } = await choose($, s, `Which Claude session on ${repo} should get the task?`, 'Tab', offered)
+  const { label, words } = await choose($, s, `Which ${sessionsOf(open)} on ${repo} should get the task?`, 'Tab', offered)
   return { tab: offered.find(o => o.label === label)?.tab, words }
 }
 
@@ -243,7 +256,8 @@ export async function handOver(
     linked: linked.has(session.session_id),
   }))
   const unreachable: string[] = []
-  const task = `${taskHeading(here)}\n\n${prompt}${await reportBackNote($, s)}`
+  const codexTask = `${taskHeading(here)}\n\n${prompt}`
+  const task = `${codexTask}${await reportBackNote($, s)}`
   const inWords = (words: string): HandedOver => ({
     unreachable,
     refused: inOwnWords(`where the work on ${target.root} should be done`, words),
@@ -259,15 +273,13 @@ export async function handOver(
     const { label, words } = await choose($, s, question, 'Hand-over', said ? [said, ...choices.filter(o => o !== said)] : choices)
     if (words !== undefined) return inWords(words)
     if (label === CODEX_TAB) {
-      // A queued message can succeed even when a running tab never receives it.
-      // Launch only on explicit consent, without Claude's report instructions.
       try {
-        await cli($, ['open-tab', directory, '--agent', 'codex', `--prompt=${taskHeading(here)}\n\n${prompt}`])
+        await cli($, ['open-tab', directory, '--agent', 'codex', `--prompt=${codexTask}`])
       } catch {
         // Process errors can include argv, including the task itself.
         return { unreachable, refused: failedNewTab(directory, 'check Codex CLI and Ghostty') }
       }
-      return { went: `a new Codex tab in ${directory}`, codex: true, unreachable }
+      return { went: `a new Codex tab in ${directory}`, codex: 'requested', unreachable }
     }
     if (label === NEW_TAB) {
       try {
@@ -283,13 +295,17 @@ export async function handOver(
     if (picked.words !== undefined) return inWords(picked.words)
     const tab = picked.tab
     if (!tab) return { unreachable }
-    const sent = await sendTo($, tab.session.session_id, task)
+    const sent = isCodex(tab)
+      ? await startTurn($, tab.session.session_id, codexTask)
+      : await sendTo($, tab.session.session_id, task)
     if (sent.isDelivered) {
       await rememberLinked($, tab.session.session_id).catch(() => undefined)
       if (tab.session.terminal_id) {
         await cli($, ['focus', tab.session.session_id]).catch(() => undefined)
       }
-      return { went: `the open Claude tab "${tab.label}" on ${target.root}`, unreachable }
+      return isCodex(tab)
+        ? { went: `the open tab "${tab.label}" on ${target.root}`, codex: 'started', unreachable }
+        : { went: `the open Claude tab "${tab.label}" on ${target.root}`, unreachable }
     }
     unreachable.push(`"${tab.label}" (${sent.reason})`)
     open = open.filter(o => o !== tab)
@@ -325,11 +341,23 @@ async function sendTo($: EngineInterface, sessionId: string, text: string): Prom
   return again.isDelivered ? again : sent
 }
 
+/** Has Codex's daemon start a turn on `task` in the conversation an open tab shows. */
+async function startTurn($: EngineInterface, sessionId: string, task: string): Promise<{ isDelivered: boolean; reason?: string }> {
+  try {
+    const { turn } = JSON.parse(await cli($, ['start-turn', sessionId, `--prompt=${task}`])) as { turn?: unknown }
+    if (typeof turn === 'string' && turn) return { isDelivered: true }
+  } catch (error) {
+    // Another error's words can include argv, the task with it.
+    if (error instanceof CommandFailed) return { isDelivered: false, reason: error.message.replace(/^cc-tty: /, '') }
+  }
+  return { isDelivered: false, reason: 'no answer from the Codex daemon' }
+}
+
 /** What Claude is told of the open tabs a task could not be delivered to. */
 export function unreachableNote(unreachable: readonly string[]): string {
   if (!unreachable.length) return ''
   const tabs = unreachable.length === 1 ? 'tab' : 'tabs'
-  return ` The task could not be delivered to the open Claude ${tabs} ${unreachable.join(', ')}.`
+  return ` The task could not be delivered to the open ${tabs} ${unreachable.join(', ')}.`
 }
 
 /** What a handed-over task ends with: how to keep the session handing it over posted. */
@@ -363,7 +391,7 @@ export async function registerHandOverTool($: EngineInterface): Promise<void> {
           type: 'string',
           enum: [...HAND_OVER_WHERE],
           description:
-            'Only when the user said where the work should go: new-tab for Claude, codex-tab for Codex, or open-tab for a Claude tab already ' +
+            'Only when the user said where the work should go: new-tab for Claude, codex-tab for Codex, or open-tab for a tab already ' +
             'open on that repository. The user confirms it, offered first.',
         },
       },
@@ -459,12 +487,19 @@ export async function serveHandOver(
   if (refused !== undefined) return { deny: refused }
   const failed = unreachableNote(unreachable)
   if (!went) return { result: `The user wants this done here, in this session. Go ahead with it.${failed}` }
-  if (codex) return { result: codexRequest(went, unreachable) }
+  if (codex) return { result: codexNote(went, codex, unreachable) }
   return { result: `Handed over to ${went}.${failed} Do not do that work here: that session reports back here as it goes.` }
 }
 
-/** Ghostty can open a tab even when the process inside exits during startup. */
-function codexRequest(destination: string, unreachable: readonly string[]): string {
+/** What Claude is told of a task Codex got. A new tab is only asked for: Ghostty can
+ * open one even when the process inside exits during startup. */
+function codexNote(destination: string, codex: 'requested' | 'started', unreachable: readonly string[]): string {
+  if (codex === 'started') {
+    return (
+      `Codex started the task in ${destination}.${unreachableNote(unreachable)} No reports will arrive here: ` +
+      'tell the user to follow it in that tab. Do not do that work here.'
+    )
+  }
   return (
     `Requested ${destination}.${unreachableNote(unreachable)} Delivery is unconfirmed. ` +
     'Ask the user to verify that Codex started the task in that tab. No reports will arrive here. ' +
@@ -533,7 +568,7 @@ export async function handedOverDenial(
       root,
     }))
     if (refused !== undefined) return refused
-    if (went && codex) return codexRequest(went, unreachable)
+    if (went && codex) return codexNote(went, codex, unreachable)
     if (went) {
       return (
         `cc-tty: the user handed the work on ${root} over to ${went}, with their last prompt.${unreachableNote(unreachable)} ` +

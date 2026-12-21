@@ -310,6 +310,7 @@ USER_COMMANDS = [
 INTERNAL_COMMANDS = {
     "route": ["/work/api"],
     "address": ["api-id"],
+    "start-turn": ["codex-id", "--prompt=fix"],
     "hook": ["stop"],
     "signal": ["working", "--session", "s1"],
     "watch": [],

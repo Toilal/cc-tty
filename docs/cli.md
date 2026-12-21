@@ -489,6 +489,8 @@ in any release: do not build on them.
 - `route`: the mod finding a repository's sessions;
 - `address`: the socket of a live session, which the mod sends a task or a report to
   when Claude Code cannot reach that session by its id (one of another account);
+- `start-turn`: the mod giving a task to the Codex conversation an open tab shows
+  (`start-turn SESSION --prompt=TEXT` prints the turn the daemon started);
 - `signal`: the mod recording whether a session works or waits
   (`signal working`, `signal waiting`, `signal done`, with `--session`, `--bell`,
   `--unless-focused` (no bell when the session's terminal has the keyboard),

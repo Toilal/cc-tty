@@ -14,7 +14,7 @@ from uuid import uuid4
 import pytest
 
 from cc_tty import attention, codex, idle, procs, sessions, shared_codex
-from cc_tty.cli import main
+from cc_tty.cli import build_parser, main
 from cc_tty.commands import statusline
 from cc_tty.terminals.ghostty import linux
 from cc_tty.waiting import files, roster, watcher
@@ -69,7 +69,10 @@ def hooks(monkeypatch, isolated_home):
                 "_codex_parent",
                 lambda: (*server, ["app-server", "--listen", "unix://"]),
             )
-            clock = {"clock_gettime_ns": time.clock_gettime_ns, "CLOCK_MONOTONIC": 1}
+            clock = {
+                "clock_gettime_ns": time.clock_gettime_ns,
+                "CLOCK_MONOTONIC": time.CLOCK_MONOTONIC,
+            }
             patch.setattr(
                 shared_codex, "time", SimpleNamespace(time=lambda: at, **clock)
             )
@@ -421,3 +424,157 @@ def test_a_codex_of_the_daemon_starts_the_watcher(
         machine.client(10 + pid)
     hooks(event, str(uuid4()))
     assert started == [1] * open_tabs
+
+
+@pytest.fixture
+def presence(hooks, monkeypatch):
+    """A footer that showed a conversation `age` seconds ago."""
+    server = ":".join(map(str, hooks.server))
+
+    def show(cwd: Path, thread: str, age: float) -> None:
+        with monkeypatch.context() as patch:
+            clock = SimpleNamespace(time=lambda: time.time() - age)
+            patch.setattr(shared_codex, "time", clock)
+            shown = {"id": thread, "workspace": {"cwd": str(cwd)}}
+            shared_codex.presence(codex.home(), shown, server)
+
+    return show
+
+
+@pytest.fixture
+def route(machine, capsys):
+    def ask() -> tuple[list[str], bool]:
+        assert main(["route", str(machine.repo)]) == 0
+        found = json.loads(capsys.readouterr().out)
+        return [s["name"] for s in found["sessions"]], found["codex_open"]
+
+    return ask
+
+
+@pytest.mark.parametrize(
+    ("case", "offered"),
+    [
+        ("idle", True),
+        ("active", False),
+        ("silent", False),
+        ("refused", False),
+        ("unknown", False),
+        ("local", False),
+        ("left", False),
+        ("displayed", True),
+        ("lately", False),
+    ],
+)
+def test_an_open_codex_tab_is_offered_when_it_can_take_a_task(
+    machine, daemon, isolated_home, presence, route, monkeypatch, case, offered
+) -> None:
+    _write_live_session(isolated_home / ".claude", "c", machine.repo, name="mine")
+    monkeypatch.setattr("cc_tty.codex_turns.READ_SECONDS", 0.3)
+    machine.client(10, *(["--no-daemon"] if case == "local" else []))
+    kind = "active" if case == "active" else "idle"
+    thread = daemon.thread(machine.repo, status={"type": kind})
+    if case == "unknown":
+        machine.client(11)
+    shown()
+    if case == "refused":
+        daemon.refused.add(thread)
+    daemon.silent = case == "silent"
+    if case in ("left", "displayed", "lately"):
+        ages = {"left": 5, "displayed": 1, "lately": 5}
+        presence(machine.repo, thread, ages[case])
+        if case == "left":
+            presence(machine.repo, str(uuid4()), 1)
+    found, mentioned = route()
+    assert found == (["api", "mine"] if offered else ["mine"])
+    assert mentioned is not offered
+
+
+def test_a_task_starts_in_the_conversation_of_the_open_tab(
+    tab, daemon, machine, capsys
+) -> None:
+    daemon.threads[0]["status"] = {"type": "idle"}
+    daemon.results["turn/start"] = {"turn": {"id": "turn-1", "status": "inProgress"}}
+    assert main(["start-turn", "codex_" + tab, "--prompt=--fix the login"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"turn": "turn-1"}
+    text = {"type": "text", "text": "--fix the login"}
+    assert daemon.asked("turn/start") == [{"threadId": tab, "input": [text]}]
+
+
+@pytest.mark.parametrize(
+    ("case", "why"),
+    [
+        ("busy", "a turn is at work"),
+        ("unloaded", "it is not open"),
+        ("error", "refused turn/start"),
+        ("turnless", "told of no turn"),
+        ("absent", "does not answer"),
+        ("closed", "its tab is closed"),
+        ("left", "shows another conversation"),
+    ],
+)
+def test_a_task_the_daemon_does_not_take_is_told(
+    tab, daemon, machine, isolated_home, presence, capsys, case, why
+) -> None:
+    kind = {"busy": "active", "unloaded": "notLoaded"}.get(case, "idle")
+    daemon.threads[0]["status"] = {"type": kind}
+    if case == "error":
+        daemon.replies["turn/start"] = {"message": "no"}
+    if case == "absent":
+        control = isolated_home / ".codex" / "app-server-control"
+        (control / "app-server-control.sock").unlink()
+    if case == "closed":
+        machine.alive.clear()
+    if case == "left":
+        presence(machine.repo, str(uuid4()), 1)
+    assert main(["start-turn", "codex_" + tab, "--prompt=fix"]) == 1
+    said = capsys.readouterr()
+    assert why in said.err
+    assert not said.out
+
+
+def _skill_commands(name: str) -> list[list[str]]:
+    """The cc-tty command lines a Codex skill has the agent run."""
+    text = (PLUGIN / "codex-skills" / name / "SKILL.md").read_text()
+    shown = re.findall(r"`(?:python3 <skill-directory>\S*/)?cc-tty ([^`]+)`", text)
+    return [line.split() for line in shown]
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+def test_the_codex_skills_list_reach_and_close_a_tab_of_either_agent(
+    tab, machine, isolated_home, desktop, monkeypatch, capsys, agent
+) -> None:
+    _write_live_session(isolated_home / ".claude", "c", machine.repo, name="mine")
+    machine.env[os.getpid(), "TERM_PROGRAM"] = "ghostty"
+    # Run by the Codex of another tab.
+    machine.client(11, "resume", caller := str(uuid4()), cwd=isolated_home)
+    monkeypatch.setenv("CODEX_THREAD_ID", caller)
+    closed = []
+    desktop.close = lambda session, closing: closed.append(session.name) or True  # type: ignore[attr-defined]
+    commands = {line[0]: line for line in _skill_commands("sessions")}
+
+    assert main(commands["ps"]) == 0
+    [entry] = [
+        e
+        for e in json.loads(capsys.readouterr().out)
+        if e["kind"] == agent and e["repo"] == str(machine.repo)
+    ]
+    values = {"SESSION_ID": entry["session_id"], "PID": str(entry["pid"])}
+    for command in ("focus-id", "close"):
+        assert main([values.get(word, word) for word in commands[command]]) == 0
+    name = "mine" if agent == "claude" else "api"
+    assert (desktop.visited, closed) == ([name], [name])
+
+
+def test_the_codex_skills_run_command_lines_of_the_cli() -> None:
+    commands = _skill_commands("sessions") + _skill_commands("tab")
+    assert [line[0] for line in commands] == [
+        "ps",
+        "focus-id",
+        "focus",
+        "next",
+        "close",
+        "open-tab",
+    ]
+    for line in commands:
+        words = ["42" if word == "PID" else word for word in line]
+        build_parser().parse_args(words)

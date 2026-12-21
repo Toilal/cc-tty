@@ -215,10 +215,14 @@ def _entries(key: str, thread: Node, peers: list[Node]) -> list[Node]:
         return peers if listed is None else listed
     cwd = thread.get("workspace", {}).get("cwd")
     name = (cwd and repos.name_for(cwd)) or key[-8:]
+    displayed = {peer["session"] for peer in peers}
+    # The watcher knows this tab by its process, or by the conversation it left with
+    # a `/new`, which no footer shows any more.
     tabs = [
         i
         for i, item in enumerate(listed)
-        if item["session"].startswith(agents.CODEX_TAB_PREFIX)
+        if item["session"].startswith(agents.CODEX_PREFIX)
+        and item["session"] not in displayed
         and stem(item["name"], name)
     ]
     if not tabs:

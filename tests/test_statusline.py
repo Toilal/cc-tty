@@ -83,6 +83,7 @@ def test_rows_and_switch(sample):
         assert row["children"][1] == {"type": "spacer"}
     snap["thread"]["id"] = entries[2]["session"][6:]
     assert "◀ web  docs  api ▶" in flatten(band.render(snap, 120))
+    snap["thread"]["workspace"]["cwd"] = "/src/docs"
     entries.pop()
     path.write_text(json.dumps(entries))
     assert flatten(band.render(snap, 120)).endswith("●⭘⭘")
@@ -525,12 +526,13 @@ def test_shared_mixed(sample, shared, monkeypatch):
         ([], "◀ web  api  claude ▶", "●⭘◌"),
     ],
 )
+@pytest.mark.parametrize("known", ["codex_tab-{}-1", "codex_left-{}"])
 def test_a_footer_whose_tab_is_unknown(
-    shared, watching, isolated_home, tabs, names, dots
+    shared, watching, isolated_home, tabs, names, dots, known
 ):
     rows = [entry("claude", "working"), *map(entry, tabs), entry("web", "done")]
     for i, item in enumerate(rows):
-        item["session"] = f"codex_tab-{i}-1" if item["name"] in tabs else str(i)
+        item["session"] = known.format(i) if item["name"] in tabs else str(i)
     path = roster.roster_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(rows))
@@ -542,6 +544,22 @@ def test_a_footer_whose_tab_is_unknown(
     assert flatten(top).endswith(names)
     assert ("▶" in flatten(top)) is bool(names)
     assert flatten(bottom).endswith(dots)
+
+
+def test_a_footer_does_not_take_the_place_of_a_tab_displayed_elsewhere(
+    shared, watching, isolated_home
+):
+    (isolated_home / "api" / ".git").mkdir(parents=True)
+    a, b = shared
+    for thread in shared:
+        thread["workspace"]["cwd"] = str(isolated_home / "api")
+    path = roster.roster_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps([entry("claude"), entry("api") | {"session": "codex_" + b["id"]}])
+    )
+    shared_read(b)
+    assert flatten(shared_read(a)["children"][1]).endswith("●○○")
 
 
 def test_a_footer_without_a_watcher_starts_one(shared, monkeypatch):

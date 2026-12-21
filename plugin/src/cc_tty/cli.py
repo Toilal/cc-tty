@@ -363,6 +363,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     route.add_argument("path")
 
+    start_turn = _add_command(
+        sub,
+        "start-turn",
+        "give a task to the Codex conversation an open tab shows",
+        "start_turn",
+        internal=True,
+    )
+    start_turn.add_argument("session", help="the session's id")
+    start_turn.add_argument("--prompt", required=True, metavar="TEXT", help="the task")
+
     address = _add_command(
         sub,
         "address",
