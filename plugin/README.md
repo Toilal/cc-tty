@@ -49,7 +49,7 @@ panes need. Options are set with `/plugin configure`:
 
 ## What it runs, reads and stores
 
-cc-tty makes no network request of its own. The Claude or Codex session you choose handles the task as a prompt and may send it to its configured provider. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else. Before it asks where work on another repository goes (`hand_over`), it has the session's own model read the conversation, by the same way, to tell whether you already said it.
+cc-tty makes no network request of its own. The Claude or Codex session you choose handles the task as a prompt and may send it to its configured provider. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else. Before it asks where work on another repository goes (`hand_over`), it has the session's own model read the conversation, by the same way, to tell whether you already said it. In a Codex session, that reading is one ephemeral `codex exec` request, on your Codex account and the session's model.
 
 - **Hooks.** `SessionStart`, `Stop` and `SessionEnd` run
   `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty hook …`, which records the session
@@ -57,7 +57,11 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   the watcher does not run, the first two also start a background snapshot of
   Ghostty's windows and tab titles: at most every 3 seconds as a session starts,
   every 20 seconds after a turn. In a session started in Ghostty, `SessionStart`
-  also runs `cc-tty setup` (on Linux, the include line below). A hook never fails a
+  also runs `cc-tty setup` (on Linux, the include line below). The Codex plugin's
+  `PreToolUse` hook runs the same script before each of Codex's tool calls, and
+  refuses a shell command or a patch that changes another repository than the
+  session's until you said where that work goes: the refusal's reason has Codex ask
+  you (Codex lets a hook neither ask nor open a dialog). A hook never fails a
   session: errors are swallowed.
 - **The mod** (`hooks/register.ts` and the modules it imports, loaded by
   `hooks/hooks.json`):
@@ -134,7 +138,10 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   its local socket, which conversations it runs: their directory, creation time and
   name, and whether a turn is at work in them or waits for you. `restore` looks for the
   file of each Codex conversation it reopens, by its name under `$CODEX_HOME/sessions`,
-  and reads its first line.
+  and reads its first line. Before a Codex session changes another repository, the
+  `PreToolUse` hook reads that conversation's file (`transcript_path`): its first line,
+  and your messages and `AGENTS.md` instructions, its last 40,000 characters of them
+  sent to the reading below.
   When Claude lists interrupted sessions for you, it is shown a short excerpt of each
   one's last prompt and reply, for the sessions of its own Claude account only: of
   your other accounts' sessions, it sees when they were last active, not what they
@@ -147,7 +154,12 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   conversation id and the path of its file, process and terminal, and whether it runs
   on Codex's shared daemon. The Codex plugin's hooks add the state of each conversation
   (thread and turn IDs, dates, the daemon's process), and the last values of `notify`,
-  `auto_switch` and `auto_switch_delay` are kept for the Codex tabs.
+  `auto_switch`, `auto_switch_delay` and `hand_over` are kept for the Codex tabs. For
+  each Codex conversation that met another repository (`codex-guard.json`, dropped 14
+  days after it was last used): the paths of the repositories kept here (each with
+  when it was last touched), sent to a tab or asked about, the choice for every
+  repository, and the last answer the reading gave for each, with how many messages
+  you had written then.
   With each conversation, in Claude Code's own store for plugins (`$.state`): the paths
   of the repositories you kept in the session (each with when it was last touched), the
   choice for every repository, the paths of those you sent to a tab, and the ids of the
@@ -173,7 +185,11 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   `osascript`, `ioreg` (idle time), `ps` and `sysctl` (boot time) on macOS; `claude`
   to start or resume Claude sessions, `codex --no-daemon` for a new Codex tab
   (with Node for npm installations), `codex app-server daemon start` for a tab of
-  the shared daemon opened by `cc-tty codex`, `restore` or the `codex-shell` function, and shell commands through your
+  the shared daemon opened by `cc-tty codex`, `restore` or the `codex-shell` function,
+  `codex exec --ephemeral --ignore-user-config --disable hooks --disable plugins
+  --disable memories -s read-only` in an empty folder of its state directory for a
+  Codex session's reading of its conversation (no tool, hook or plugin runs, no
+  conversation is kept; stopped after 15 seconds), and shell commands through your
   login shell (`$SHELL -l`). Once a command tab's command ends, its shell starts with
   rc files cc-tty writes to its state directory (bash `--rcfile`, zsh `ZDOTDIR`),
   which load yours, put the command in the history and keep the tab's title (`■

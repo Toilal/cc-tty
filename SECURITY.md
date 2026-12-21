@@ -37,6 +37,9 @@ local socket, and to Claude Code through its files and the plugin API. Through t
 model provider (`$.model.complete`, haiku), on the session's account. Before it asks where work
 on another repository goes (unless `hand_over` is `here`), it has the session's own model read the
 whole conversation (`$.model.fork`), sent where the session's requests go, on the same account.
+In a Codex session, the Codex plugin's hook sends your messages and `AGENTS.md`
+instructions in that conversation to one ephemeral `codex exec` request, on your Codex
+account, with no tool, hook or plugin.
 
 ### Trust boundaries
 
