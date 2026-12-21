@@ -6,6 +6,7 @@ export default {
   "values": {
     "<state>": ["working", "waiting", "done"],
     "<setting>": ["all", "questions", "off"],
+    "<mode>": ["ask", "terminal", "here"],
     "<order>": ["tabs", "waiting", "oldest", "newest"],
     "<side>": ["right", "down", "left", "up"],
     "<session>": "0a1b2c3d-0000-4000-8000-000000000001",
@@ -23,7 +24,8 @@ export default {
     {
       "argv": [
         "signal", "<state>", "--session", "<session>", "--notify", "<setting>",
-        "--auto-switch", "<setting>", "--delay", "<seconds>", "--order", "<order>"
+        "--auto-switch", "<setting>", "--delay", "<seconds>", "--order", "<order>",
+        "--hand-over", "<mode>"
       ],
       "optional": [["--bell"], ["--unless-focused"]]
     },
@@ -39,7 +41,7 @@ export default {
       "argv": [
         "waiting", "start", "--order", "<order>",
         "--session", "<session>", "--notify", "<setting>",
-        "--auto-switch", "<setting>", "--delay", "<seconds>"
+        "--auto-switch", "<setting>", "--delay", "<seconds>", "--hand-over", "<mode>"
       ]
     },
     { "argv": ["waiting", "to", "<session>", "--from", "<session>"], "optional": [["--pause"], ["--answer"]] },

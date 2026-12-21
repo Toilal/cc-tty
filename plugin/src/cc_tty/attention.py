@@ -38,6 +38,9 @@ SETTINGS = (SETTING_ALL, SETTING_QUESTIONS, SETTING_OFF)
 DEFAULT_AUTO_SWITCH = SETTING_OFF
 
 DEFAULT_DELAY_SECONDS = 3.0
+# The `hand_over` option: whether a session asks where work on another repository goes.
+HAND_OVER_ASK = "ask"
+HAND_OVER_MODES = (HAND_OVER_ASK, "terminal", "here")
 # In a Codex session's record: which options were set for this session alone.
 OWN_OPTIONS = "own_options"
 
@@ -49,6 +52,7 @@ class Options:
     notify: str = SETTING_ALL
     auto_switch: str = DEFAULT_AUTO_SWITCH
     delay: float = DEFAULT_DELAY_SECONDS
+    hand_over: str = HAND_OVER_ASK
 
 
 @dataclass
@@ -76,10 +80,12 @@ def options() -> Options:
         return Options()
     try:
         notify = data["notify"]
+        hand_over = data.get("hand_over")
         return Options(
             notify if notify in SETTINGS else SETTING_ALL,
             auto_switch_setting(data["auto_switch"]),
             float(data["delay"]),
+            hand_over if hand_over in HAND_OVER_MODES else HAND_OVER_ASK,
         )
     except (ValueError, KeyError, TypeError) as error:
         state.rejected(path, f"not options: {error!r}")
@@ -87,13 +93,17 @@ def options() -> Options:
 
 
 def remember_options(
-    notify: str | None, auto_switch: str | None, delay: float | None
+    notify: str | None,
+    auto_switch: str | None,
+    delay: float | None,
+    hand_over: str | None = None,
 ) -> None:
     """A mod gives its options together. Without `notify`, they are those of one
     session, set by hand."""
     if notify is None or auto_switch is None or delay is None:
         return
-    if (value := Options(notify, auto_switch, delay)) != options():
+    mode = hand_over if hand_over in HAND_OVER_MODES else HAND_OVER_ASK
+    if (value := Options(notify, auto_switch, delay, mode)) != options():
         state.write_json(_options_path(), asdict(value))
 
 

@@ -161,14 +161,14 @@ test('↻ Auto resumes the switches at once', { options: { band: 'above', auto_s
 test('a session starting gives the watcher its options as they are now', { options: { auto_switch: 'questions', auto_switch_delay: 9, order: 'oldest' } }, async ($, on) => {
   const w = await inTerminal($, on)
 
-  expect(w.ran).toContainEqual(['waiting', 'start', '--order', 'oldest', '--session', 'web-id', '--notify', 'all', '--auto-switch', 'questions', '--delay', '9'])
+  expect(w.ran).toContainEqual(['waiting', 'start', '--order', 'oldest', '--session', 'web-id', '--notify', 'all', '--auto-switch', 'questions', '--delay', '9', '--hand-over', 'ask'])
 })
 
 test('with no band to follow, a session starting still gives the watcher its options', { options: { band: 'switches', auto_switch: 'off' } }, async ($, on) => {
   const w = await inTerminal($, on)
 
   expect(w.ran.filter(args => args[0] === 'waiting')).toEqual([
-    ['waiting', 'start', '--order', 'tabs', '--session', 'web-id', '--notify', 'all', '--auto-switch', 'off', '--delay', '3'],
+    ['waiting', 'start', '--order', 'tabs', '--session', 'web-id', '--notify', 'all', '--auto-switch', 'off', '--delay', '3', '--hand-over', 'ask'],
   ])
 })
 

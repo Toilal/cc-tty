@@ -527,7 +527,8 @@ in any release: do not build on them.
 - `signal`: the mod recording whether a session works or waits
   (`signal working`, `signal waiting`, `signal done`, with `--session`, `--bell`,
   `--unless-focused` (no bell when the session's terminal has the keyboard),
-  `--notify`, `--auto-switch`, `--delay`, `--order`);
+  `--notify`, `--auto-switch`, `--delay`, `--order`, `--hand-over`, the options
+  the Codex sessions follow too);
 - `watch`: the watcher behind the band, started by the mod or Codex's hooks and footer (`watch --wait SECONDS`
   to wait for a running one to step down);
 - `auto-name`: the name the mod gives a new session (`auto-name --directory DIR`);
@@ -540,4 +541,4 @@ in any release: do not build on them.
 - the mod's band, actions `waiting --help` leaves out too: `waiting cancel WHY`,
   `waiting id SESSION`, `waiting to SESSION --from SESSION --answer`,
   `waiting start --order ORDER --session SESSION --notify SETTING --auto-switch
-  SETTING --delay SECONDS`, `waiting where`.
+  SETTING --delay SECONDS --hand-over MODE`, `waiting where`.
