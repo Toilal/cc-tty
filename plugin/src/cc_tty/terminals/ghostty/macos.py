@@ -438,7 +438,13 @@ class MacOSBackend:
 
     def _caller_terminal(self) -> Terminal | None:
         if codex_session := sessions.codex_caller():
-            return self._target(codex_session)
+            try:
+                return self._target(codex_session)
+            except Unresponsive:
+                raise
+            except Error:
+                # 1.3 has no tty property: the calling tab cannot be told.
+                return None
         caller = self._caller()
         return find_terminal(self.terminals(), caller) if caller else None
 
