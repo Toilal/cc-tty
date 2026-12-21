@@ -1117,6 +1117,39 @@ def test_a_tab_cc_tty_opened_is_not_reported_when_its_conversation_is_known(
 # With the commands, the band and the hand-overs
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--no-daemon",),
+        ("-c", "model=x"),
+        ("--profile", "lab"),
+        ("--dangerously-bypass-hook-trust",),
+    ],
+)
+def test_the_hooks_of_a_codex_on_its_own_server_tell_its_conversation(
+    desk, monkeypatch, args
+) -> None:
+    parent = (10, "start 10", list(args))
+    monkeypatch.setattr(procs, "_codex_parent", lambda: parent)
+    monkeypatch.setenv("GHOSTTY_SURFACE_ID", "0x10")
+    monkeypatch.setenv("TERM_PROGRAM", "ghostty")
+    monkeypatch.setenv("CODEX_HOME", str(desk.home))
+    desk.client(10, *args)
+    [before] = sessions.live()
+    assert before.session_id.startswith(agents.CODEX_TAB_PREFIX)
+    thread = conversation(desk)
+    for event in ("SessionStart", "UserPromptSubmit"):
+        payload = {"hook_event_name": event, "session_id": thread, "turn_id": "one"}
+        codex.record({**payload, "cwd": str(desk.repo), "source": "startup"})
+    assert [s.session_id for s in sessions.live()] == [f"codex_{thread}"]
+    assert attention.all_recorded()[f"codex_{thread}"].state == "working"
+    desk.crash()
+    desk.reboot("t2")
+    main(["restore", "--target", "new-window"])
+    [[tab]] = desk.restored()
+    assert tab.session_id == f"codex_{thread}"
+
+
 @pytest.mark.parametrize("args", [(), ("--no-daemon",), ("-c", "model=x")])
 @pytest.mark.parametrize("crash_after", ["at once", "a look"])
 def test_a_tab_closed_by_command_stays_closed(desk, capsys, args, crash_after) -> None:
