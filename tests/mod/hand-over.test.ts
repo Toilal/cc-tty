@@ -36,6 +36,29 @@ test('to a new tab, open-tab runs once with the task as one argument', async ($,
   expect(command?.[3]).toBe('--handed-over-by=web-id')
 })
 
+test('the new tab is said to take the repository\'s name alone', async ($, on) => {
+  const w = world(on, { answers: ['Open a new tab'] })
+
+  await $.tool.call(handOver())
+
+  expect(w.asked[0]?.descriptions[1]).toStartWith('A new Claude session on api, named after it, starts in a terminal tab')
+})
+
+test('parent_in_name on, the new tab is said and asked to be named after both', { options: { parent_in_name: true } }, async ($, on) => {
+  const w = world(on, { answers: ['Open a new tab', 'Open a new tab'] })
+
+  await $.tool.call(handOver())
+  await $.tool.call(EDIT)
+
+  for (const { descriptions } of w.asked) {
+    expect(descriptions[1]).toStartWith('A new Claude session on api, named after this one and it ("… > api"; ')
+  }
+  expect(opened(w).map(c => c.slice(3))).toEqual([
+    ['--handed-over-by=web-id', '--parent-in-name'],
+    ['--handed-over-by=web-id', '--parent-in-name'],
+  ])
+})
+
 test('to a new tab on a bare repository, open-tab runs in the worktree the route names', async ($, on) => {
   const w = world(on, { answers: ['Open a new tab'], directory: '/work/api-feature' })
 

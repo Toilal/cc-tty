@@ -32,6 +32,9 @@ export type Options = Readonly<{
    * a pane or a tab, or take away. */
   runRules: WatchRules
   handOver: (typeof HAND_OVER_MODES)[number]
+  /** The `parent_in_name` option: a tab opened for a hand-over named after the session
+   * handing the task over too. */
+  parentInName: boolean
   /** The `auto_name` option: new sessions named after their repository. */
   autoName: boolean
   notify: Setting

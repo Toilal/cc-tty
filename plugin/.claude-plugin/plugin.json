@@ -120,6 +120,12 @@
       ],
       "default": "ask"
     },
+    "parent_in_name": {
+      "type": "boolean",
+      "title": "Name a tab opened for a task after the session handing it over too",
+      "description": "On: the new Claude tab a hand-over opens on another repository is named after the session handing the task over, then the repository (web > api). Off: after the repository alone (api, numbered when taken), like any other tab.",
+      "default": false
+    },
     "auto_name": {
       "type": "boolean",
       "title": "Name each new session after its repository",

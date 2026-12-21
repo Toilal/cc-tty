@@ -27,6 +27,7 @@ from cc_tty import (
 )
 from cc_tty.cli import main
 from cc_tty.terminals.ghostty import linux
+from tests.conftest import write_transcript
 from tests.test_delegate import _make_repo, _make_worktree, _write_live_session
 
 
@@ -350,7 +351,41 @@ def test_the_session_handing_a_task_over_reaches_the_run_record(
     assert runs.command_env(record, {})[runs.HANDED_OVER_BY_ENV] == "web-id"
 
 
-def test_a_tab_opened_for_a_hand_over_is_named_after_both_sessions(
+@pytest.mark.parametrize(("running", "name"), [([], "api"), (["api"], "api2")])
+def test_a_tab_opened_for_a_hand_over_is_named_after_its_repository(
+    isolated_home: Path, fake_backend: FakeBackend, running: list[str], name: str
+) -> None:
+    web = _make_repo(isolated_home / "web")
+    repo = _make_repo(isolated_home / "api")
+    _write_live_session(isolated_home / ".claude", "web-id", web, name="web")
+    for other in running:
+        _write_live_session(isolated_home / ".claude", other, repo, name=other)
+
+    argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "web-id"]
+    assert main(argv) == 0
+
+    (record,) = runs.all_records()
+    assert record.name == name
+    assert f"--name {name} " in record.command_line
+    assert record.handed_over_by == "web-id"
+
+
+@pytest.mark.parametrize("content", [[], ["--name=x"], ["--run=make"]])
+def test_no_parent_goes_in_a_name_without_a_hand_over(
+    isolated_home: Path,
+    fake_backend: FakeBackend,
+    capsys: pytest.CaptureFixture[str],
+    content: list[str],
+) -> None:
+    repo = _make_repo(isolated_home / "api")
+
+    assert main(["open-tab", str(repo), *content, "--parent-in-name"]) == 1
+
+    assert "--parent-in-name requires --handed-over-by" in capsys.readouterr().err
+    assert runs.all_records() == []
+
+
+def test_a_tab_opened_for_a_hand_over_can_be_named_after_both_sessions(
     isolated_home: Path, fake_backend: FakeBackend
 ) -> None:
     web = _make_repo(isolated_home / "web")
@@ -358,6 +393,7 @@ def test_a_tab_opened_for_a_hand_over_is_named_after_both_sessions(
     _write_live_session(isolated_home / ".claude", "web-id", web, name="web")
 
     argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "web-id"]
+    argv.append("--parent-in-name")
     assert main(argv) == 0
 
     (record,) = runs.all_records()
@@ -375,6 +411,7 @@ def test_a_tab_a_session_with_remote_control_hands_work_to_starts_with_it(
     )
 
     argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "web-id"]
+    argv.append("--parent-in-name")
     assert main(argv) == 0
 
     (record,) = runs.all_records()
@@ -470,6 +507,7 @@ def test_a_hand_over_from_an_unnamed_session_takes_its_repository_name(
     _write_live_session(isolated_home / ".claude", "other", repo, name="web > api")
 
     argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "web-id"]
+    argv.append("--parent-in-name")
     assert main(argv) == 0
 
     (record,) = runs.all_records()
@@ -483,6 +521,7 @@ def test_a_hand_over_on_its_own_repository_takes_the_repository_name(
     _write_live_session(isolated_home / ".claude", "op-id", repo / "src", name="op")
 
     argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "op-id"]
+    argv.append("--parent-in-name")
     assert main(argv) == 0
 
     (record,) = runs.all_records()
@@ -497,6 +536,7 @@ def test_a_hand_over_on_its_own_repository_takes_a_free_repository_name(
     _write_live_session(isolated_home / ".claude", "op-id", repo, name="fix the build")
 
     argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "op-id"]
+    argv.append("--parent-in-name")
     assert main(argv) == 0
 
     (record,) = runs.all_records()
@@ -511,6 +551,7 @@ def test_a_hand_over_from_a_worktree_of_the_repository_takes_no_prefix(
     _write_live_session(isolated_home / ".claude", "wt-id", worktree, name="feature")
 
     argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "wt-id"]
+    argv.append("--parent-in-name")
     assert main(argv) == 0
 
     (record,) = runs.all_records()
@@ -525,6 +566,7 @@ def test_a_hand_over_between_repositories_of_the_same_name_keeps_the_prefix(
     _write_live_session(isolated_home / ".claude", "op-id", mine, name="op")
 
     argv = ["open-tab", str(theirs), "--prompt=do it", "--handed-over-by", "op-id"]
+    argv.append("--parent-in-name")
     assert main(argv) == 0
 
     (record,) = runs.all_records()
@@ -537,6 +579,7 @@ def test_a_hand_over_from_a_session_no_longer_running_names_the_tab_after_its_re
     repo = _make_repo(isolated_home / "api")
 
     argv = ["open-tab", str(repo), "--prompt=do it", "--handed-over-by", "gone-id"]
+    argv.append("--parent-in-name")
     assert main(argv) == 0
 
     (record,) = runs.all_records()
@@ -713,6 +756,26 @@ def _crash_once_started() -> None:
         record.pid, record.ended_at = DEAD_PID, time.time()
         record.end_reason = runs.INTERRUPTED
         record.save()
+
+
+def test_a_session_named_after_its_parent_too_is_restored_under_that_name(
+    isolated_home: Path, fake_backend: FakeBackend
+) -> None:
+    repo = _make_repo(isolated_home / "api")
+    write_transcript(isolated_home / ".claude", "s1", str(repo), title="web > api")
+    registry.SessionRecord(
+        session_id="s1",
+        cwd=str(repo),
+        claude_pid=DEAD_PID,
+        started_at=time.time() - 60,
+        ended_at=time.time(),
+        end_reason=registry.SIGNALLED,
+    ).save()
+
+    assert len(_restore(fake_backend)) == 1
+
+    (record,) = runs.all_records()
+    assert (record.session_id, record.name) == ("s1", "web > api")
 
 
 def test_a_second_restore_before_the_tabs_started_restores_nothing(

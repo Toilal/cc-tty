@@ -30,7 +30,7 @@ export default {
     { "argv": ["auto-name"] },
     { "argv": ["open-tab", "<path>", "--agent", "codex", "--prompt=<text>"] },
     { "argv": ["start-turn", "<session>", "--prompt=<text>"] },
-    { "argv": ["open-tab", "<path>", "--prompt=<text>", "--handed-over-by=<session>"] },
+    { "argv": ["open-tab", "<path>", "--prompt=<text>", "--handed-over-by=<session>"], "optional": [["--parent-in-name"]] },
     { "argv": ["open-tab", "<path>", "--run=<text>"], "optional": [["--name=<name>"]] },
     { "argv": ["split", "<side>", "<path>", "--run=<text>"], "optional": [["--name=<name>"]] },
     { "argv": ["focus", "<session>"] },

@@ -18,8 +18,8 @@ Features:
 - the automatic switches (`auto_switch`): once the user is idle, the watcher brings
   the sessions waiting for them to the front in turn;
 - hand work on another repository over to a Claude tab (an open one on that repository,
-  or a new one, named `<sender> > <repository>`) or a Codex one, after asking the user; each new
-  session named after its repository;
+  or a new one, named `<sender> > <repository>` with `parent_in_name` on) or a Codex one, after
+  asking the user; each new session named after its repository;
 - tabs, windows and panes from one request (`open-tab`, `open-tabs`, `split`), and
   `run_in_terminal`: a command that keeps running or needs the user offered a pane or
   a tab;

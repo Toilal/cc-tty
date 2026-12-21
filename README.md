@@ -239,7 +239,7 @@ touched, asking where the task should go.
 > **Keep working here** · **Send to an open tab** · **Open a new tab** · **Open a new Codex tab**
 
 Send the task to the Claude or Codex tab already open on that repository and it comes to the
-front (the one already working on a task with this session offered first), or start a fresh Claude session in a new tab, named after both (`web > api`; `api` alone when they share the repository): Claude keeps
+front (the one already working on a task with this session offered first), or start a fresh Claude session in a new tab, named after its repository (`api`): Claude keeps
 the session that sent it posted, at each important step and once done. Keep working here and it stops asking about
 that repository until an hour goes by without this session touching it. Your sessions stay focused, and so do their contexts.
 
@@ -248,10 +248,10 @@ An open Codex tab with no turn at work gets the task as its next turn. Follow it
 progress there: Codex does not report back to Claude.
 
 The `hand_over` plugin option asks only in a supported terminal (`terminal`) or never
-(`here`).
+(`here`). With `parent_in_name` on, the new tab's name starts with the session that sent
+the task (`web > api`).
 
-Every new session is named after its repository as it starts (`api`, then `api2`…;
-`web > api` for the one a hand-over from `web` on another repository started), so the band, tabs, `/resume`
+Every new session is named after its repository as it starts (`api`, then `api2`…), so the band, tabs, `/resume`
 and `cc-tty ps` tell them apart at a glance. Resumed
 and restored sessions keep their own name; the `auto_name` option turns it off.
 

@@ -538,16 +538,15 @@ depending on what runs:
   `handed_over_by`). A report's sender is told by the pid in the envelope's address
   (`uds:…/cc-socks/<pid>.sock`), and counts only for a session known to have started
   before the report. The others keep `route`'s order, and the question is asked all the same.
-- **Open a new tab**: a session named after the one handing the task over and the
-  repository (`claude --name 'web > api'`, the first being the handing session's name,
-  else its repository's; `web > api2`… when the name is taken) starts with the prompt.
+- **Open a new tab**: a session named after the repository (`claude --name api`;
+  `api2`… when the name is taken) starts with the prompt.
+  With the `parent_in_name` option on (off by default), the session handing the task
+  over comes first (`web > api`, `web > api2`…), by its name, else its repository's.
   On the handing session's own repository (the same root, a worktree of it included;
-  outside any repository, the same directory) it takes the repository's name alone
-  (`api`, `api2`…).
-  Only a tab opened for a hand-over, which reports back, is named so: any other new
-  tab takes the repository's name alone. When the session handing the task over has
-  Remote Control on, the new one starts with it too, under its name
-  (`'--remote-control=web > api'`).
+  outside any repository, the same directory) the new one takes the repository's name
+  alone all the same, and so does any tab opened without a hand-over. When the session
+  handing the task over has Remote Control on, the new one starts with it too, under
+  its name (`--remote-control=api`).
 
 - **An open Codex tab** is offered with the Claude ones when its conversation is
   [known](#one-list-of-names), Codex's daemon answers and no turn is at work in it. The

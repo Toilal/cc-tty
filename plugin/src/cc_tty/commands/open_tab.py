@@ -57,6 +57,10 @@ def new_tab_record(args: argparse.Namespace) -> runs.RunRecord | None:
     # A dry run records nothing: no tab will run it.
     save = not args.dry_run
     agent = getattr(args, "agent", None)
+    handed_over_by = getattr(args, "handed_over_by", None)
+    parent_in_name = getattr(args, "parent_in_name", False)
+    if parent_in_name and not handed_over_by:
+        raise PlanError("--parent-in-name requires --handed-over-by")
     if agent and args.run is not None:
         raise PlanError("--agent and --run exclude each other")
     if args.run:
@@ -68,10 +72,9 @@ def new_tab_record(args: argparse.Namespace) -> runs.RunRecord | None:
             save=save,
             account=delegate.pinned_account(directory),
         )
-    handed_over_by = getattr(args, "handed_over_by", None)
     live = sessions.live()
     name = runs.clean_name(args.name or "") or delegate.session_name_for(
-        directory, handed_over_by, live
+        directory, handed_over_by if parent_in_name else None, live
     )
     if agent == "codex":
         if handed_over_by is not None:
