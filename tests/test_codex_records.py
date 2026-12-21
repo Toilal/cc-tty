@@ -617,15 +617,62 @@ def test_a_tab_that_cannot_come_back_is_named_with_the_reason(
     assert len(output.out.splitlines()) == 1
 
 
-def test_an_unknown_tab_a_command_opened_is_left_to_the_command(desk, capsys) -> None:
+@pytest.mark.parametrize("case", ["unknown", "no turn"])
+def test_a_command_whose_codex_has_nothing_to_resume_runs_again(
+    desk, capsys, case
+) -> None:
     launched("command", "codex --no-daemon")
-    desk.client(10, "--no-daemon")
+    thread = conversation(desk, turn=False)
+    desk.client(10, "--no-daemon", *(["resume", thread] if case == "no turn" else []))
     sessions.live()
     desk.crash()
     main(["restore", "--dry-run"])
     output = capsys.readouterr()
     assert "codex --no-daemon" in output.out
-    assert "never known" not in output.err
+    assert len(output.out.splitlines()) == 1
+    assert output.err == ""
+
+
+@pytest.mark.parametrize("bound", [True, False])
+@pytest.mark.parametrize(
+    ("left", "comes_back"), [(60, "./dev.sh"), (3, None), (None, "resume")]
+)
+def test_a_command_comes_back_once_the_codex_it_ran_was_left(
+    desk, capsys, left, comes_back, bound
+) -> None:
+    run = launched("command", "./dev.sh")
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    if bound:
+        runs.bind_command(runs.get(run.run_id), f"codex_{thread}")
+    if left:
+        desk.close(10)
+        registry._update(
+            f"codex_{thread}",
+            lambda r: registry.replace(
+                r, ended_at=time.time() - left, end_reason=registry.TAB_CLOSED
+            ),
+        )
+    desk.crash()
+    runs.end(run.run_id, runs.INTERRUPTED)
+    main(["restore", "--dry-run"])
+    out = capsys.readouterr().out
+    assert ("./dev.sh" in out) == (comes_back == "./dev.sh")
+    assert (thread in out) == (comes_back == "resume")
+
+
+def test_a_command_closed_with_its_codex_is_offered_as_the_conversation(
+    desk, capsys
+) -> None:
+    run = launched("command", "./dev.sh")
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    desk.close(10)
+    runs.end(run.run_id, registry.CLOSED)
+    main(["restore", "--closed", "--dry-run"])
+    out = capsys.readouterr().out
+    assert thread in out
+    assert "./dev.sh" not in out
 
 
 # Names

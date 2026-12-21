@@ -362,6 +362,8 @@ including its arguments, select the full key with `cc-tty restore run:…`.
 Use `--closed` as well for a deliberately closed command. If that command
 may have hosted a thread with no recorded end, cc-tty offers the thread
 under `--closed` and leaves it out of automatic crash recovery.
+A command that went on for more than 10 seconds after you left the Codex it ran, or
+whose Codex took no turn, comes back itself.
 An untracked shell tab with no recorded overlap remains an ordinary command.
 
 A resumed conversation can also take until the next prompt to appear in
