@@ -41,6 +41,9 @@ Linux, `~/Library/Application Support/cc-tty/` on macOS,
 - a record of each Claude session (its id, directory, Claude config directory,
   terminal tab, how it ended, the plugin's options and version), deleted 14 days after
   the session ended;
+- a record of each Codex tab, to reopen it after a crash (its name, directory,
+  `CODEX_HOME`, conversation id and the path of its file, its process and terminal, how
+  it ran and ended), kept as long;
 - a record of each tab cc-tty opens, deleted 14 days after the tab closed. It
   contains the command and any first prompt until Claude takes it or the launcher
   reads it to start Codex. If the launcher never starts, the prompt can remain

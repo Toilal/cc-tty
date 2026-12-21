@@ -1,6 +1,6 @@
 ---
 name: restore
-description: "Reopen Claude sessions and terminal tabs after a crash, a reboot or a night: 'my computer crashed', 'restore my sessions', 'bring back my tabs', 'where was I', 'reopen the tab I just closed'."
+description: "Reopen Claude and Codex sessions and terminal tabs after a crash, a reboot or a night: 'my computer crashed', 'restore my sessions', 'bring back my tabs', 'where was I', 'reopen the tab I just closed'."
 argument-hint: "[SESSION...] [--repo PATH] [--all] [--since HOURS] [--summary | --no-summary] [--account TEXT] [--scan | --closed] [--target new-window|current-window]"
 allowed-tools: ["Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty list)", "Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty list --all)", "Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty list --since 72 --all)", "Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty list --scan)", "Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty list --closed)", "Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty list --closed --all)", "Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty list --since 168)"]
 ---
@@ -16,8 +16,8 @@ The CLI is `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty` (written `cc-tty` belo
    ```
 
    It shows the last batch: the sessions and tabs interrupted together, i.e. what one
-   crash took down (Claude sessions, and the command tabs cc-tty opened, such as dev
-   servers). A tab or window the user closed is not interrupted: when they ask to
+   crash took down (Claude and Codex sessions, and the command tabs cc-tty opened, such
+   as dev servers). A tab or window the user closed is not interrupted: when they ask to
    reopen what they closed, add `--closed` (the last tab or window closed, or
    session left with `/exit`; with `--all`, every one of the last 24 hours).
 
@@ -67,7 +67,8 @@ The CLI is `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty` (written `cc-tty` belo
    new windows: pass one only when the user asks.
 
 5. Report in one line how many came back and where, as the command prints it.
-   Sessions whose directory is gone are skipped (the command says so): mention them.
+   Sessions whose directory is gone, and Codex tabs whose conversation cannot be
+   resumed, are skipped (the command says so): mention them.
 
 ## Without asking
 
