@@ -1,6 +1,8 @@
 /* A Bash command line split into words and operators as the shell reads it, from its
  * text alone: quotes removed, heredoc bodies and comments dropped, substitutions
- * kept apart, those inside double quotes too. */
+ * kept apart, those inside double quotes too. Its twin is the CLI's
+ * `cc_tty/shell.py`: a change to one is made to the other, its case in
+ * `tests/fixtures/bash-targets.ts`. */
 
 /** A word as the shell would pass it, its quotes removed; `dynamic` when it holds an
  * expansion (`$x`, a backtick, `$(…)`), whose value the text does not give. `subs`:
