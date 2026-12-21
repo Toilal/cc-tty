@@ -339,7 +339,9 @@ reopen:
 - `its Codex conversation was never known`: [cc-tty never guesses](how-it-works.md#one-list-of-names)
   which conversation a tab shows. That of a `codex --no-daemon` typed by hand is known
   from the hooks alone. `codex resume` in the tab's directory lists them;
-- `no turn was ever taken in its Codex conversation`: Codex kept nothing to resume;
+- `no turn was ever taken in its Codex conversation, or its file is not in …`: Codex
+  keeps a conversation from its first turn on, and one of a server elsewhere
+  (`--remote ws://…`) is kept there;
 - `no matching file of its Codex conversation in …`: recover the conversation's file
   under `CODEX_HOME/sessions` from a backup before retrying.
 
