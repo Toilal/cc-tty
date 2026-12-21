@@ -172,6 +172,16 @@ def still_runs(pid: int, session_id: str) -> bool:
     )
 
 
+def recorded_as(pid: int, session_id: str) -> str:
+    """The session record of the tab listed as `session_id`: that of the conversation
+    it showed last, once it is tied to none, unless another tab claims it too."""
+    given = [e for e in names.given() if "recorded" in e]
+    key = next((e["recorded"] for e in given if e["pid"] == pid), None)
+    if key is None or any(e["recorded"] is None for e in given):
+        return session_id
+    return str(key)
+
+
 def _found(known: dict[tuple[int, str], dict[str, Any]]) -> list[Tab]:
     clients = {client.pid: client for client in procs.codex_clients()}
     found = []

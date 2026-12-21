@@ -7,8 +7,9 @@ import os
 import shlex
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ import pytest
 
 from cc_tty import (
     agents,
+    attention,
     codex,
     codex_tabs,
     codex_title,
@@ -33,6 +35,11 @@ from cc_tty import (
 )
 from cc_tty.cli import main
 from cc_tty.commands import hook
+from cc_tty.waiting import roster
+from tests.test_codex_parity import (
+    hooks,  # noqa: F401
+    presence,  # noqa: F401
+)
 from tests.test_codex_tabs import (
     daemon,  # noqa: F401
     machine,  # noqa: F401
@@ -81,8 +88,17 @@ def desk(machine, isolated_home, monkeypatch):  # noqa: F811
         layout=lambda: desk.titles,
         open_tabs=lambda commands, target: desk.opened.append(commands),
         caller_window_tabs=lambda: None,
+        close=lambda session, closing: close(session.pid, closing),
     )
     monkeypatch.setattr("cc_tty.terminals.backend", lambda: backend)
+
+    def close(pid: int, closing: Callable[[], None]) -> bool:
+        closing()
+        # The watcher looks before the tab's processes are gone.
+        sessions.live()
+        del machine.alive[pid]
+        return True
+
     binary = isolated_home / "bin" / "codex"
     binary.parent.mkdir()
     binary.write_text("#!/bin/sh\n")
@@ -110,12 +126,18 @@ def desk(machine, isolated_home, monkeypatch):  # noqa: F811
 
     desk.client, desk.crash, desk.reboot = client, crash, reboot
     desk.close = machine.alive.pop
+
+    def unverified(pid: int) -> None:
+        """A client whose marker ties it to no conversation any more."""
+        machine.alive[pid] = replace(machine.alive[pid], marked=True)
+
+    desk.unverified = unverified
     desk.restored = restored
     return desk
 
 
-def conversation(desk, turn: bool = True) -> str:
-    thread = str(uuid4())
+def conversation(desk, turn: bool = True, thread: str | None = None) -> str:
+    thread = thread or str(uuid4())
     if turn:
         rollout = desk.home / f"sessions/2026/12/16/rollout-now-{thread}.jsonl"
         rollout.parent.mkdir(parents=True, exist_ok=True)
@@ -1090,3 +1112,155 @@ def test_a_tab_cc_tty_opened_is_not_reported_when_its_conversation_is_known(
     output = capsys.readouterr()
     assert thread in output.out
     assert "skipped" not in output.err
+
+
+# With the commands, the band and the hand-overs
+
+
+@pytest.mark.parametrize("args", [(), ("--no-daemon",), ("-c", "model=x")])
+@pytest.mark.parametrize("crash_after", ["at once", "a look"])
+def test_a_tab_closed_by_command_stays_closed(desk, capsys, args, crash_after) -> None:
+    closed, kept = conversation(desk), conversation(desk)
+    desk.client(10, *args, "resume", closed)
+    desk.client(11, "resume", kept)
+    assert main(["close", "api"]) == 0
+    if crash_after == "a look":
+        sessions.live()
+    desk.crash()
+    capsys.readouterr()
+    main(["restore", "--all", "--dry-run"])
+    out = capsys.readouterr().out
+    assert closed not in out
+    assert kept in out
+    main(["restore", "--closed", "--dry-run"])
+    [line] = capsys.readouterr().out.splitlines()
+    assert closed in line
+    assert ("--no-daemon" in line) == bool(args)
+    assert record_of(closed).name == "api"
+
+
+def test_a_tab_closed_once_untied_leaves_its_conversation_closed(desk, capsys) -> None:
+    desk.client(10, "resume", thread := conversation(desk))
+    desk.client(11, "resume", kept := conversation(desk))
+    sessions.live()
+    desk.unverified(10)
+    [untied] = [s for s in sessions.live() if s.pid == 10]
+    assert untied.session_id.startswith(agents.CODEX_TAB_PREFIX)
+    assert main(["close", untied.session_id]) == 0
+    desk.crash()
+    capsys.readouterr()
+    main(["restore", "--all", "--dry-run"])
+    output = capsys.readouterr()
+    assert thread not in output.out
+    assert kept in output.out
+    main(["restore", "--closed", "--all", "--dry-run"])
+    output = capsys.readouterr()
+    assert thread in output.out
+    assert "skipped" not in output.err
+
+
+def test_a_tab_cc_tty_opened_is_closed_whatever_it_shows(
+    desk, monkeypatch, capsys
+) -> None:
+    """Its launcher records a signal as it is closed, for a crash is told so."""
+    run, other = launched("codex"), launched("codex")
+    for record, pid in ((run, 110), (other, 111)):
+        record.pid, record.proc_start = pid, f"start {pid}"
+        record.save()
+    monkeypatch.setattr(procs, "tab_processes", lambda pid: [pid + 100, pid])
+    desk.client(110)
+    desk.client(111)
+    desk.client(10)
+    [listed] = [s for s in sessions.live() if s.pid == 10]
+    assert main(["close", listed.session_id]) == 0
+    ends = {r.run_id: r.end_reason for r in runs.all_records()}
+    assert ends == {run.run_id: registry.CLOSED, other.run_id: None}
+
+
+def test_one_of_two_tabs_on_a_conversation_closed_leaves_it_to_the_other(
+    desk, capsys
+) -> None:
+    thread = conversation(desk)
+    desk.client(10, "resume", thread)
+    desk.client(11, "resume", thread)
+    first = min(sessions.live(), key=lambda s: s.pid)
+    assert main(["close", first.session_id]) == 0
+    desk.crash()
+    capsys.readouterr()
+    main(["restore", "--dry-run"])
+    [line] = capsys.readouterr().out.splitlines()
+    assert thread in line
+
+
+def test_a_first_turn_handed_over_is_resumed_after_a_crash(
+    desk,
+    daemon,  # noqa: F811
+    capsys,
+) -> None:
+    thread = daemon.thread(desk.repo, status={"type": "idle"})
+    daemon.results["turn/start"] = {"turn": {"id": "one"}}
+    desk.client(10, "resume", thread)
+    sessions.live()
+    assert main(["start-turn", f"codex_{thread}", "--prompt=fix"]) == 0
+    conversation(desk, thread=thread)
+    desk.crash()
+    capsys.readouterr()
+    main(["restore", "--dry-run"])
+    assert thread in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("args", [(), ("-c", "model=x")])
+def test_only_a_tab_of_the_daemon_takes_a_task(
+    desk,
+    daemon,  # noqa: F811
+    capsys,
+    args,
+) -> None:
+    thread = daemon.thread(desk.repo, status={"type": "idle"})
+    desk.client(10, *args, "resume", thread)
+    main(["route", str(desk.repo)])
+    found = json.loads(capsys.readouterr().out)
+    assert [s["session_id"] for s in found["sessions"]] == (
+        [] if args else [f"codex_{thread}"]
+    )
+    assert found["codex_open"] == bool(args)
+
+
+def test_a_tab_gone_to_a_new_conversation_comes_back_on_the_one_it_goes_by(
+    desk,
+    daemon,  # noqa: F811
+    presence,  # noqa: F811
+    capsys,
+) -> None:
+    thread = daemon.thread(desk.repo, status={"type": "idle"})
+    conversation(desk, thread=thread)
+    desk.client(10, "resume", thread)
+    sessions.live()
+    presence(desk.repo, thread, 5)
+    presence(desk.repo, daemon.thread(desk.repo), 1)
+    main(["route", str(desk.repo)])
+    assert json.loads(capsys.readouterr().out)["codex_open"]
+    sessions.live()
+    desk.crash()
+    main(["restore", "--dry-run"])
+    [line] = capsys.readouterr().out.splitlines()
+    assert thread in line
+
+
+def test_a_turn_done_before_the_crash_waits_for_no_visit_once_restored(
+    desk,
+    hooks,  # noqa: F811
+) -> None:
+    desk.client(10, "resume", thread := conversation(desk))
+    sessions.live()
+    for event in ("UserPromptSubmit", "Stop"):
+        hooks(event, thread, at=time.time() - 30)
+    assert roster.queue(sessions.live(), attention.all_recorded())
+    desk.crash()
+    desk.reboot("t2")
+    main(["restore", "--target", "new-window"])
+    desk.client(6000, "resume", thread)
+    sessions.live()
+    seen = attention.all_recorded()[f"codex_{thread}"]
+    assert not roster.queue(sessions.live(), attention.all_recorded())
+    assert seen.served
