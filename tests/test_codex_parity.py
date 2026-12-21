@@ -430,11 +430,12 @@ def test_a_codex_of_the_daemon_starts_the_watcher(
 def presence(hooks, monkeypatch):
     """A footer that showed a conversation `age` seconds ago."""
     server = ":".join(map(str, hooks.server))
+    clock = SimpleNamespace(**{**vars(time), "time": lambda: T0})
+    monkeypatch.setattr(shared_codex, "time", clock)
 
     def show(cwd: Path, thread: str, age: float) -> None:
         with monkeypatch.context() as patch:
-            clock = SimpleNamespace(time=lambda: time.time() - age)
-            patch.setattr(shared_codex, "time", clock)
+            patch.setattr(shared_codex.time, "time", lambda: T0 - age)
             shown = {"id": thread, "workspace": {"cwd": str(cwd)}}
             shared_codex.presence(codex.home(), shown, server)
 
@@ -462,7 +463,8 @@ def route(machine, capsys):
         ("local", False),
         ("left", False),
         ("displayed", True),
-        ("lately", False),
+        ("footerless", True),
+        ("another tab", True),
     ],
 )
 def test_an_open_codex_tab_is_offered_when_it_can_take_a_task(
@@ -479,11 +481,11 @@ def test_an_open_codex_tab_is_offered_when_it_can_take_a_task(
     if case == "refused":
         daemon.refused.add(thread)
     daemon.silent = case == "silent"
-    if case in ("left", "displayed", "lately"):
-        ages = {"left": 5, "displayed": 1, "lately": 5}
+    ages = {"left": 5, "displayed": 1, "another tab": T0 - NOW}
+    if case in ages:
         presence(machine.repo, thread, ages[case])
-        if case == "left":
-            presence(machine.repo, str(uuid4()), 1)
+    if case in ("left", "footerless"):
+        presence(machine.repo, str(uuid4()), 1)
     found, mentioned = route()
     assert found == (["api", "mine"] if offered else ["mine"])
     assert mentioned is not offered
@@ -525,7 +527,7 @@ def test_a_task_the_daemon_does_not_take_is_told(
     if case == "closed":
         machine.alive.clear()
     if case == "left":
-        presence(machine.repo, str(uuid4()), 1)
+        presence(machine.repo, tab, 5)
     assert main(["start-turn", "codex_" + tab, "--prompt=fix"]) == 1
     said = capsys.readouterr()
     assert why in said.err

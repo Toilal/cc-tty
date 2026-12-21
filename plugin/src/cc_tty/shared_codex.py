@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -59,12 +60,11 @@ def last_activity(key: str) -> Row | None:
     return None
 
 
-def _recent(home: Path, server: str | None) -> dict[str, Row]:
-    """Local footers include peers only while their server is alive."""
+def _displays(home: Path, server: str | None) -> Iterator[Row]:
+    """What each footer last showed. Without `server`, those of the servers alive."""
     paths = (
         index(home, server).glob("*.json") if server else _scope(home).glob("*/*.json")
     )
-    rows: dict[str, Row] = {}
     alive: dict[str, bool] = {}
     for path in paths:
         item = state.read_json(path)
@@ -77,7 +77,7 @@ def _recent(home: Path, server: str | None) -> dict[str, Row]:
             or not isinstance(owner, str)
             or not isinstance(item.get("name"), str)
             or not isinstance(seen, (float, int))
-            or not now - EXPIRY < seen <= now
+            or seen > now
             or index(home, owner) != path.parent
         ):
             continue
@@ -86,19 +86,30 @@ def _recent(home: Path, server: str | None) -> dict[str, Row]:
                 alive[owner] = _runs(owner)
             if not alive[owner]:
                 continue
-        if key not in rows or item["name"] < rows[key]["name"]:
+        yield item
+
+
+def _recent(home: Path, server: str | None) -> dict[str, Row]:
+    rows: dict[str, Row] = {}
+    for item in _displays(home, server):
+        key = item["session"]
+        if item["seen"] > time.time() - EXPIRY and (
+            key not in rows or item["name"] < rows[key]["name"]
+        ):
             rows[key] = item
     return rows
 
 
-def displayed(home: Path) -> set[str] | None:
-    """The conversations the footers of the open clients show now, None where the
-    footer is not used."""
-    rows = _recent(home, None)
-    if not rows:
-        return None
+def left(home: Path) -> dict[str, Row]:
+    """The conversations a footer showed and no footer shows any more: their tab went
+    to another one, as with a `/new`, or closed."""
+    last: dict[str, Row] = {}
+    for item in _displays(home, None):
+        key = item["session"]
+        if key not in last or item["seen"] > last[key]["seen"]:
+            last[key] = item
     now = time.time()
-    return {key for key, row in rows.items() if now - row["seen"] < REFRESHED}
+    return {key: row for key, row in last.items() if now - row["seen"] >= REFRESHED}
 
 
 def _apply(item: Row, event: Row) -> None:
