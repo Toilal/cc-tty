@@ -34,7 +34,9 @@ cc-tty runs on your machine, as you. It makes no network request of its own: it 
 the terminal (Ghostty through its CLI, D-Bus or AppleScript), to the desktop over the session bus's
 local socket, and to Claude Code through its files and the plugin API. Through that API, with
 `classify_answers` on, it has Claude Code send the end of an answer left idle to the session's own
-model provider (`$.model.complete`, haiku), on the session's account.
+model provider (`$.model.complete`, haiku), on the session's account. Before it asks where work
+on another repository goes (unless `hand_over` is `here`), it has the session's own model read the
+whole conversation (`$.model.fork`), sent where the session's requests go, on the same account.
 
 ### Trust boundaries
 
