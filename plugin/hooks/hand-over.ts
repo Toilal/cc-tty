@@ -4,10 +4,12 @@
 import type { EngineInterface } from 'claude-code'
 import { choose, inOwnWords } from './ask'
 import type { Answer, Choice } from './ask'
-import { toolTargets } from './bash-targets'
-import { cli, CommandFailed, currentRoot, inSupportedTerminal, resolvePath, route, routeOf } from './cli'
+import { toolPlaces } from './bash-targets'
+import type { Places } from './bash-targets'
+import { cli, CommandFailed, currentRoot, inSupportedTerminal, resolvePath, rootsOf, route, routeOf } from './cli'
 import type { Route, TabSession } from './cli'
-import { settledInContext } from './context'
+import { changedBy, settledInContext } from './context'
+import type { Settled } from './context'
 import { forgetKeptHere, keepEverywhere, keepHere, keepsHere, leaveHere, noteSentToTab, takeBack } from './kept-here'
 import type { Options } from './options'
 import { basename, dirname } from './paths'
@@ -136,7 +138,8 @@ export async function handedOverBy($: EngineInterface, id: string): Promise<bool
 /** Asks where work on `root` goes, unless the user chose this session for it or the
  * conversation says it stays here; resolves where it went, if anywhere. A tab the
  * conversation names is offered first. `target` gives the route the
- * question offers, its sessions as they are when it is asked. */
+ * question offers, its sessions as they are when it is asked; `said`, what the
+ * conversation says when it was read already. */
 export function handOverOnce(
   $: EngineInterface,
   s: Session,
@@ -144,12 +147,13 @@ export function handOverOnce(
   root: string,
   prompt: string,
   target: () => Promise<Route & { root: string }>,
+  said?: Settled | 'unsaid',
 ): Promise<HandedOver> {
   const pending = s.asking.get(root)
   if (pending) return pending
   const answer = (async (): Promise<HandedOver> => {
     if (await keepsHere($, root).catch(() => false)) return { unreachable: [] }
-    const settled = await settledInContext($, s, root)
+    const settled = said === undefined ? await settledInContext($, s, root) : said === 'unsaid' ? undefined : said
     if (settled === 'everywhere' || settled === 'here') {
       await takeBack($, root).catch(() => undefined)
       if (settled === 'here') await keepHere($, root).catch(() => undefined)
@@ -612,14 +616,33 @@ export async function serveReportBack($: EngineInterface, s: Session, input: Rep
 export type GuardedCall = { tool: string; agentId?: string } & Record<string, unknown>
 
 /** The places a guarded call works in: the paths a write touches, or the directory
- * run_in_terminal runs its command in. */
-function workedIn(e: GuardedCall): string[] {
-  if (e.tool !== RUN_TOOL) return toolTargets(e)
-  return typeof e.directory === 'string' && e.directory ? [e.directory] : []
+ * run_in_terminal runs its command in, and those a command may change. */
+function workedIn(e: GuardedCall): Places {
+  if (e.tool !== RUN_TOOL) return toolPlaces(e)
+  return { writes: typeof e.directory === 'string' && e.directory ? [e.directory] : [], judged: [] }
 }
 
-/** The cross-repository guard on a tool call that works in another repository: why
- * it is denied once the user handed that work over, answered in their own words or
+const TEMPORARY = /^(?:\/var)?\/tmp(?:\/|$)|^\/dev\//
+
+/** The repositories other than `here` that `judged` lie in, but those of `known`, each
+ * with a path in it. */
+async function judgedRoots(
+  $: EngineInterface,
+  s: Session,
+  judged: readonly string[],
+  here: string | null,
+  known: ReadonlySet<string>,
+): Promise<[string, string][]> {
+  const paths = await Promise.all(judged.map(raw => resolvePath($, raw)))
+  const isIn = (path: string, root: string) => path === root || path.startsWith(`${root}/`)
+  const met = [...(here ? [here] : []), ...known]
+  const others = paths.filter(path => !TEMPORARY.test(path) && !met.some(root => isIn(path, root)))
+  if (!others.length) return []
+  return [...(await rootsOf($, s, others))].filter(([root]) => !met.includes(root))
+}
+
+/** The cross-repository guard on a tool call that works in another repository, or runs
+ * a command there that the model says changes it: why it is denied once the user handed that work over, answered in their own words or
  * chose a tab that failed to open; undefined to let it through. Each repository is
  * asked about once, the first handed over ending the call. */
 export async function handedOverDenial(
@@ -629,12 +652,12 @@ export async function handedOverDenial(
   e: GuardedCall,
 ): Promise<string | undefined> {
   if (e.agentId !== undefined || !(await asksHandOver($, o))) return undefined
-  const targets = workedIn(e)
-  if (!targets.length) return undefined
+  const { writes, judged } = workedIn(e)
+  if (!writes.length && !judged.length) return undefined
   const here = await currentRoot($, s)
   const namesDirectories = e.tool === 'Bash' || e.tool === RUN_TOOL
   const asked = new Set<string>()
-  for (const raw of targets) {
+  for (const raw of writes) {
     const path = await resolvePath($, raw)
     if (here && (path === here || path.startsWith(`${here}/`))) continue
     const dir = namesDirectories ? path : dirname(path)
@@ -644,20 +667,36 @@ export async function handedOverDenial(
 
     const root = found.root
     asked.add(root)
-    const prompt = s.lastPrompt ?? `Continue this in ${root}.`
-    const { went, codex, unreachable, refused } = await handOverOnce($, s, o, root, prompt, async () => ({
+    const handed = await handOverOnce($, s, o, root, taskFor(s, root), async () => ({
       ...(found.fresh ?? (await route($, dir))),
       root,
     }))
-    if (refused !== undefined) return refused
-    if (went && codex) return codexNote(went, codex, unreachable)
-    if (went) {
-      return (
-        `cc-tty: the user handed the work on ${root} over to ${went}, with their last prompt.${unreachableNote(unreachable)} ` +
-        `Do not change ${root} from this session; finish only what belongs here and tell the user where the rest went. ` +
-        'That session reports back here as it goes.'
-      )
-    }
+    const denied = leftNote(root, handed)
+    if (denied !== undefined) return denied
+  }
+  if (!judged.length || typeof e.command !== 'string' || s.interactive === false) return undefined
+  for (const [root, path] of await judgedRoots($, s, judged, here, asked)) {
+    if (await keepsHere($, root).catch(() => false)) continue
+    const said = await changedBy($, s, root, e.command)
+    if (said === undefined) continue
+    const target = async () => ({ ...(await route($, path)), root })
+    const denied = leftNote(root, await handOverOnce($, s, o, root, taskFor(s, root), target, said))
+    if (denied !== undefined) return denied
   }
   return undefined
+}
+
+const taskFor = (s: Session, root: string) => s.lastPrompt ?? `Continue this in ${root}.`
+
+/** What Claude is told of a call denied as the work on `root` left this session;
+ * undefined when it stays. */
+function leftNote(root: string, { went, codex, unreachable, refused }: HandedOver): string | undefined {
+  if (refused !== undefined) return refused
+  if (went && codex) return codexNote(went, codex, unreachable)
+  if (!went) return undefined
+  return (
+    `cc-tty: the user handed the work on ${root} over to ${went}, with their last prompt.${unreachableNote(unreachable)} ` +
+    `Do not change ${root} from this session; finish only what belongs here and tell the user where the rest went. ` +
+    'That session reports back here as it goes.'
+  )
 }

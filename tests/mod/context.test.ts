@@ -124,7 +124,7 @@ for (const [word, label] of TABS) {
   })
 }
 
-for (const context of ['unsaid', 'refuse', '', 'maybe', 'everywhere, since they asked for it', 'constructor']) {
+for (const context of ['unsaid', 'refuse', '', 'maybe', 'unchanged', 'everywhere, since they asked for it', 'constructor']) {
   test(`the context read as "${context}" asks`, async ($, on) => {
     const w = world(on, { context })
 

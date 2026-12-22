@@ -63,6 +63,13 @@ export type Routed = { root: string | null; temporary: boolean; at: number }
 const UNROUTED_MS = 60_000
 const MAX_ROUTED = 200
 
+function remember(s: Session, path: string, routed: Routed): void {
+  s.routed.delete(path)
+  const oldest = s.routed.keys().next()
+  if (s.routed.size >= MAX_ROUTED && !oldest.done) s.routed.delete(oldest.value)
+  s.routed.set(path, routed)
+}
+
 /** The repository `dir` lies in, from what the guard met or a `route` process;
  * `fresh`: the route, when one ran. */
 export async function routeOf($: EngineInterface, s: Session, dir: string): Promise<Routed & { fresh?: Route }> {
@@ -70,12 +77,32 @@ export async function routeOf($: EngineInterface, s: Session, dir: string): Prom
   const known = s.routed.get(dir)
   if (known && (known.root !== null || now - known.at < UNROUTED_MS)) return known
   const fresh = await route($, dir)
-  s.routed.delete(dir)
-  const oldest = s.routed.keys().next()
-  if (s.routed.size >= MAX_ROUTED && !oldest.done) s.routed.delete(oldest.value)
   const found = { root: fresh.root, temporary: fresh.temporary, at: now }
-  s.routed.set(dir, found)
+  remember(s, dir, found)
   return { ...found, fresh }
+}
+
+/** What `roots` is given at most: a command names as many paths as it likes. */
+const MAX_ROOTS = 64
+
+/** The repositories `paths` lie in, met or found by one process, each with the first
+ * path in it; none for those in no repository, or in a temporary directory. */
+export async function rootsOf($: EngineInterface, s: Session, paths: readonly string[]): Promise<Map<string, string>> {
+  const now = await $.clock.now()
+  const known = (path: string) => {
+    const routed = s.routed.get(path)
+    return routed && (routed.root !== null || now - routed.at < UNROUTED_MS) ? routed : undefined
+  }
+  const missing = [...new Set(paths)].filter(path => !known(path)).slice(0, MAX_ROOTS)
+  const found = missing.length ? (JSON.parse(await cli($, ['roots', ...missing])) as Omit<Routed, 'at'>[]) : []
+  const fresh = new Map(missing.map((path, k) => [path, { root: null, temporary: false, ...found[k], at: now }]))
+  const roots = new Map<string, string>()
+  for (const path of paths) {
+    const { root = null, temporary = false } = fresh.get(path) ?? known(path) ?? {}
+    if (root !== null && !temporary && !roots.has(root)) roots.set(root, path)
+  }
+  for (const [path, routed] of fresh) remember(s, path, routed)
+  return roots
 }
 
 async function findRoot($: EngineInterface): Promise<string | null> {

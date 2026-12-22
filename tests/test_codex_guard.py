@@ -271,7 +271,9 @@ def test_with_hand_over_terminal_a_session_in_the_terminal_is_guarded(
     assert codex_guard.denial(_call(work, f"rm {work}/other/x")) is not None
 
 
-@pytest.mark.parametrize("reply", [None, "", "I think they said here", "maybe"])
+@pytest.mark.parametrize(
+    "reply", [None, "", "I think they said here", "maybe", "unchanged"]
+)
 def test_a_reading_that_fails_or_answers_no_word_asks(work, monkeypatch, reply):
     Reading(monkeypatch, reply)
 
@@ -543,6 +545,145 @@ def test_the_words_are_those_the_claude_mod_reads_the_conversation_with():
     flat = re.sub(r"'\s*\+?\s*\n\s*'?", "", block)
     for word, meaning in codex_guard.WORDS.items():
         assert f"{word}: {meaning}".split(": ", 1)[1] in flat, word
+
+
+def test_what_changes_nothing_means_the_same_to_the_claude_mod():
+    source = (ROOT / "plugin/hooks/context.ts").read_text()
+
+    assert f"'{codex_guard.CHANGES_NOTHING}'" in source
+    assert f"COMMAND_CHARS = {codex_guard.COMMAND_CHARS:_}" in source
+
+
+def test_a_command_no_table_knows_that_changes_another_repository_is_refused(
+    work, monkeypatch
+):
+    reading = Reading(monkeypatch, "unsaid")
+
+    reason = codex_guard.denial(_call(work, f"cd {work}/other && ./bump.sh"))
+
+    assert reason is not None
+    assert f"Make no change to {work}/other" in reason
+    [prompt] = reading.prompts
+    assert f"<command>\ncd {work}/other && ./bump.sh\n</command>" in prompt
+    assert f"which concerns the repository {work}/other," in prompt
+    assert prompt.index("\nunchanged: ") < prompt.index("\neverywhere: ")
+
+
+@pytest.mark.parametrize("reply", ["unchanged", None, "", "maybe", "it reads"])
+def test_one_that_changes_nothing_or_cannot_be_judged_is_let_through_each_time(
+    work, monkeypatch, reply
+):
+    reading = Reading(monkeypatch, reply)
+    call = _call(work, f"cd {work}/other && make test")
+
+    assert codex_guard.denial(call) is None
+    assert codex_guard.denial(call) is None
+
+    assert len(reading.prompts) == 2
+    assert not codex_guard._state_path().exists()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "./bump.sh",
+        "cd {work}/other && git log | head",
+        "python3 {work}/other/x.py",
+        "python3 /p/scripts/cc-tty open-tab {work}/other --prompt=x",
+        "cd {scratch}/clone && ./bump.sh",
+    ],
+)
+def test_no_model_is_asked_of_a_command_that_reaches_no_other_repository_or_only_reads(
+    work, monkeypatch, command
+):
+    (work.parent / "scratch" / "clone" / ".git").mkdir(parents=True)
+    reading = Reading(monkeypatch, "unsaid")
+    line = command.format(work=work, scratch=work.parent / "scratch")
+
+    assert codex_guard.denial(_call(work, line)) is None
+    assert reading.prompts == []
+
+
+def test_the_repository_a_path_given_to_a_command_lies_in_is_judged(work, monkeypatch):
+    reading = Reading(monkeypatch, "unchanged", "unsaid")
+
+    reason = codex_guard.denial(_call(work, "./sync ../third/a --to=../other/b"))
+
+    assert reason is not None
+    assert f"Make no change to {work}/other" in reason
+    assert [f"{work}/third," in p for p in reading.prompts] == [True, False]
+
+
+def test_a_worktree_of_the_sessions_repository_is_not_another_one(work, monkeypatch):
+    linked = work / "here" / ".git" / "worktrees" / "wt"
+    linked.mkdir(parents=True)
+    (linked / "commondir").write_text("../..")
+    (work / "wt").mkdir()
+    (work / "wt" / ".git").write_text(f"gitdir: {linked}\n")
+    reading = Reading(monkeypatch, "unsaid")
+
+    assert codex_guard.denial(_call(work, f"cd {work}/wt && ./x && rm a")) is None
+    assert reading.prompts == []
+
+
+def test_a_line_known_to_write_there_is_not_judged(work, monkeypatch):
+    reading = Reading(monkeypatch, "everywhere")
+    line = f"cd {work}/other && ./bump.sh && git commit -am x"
+
+    assert codex_guard.denial(_call(work, line)) is None
+    [prompt] = reading.prompts
+    assert "<command>" not in prompt
+
+
+def test_the_work_kept_here_no_command_is_judged(work, monkeypatch):
+    reading = Reading(monkeypatch, "here", "everywhere")
+
+    for name in ("other", "other", "third", "third"):
+        assert codex_guard.denial(_call(work, f"cd {work}/{name} && ./x")) is None
+
+    assert len(reading.prompts) == 2
+
+
+def test_a_command_judged_to_change_a_repository_goes_where_the_user_said(
+    work, monkeypatch
+):
+    reading = Reading(monkeypatch, "new-tab", "unchanged", "everywhere")
+
+    reason = codex_guard.denial(_call(work, f"cd {work}/other && ./bump.sh"))
+    assert reason is not None
+    assert "done in a new Claude tab" in reason
+    assert len(reading.prompts) == 1
+
+    assert codex_guard.denial(_call(work, f"cd {work}/other && make test")) is None
+    # The word read since the user last wrote stands.
+    again = codex_guard.denial(_call(work, f"cd {work}/other && ./bump.sh"))
+    assert again is not None
+    assert "done in a new Claude tab" in again
+
+
+def test_nothing_is_judged_when_nothing_is_asked(work, monkeypatch):
+    reading = Reading(monkeypatch, "unsaid")
+    line = f"cd {work}/other && ./bump.sh"
+
+    assert codex_guard.denial(_call(work, line, agent_id="a1")) is None
+    _transcript(work.parent / "rollout.jsonl", "x", source="exec")
+    assert codex_guard.denial(_call(work, line)) is None
+    _transcript(work.parent / "rollout.jsonl", "x")
+    attention.remember_options("all", "off", 3.0, "here")
+    assert codex_guard.denial(_call(work, line)) is None
+
+    assert reading.prompts == []
+
+
+def test_a_long_command_is_given_by_its_start_and_its_end(work, monkeypatch):
+    reading = Reading(monkeypatch, "unchanged")
+
+    codex_guard.denial(_call(work, f"cd {work}/other && ./x {'a' * 9_000} end"))
+
+    given = reading.prompts[0].split("<command>\n")[1].split("\n</command>")[0]
+    assert len(given) == codex_guard.COMMAND_CHARS + len("\n[…]\n")
+    assert given.startswith(f"cd {work}/other && ./x aaa")
+    assert given.endswith("a end")
 
 
 def test_a_mod_giving_no_hand_over_keeps_the_one_recorded():

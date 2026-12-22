@@ -49,7 +49,7 @@ panes need. Options are set with `/plugin configure`:
 
 ## What it runs, reads and stores
 
-cc-tty makes no network request of its own. The Claude or Codex session you choose handles the task as a prompt and may send it to its configured provider. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else. Before it asks where work on another repository goes (`hand_over`), it has the session's own model read the conversation, by the same way, to tell whether you already said it. In a Codex session, that reading is one ephemeral `codex exec` request, on your Codex account and the session's model.
+cc-tty makes no network request of its own. The Claude or Codex session you choose handles the task as a prompt and may send it to its configured provider. With `classify_answers` on (the default), it asks Claude Code for one small model call (haiku) as each turn ends: the end of that turn's answer goes, through the session's own Claude Code client and account, to the model provider that wrote it, nowhere else. Before it asks where work on another repository goes (`hand_over`), it has the session's own model read the conversation, by the same way, to tell whether you already said it. A shell command that concerns another repository and that cc-tty does not know is given to that model too, in the same request, to tell whether it changes that repository. In a Codex session, that reading is one ephemeral `codex exec` request, on your Codex account and the session's model.
 
 - **Hooks.** `SessionStart`, `Stop` and `SessionEnd` run
   `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/cc-tty hook …`, which records the session
@@ -81,7 +81,10 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   - before asking about another repository, has the session's own model read the
     conversation (`$.model.fork`: the session's last request again, its conversation
     and instructions, with one question after it, on the session's own account), and
-    asks nothing when you already said to do the work here. Said of every repository,
+    asks nothing when you already said to do the work here. A Bash command cc-tty does
+    not know, run in another repository or given a path there, goes with that question
+    (its first and last 4,000 characters), for the model to tell whether it changes
+    that repository: nothing is asked when it does not. Said of every repository,
     the answer is kept in memory until you write again; said of one, it is stored as
     "Keep working here" is (see below);
   - has a command bound for a pane or a tab meet what the same command run with Bash
@@ -141,7 +144,8 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   and reads its first line. Before a Codex session changes another repository, the
   `PreToolUse` hook reads that conversation's file (`transcript_path`): its first line,
   and your messages and `AGENTS.md` instructions, its last 40,000 characters of them
-  sent to the reading below.
+  sent to the reading below, with the shell command to judge when cc-tty does not know
+  it.
   When Claude lists interrupted sessions for you, it is shown a short excerpt of each
   one's last prompt and reply, for the sessions of its own Claude account only: of
   your other accounts' sessions, it sees when they were last active, not what they

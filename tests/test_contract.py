@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from cc_tty import attention, procs, sessions
+from cc_tty import attention, procs, repos, sessions
 from cc_tty.cli import build_parser, main
 from cc_tty.waiting import files, roster
 
@@ -67,6 +67,7 @@ def _examples(form: dict[str, Any]) -> list[list[str]]:
             filled(word, choice) for group in form.get("optional", []) for word in group
         ]
         found += [argv, argv + optional] if optional else [argv]
+        found += [argv + argv[-1:]] if form.get("repeats") else []
     return found
 
 
@@ -91,8 +92,11 @@ def _follows(form: dict[str, Any], args: list[str]) -> bool:
             if all(_stands(w, rest[at + j]) for j, w in enumerate(group)):
                 del rest[at : at + len(group)]
                 break
-    return len(rest) == len(form["argv"]) and all(
-        _stands(word, arg) for word, arg in zip(form["argv"], rest)
+    argv = list(form["argv"])
+    if form.get("repeats"):
+        argv += argv[-1:] * (len(rest) - len(argv))
+    return len(rest) == len(argv) and all(
+        _stands(word, arg) for word, arg in zip(argv, rest)
     )
 
 
@@ -185,6 +189,24 @@ def test_route_prints_what_the_mod_s_tests_answer_for_it(
     printed = json.loads(capsys.readouterr().out)
     assert [s["session_id"] for s in printed["sessions"]] == ["api-id"]
     assert _shape(printed) == _shape(_fixture("route"))
+
+
+def test_roots_prints_the_repository_of_each_path_in_turn(
+    monkeypatch: pytest.MonkeyPatch,
+    isolated_home: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for name in ("api", "scratch/clone"):
+        (isolated_home / name / ".git").mkdir(parents=True)
+    monkeypatch.setattr(repos, "temp_dirs", lambda: [isolated_home / "scratch"])
+    paths = ["api/src/a.py", "loose", "scratch/clone", "api", "x" * 5000]
+
+    assert main(["roots", *(str(isolated_home / p) for p in paths)]) == 0
+
+    api = {"root": str(isolated_home / "api"), "temporary": False}
+    none = {"root": None, "temporary": False}
+    clone = {"root": str(isolated_home / "scratch/clone"), "temporary": True}
+    assert json.loads(capsys.readouterr().out) == [api, none, clone, api, none]
 
 
 def _session(name: str) -> sessions.Session:

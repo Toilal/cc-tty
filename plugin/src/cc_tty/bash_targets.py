@@ -1,7 +1,8 @@
-"""The places a Bash command line writes, read from its text alone, for the
-cross-repository question: a courtesy before an agent changes another repository, not
-a boundary. What runs out of sight stays unseen: `eval`, `bash -c`, scripts,
-variables, a `cd` made by an earlier call.
+"""The places a Bash command line writes, and those a command it runs may change without
+the tables here knowing, read from its text alone, for the cross-repository question: a
+courtesy before an agent changes another repository, not a boundary. What runs out of
+sight stays unseen: `eval`, `bash -c`, scripts, variables, a `cd` made by an earlier
+call.
 
 The twin of the mod's `hooks/bash-targets.ts`: a change to one is made to the other,
 its case in `tests/fixtures/bash-targets.ts`.
@@ -39,6 +40,14 @@ class _Context:
     cwd: Place
     previous: Place
     stack: _Stack | None = None
+
+
+@dataclass
+class _Found:
+    writes: list[Place] = field(default_factory=list)
+    """The places a command line writes."""
+    judged: list[Place] = field(default_factory=list)
+    """Those a command no table knows may change, for a model to tell."""
 
 
 def _place_of(origin: Place, path: str) -> Place:
@@ -156,7 +165,7 @@ def _repository_of(git_dir: str) -> str:
     )
 
 
-def _git(ctx: _Context, args: Sequence[Word], out: list[Place]) -> None:
+def _git(ctx: _Context, args: Sequence[Word]) -> list[Place]:
     """Where git works: its `-C` directories, each from the one before, and from there
     the working tree and the repository that `--work-tree` and `--git-dir` name."""
     directory = "."
@@ -181,7 +190,7 @@ def _git(ctx: _Context, args: Sequence[Word], out: list[Place]) -> None:
         if value is None or name not in _GIT_PLACES:
             continue
         if value.dynamic:
-            return
+            return []
         if name == "-C":
             moved = _place_of(directory, value.text)
             directory = directory if moved is None else moved
@@ -191,11 +200,11 @@ def _git(ctx: _Context, args: Sequence[Word], out: list[Place]) -> None:
             repository = _repository_of(value.text)
     sub = at(args, k)
     if sub is None or sub.dynamic:
-        return
+        return []
     if not _git_writes(sub.text, [a.text for a in args[k + 1 :]]):
-        return
+        return []
     origin = _place_of(ctx.cwd, directory)
-    out.extend((_place_of(origin, work_tree), _place_of(origin, repository)))
+    return [_place_of(origin, work_tree), _place_of(origin, repository)]
 
 
 @dataclass(frozen=True)
@@ -297,34 +306,31 @@ _PROJECT_TOOLS = {
 _GH_WRITES = frozenset(("create", "merge"))
 
 
-def _project_tool(
-    ctx: _Context, name: str, args: Sequence[Word], out: list[Place]
-) -> bool:
+def _project_tool(ctx: _Context, name: str, args: Sequence[Word]) -> list[Place] | None:
     tool = _PROJECT_TOOLS.get(name)
     if tool is None:
-        return False
+        return None
     words, options = _operands(args, tool.dirs)
     texts = [w.text for w in words]
     sub = texts[0] if texts else None
     second = texts[1] if len(texts) > 1 else None
+    if name == "cargo" and sub == "fmt" and any(a.text == "--check" for a in args):
+        return []
     if sub is None:
         writes = tool.bare
     elif name == "go" and sub == "mod":
         writes = second == "tidy"
     elif name == "gh":
         writes = (second or "") in _GH_WRITES
-    elif name == "cargo" and sub == "fmt":
-        writes = all(a.text != "--check" for a in args)
     else:
         writes = sub in tool.writes
     if not writes:
-        return False
+        return None
     found = (options.get(d) for d in tool.dirs)
     directory = next((w for w in found if w is not None), None)
     if directory is not None and directory.dynamic:
-        return True
-    out.append(_place_of(ctx.cwd, directory.text if directory else "."))
-    return True
+        return []
+    return [_place_of(ctx.cwd, directory.text if directory else ".")]
 
 
 def _only_checks(name: str, args: Sequence[Word]) -> bool:
@@ -439,6 +445,75 @@ def _in_place(name: str, args: Sequence[Word]) -> list[Word] | None:
     return files if scripted else files[1:]
 
 
+_READING = (
+    "cat head tail less more bat batcat nl tac rev od hexdump strings grep egrep "
+    "fgrep zgrep rg ag ack ls eza exa stat file du df lsof wc uniq cut tr paste "
+    "join column fold comm cmp diff jq cksum md5sum sha1sum sha256sum sha512sum "
+    "basename dirname realpath readlink pwd date cal seq expr sleep yes which "
+    "whereis man id whoami hostname uname nproc free uptime ps pgrep pkill kill "
+    "killall printenv tput clear echo printf test [ [[ true false : . source "
+    "export set unset local declare typeset readonly read mapfile readarray let "
+    "shift return exit break continue wait trap type hash help history alias "
+    "unalias shopt umask ulimit getopts jobs fg bg disown dirs times sed prettier "
+    "eslint gofmt cc-tty "
+)
+_READERS: dict[str, str | None] = {
+    **dict.fromkeys(_READING.split()),
+    "find": r"-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)\Z",
+    "fd": r"(?:-[xX]|--exec(?:-batch)?)\Z",
+    "sort": r"-\w*o|--output",
+    "tree": r"-o|--output",
+    "awk": r"-i|--in",
+    "gawk": r"-i|--in",
+    "yq": r"-\w*i|--in-?place",
+    "xxd": r"-\w*r",
+}
+"""Commands known only to read, but under the options given; the formatters among them
+have their writing forms read before."""
+
+_INTERPRETER = re.compile(
+    r"(?:(?:python|pypy)[0-9.]*|node|tsx|ts-node|ruby|perl|php|lua|Rscript|osascript"
+    r"|bash|sh|zsh|dash|ksh|fish)\Z"
+)
+_INTERPRETER_VALUED = ("-W", "-X", "-r", "--require", "--import", "-I", "-o", "-O")
+_NAMED_VALUE = re.compile(r"-{0,2}[A-Za-z0-9_.-]+=(.*)\Z")
+_GLUED_PATH = re.compile(r"-[A-Za-z0-9_]((?:\.{1,2}|~)?/.*|\.\.)\Z")
+_LEAVES = re.compile(r"/|~(?:/|\Z)|(?:.*/)?\.\.(?:/|\Z)")
+
+
+def _script_at(args: Sequence[Word]) -> int:
+    """Where the script an interpreter runs stands among its words, or the code it is
+    given; -1 for none."""
+    k = 0
+    while k < len(args):
+        text = args[k].text
+        if not text.startswith("-") or text == "-":
+            return k
+        k += 2 if text in _INTERPRETER_VALUED else 1
+    return -1
+
+
+def _reached(ctx: _Context, name: str, args: Sequence[Word]) -> list[Place]:
+    """The places a command no table knows may change: the directory it runs in and the
+    paths it is given, an option's value included. The program names none, nor does the
+    script an interpreter runs: a tool kept in a repository does not work on it."""
+    script = _script_at(args) if _INTERPRETER.match(name) else -1
+    run = at(args, script)
+    if run is not None and basename(run.text) == "cc-tty":
+        return []
+    places = [ctx.cwd]
+    for k, arg in enumerate(args):
+        text = arg.text
+        if arg.dynamic or k == script or "\n" in text:
+            continue
+        value = _NAMED_VALUE.match(text) or _GLUED_PATH.match(text)
+        path = value.group(1) if value else "" if text.startswith("-") else text
+        # From the starting directory, only a path that leaves it names another place.
+        if path and (ctx.cwd != "." or _LEAVES.match(path)):
+            places.append(_place_of(ctx.cwd, path))
+    return places
+
+
 _CD_OPTION = re.compile(r"-[LPe@]+\Z")
 _PATCH_VALUES = (
     "-d",
@@ -492,11 +567,9 @@ def _moved(ctx: _Context, name: str, args: Sequence[Word]) -> _Context | None:
     return _Context(to, cwd, stack)
 
 
-def _simple_command(
-    line: _Context, words: Sequence[Word], out: list[Place]
-) -> _Context:
-    """Reads a simple command run in `line`: the places it writes added to `out`, the
-    context it leaves returned."""
+def _simple_command(line: _Context, words: Sequence[Word], out: _Found) -> _Context:
+    """Reads a simple command run in `line`: the places it writes or may change added to
+    `out`, the context it leaves returned."""
     command = unwrap(words)
     head = at(words, command.head) if command else None
     if command is None or head is None:
@@ -507,50 +580,54 @@ def _simple_command(
     after = _moved(ctx, name, args)
     if after is not None:
         return line if command.dirs else after
-    _command_targets(ctx, name, args, out)
+    writes = _written(ctx, name, args)
+    if writes is None:
+        out.judged.extend(_reached(ctx, name, args))
+    else:
+        out.writes.extend(writes)
     return line
 
 
-def _command_targets(
-    ctx: _Context, name: str, args: Sequence[Word], out: list[Place]
-) -> None:
-    def add(paths: Sequence[Word]) -> None:
-        out.extend(_place_of(ctx.cwd, p.text) for p in paths if not p.dynamic)
+def _written(ctx: _Context, name: str, args: Sequence[Word]) -> list[Place] | None:
+    """The places a command writes, none for one that only reads; None for a command no
+    table knows."""
+
+    def places_of(paths: Sequence[Word]) -> list[Place]:
+        return [_place_of(ctx.cwd, p.text) for p in paths if not p.dynamic]
 
     if name == "git":
-        _git(ctx, args, out)
-        return
-    if _project_tool(ctx, name, args, out):
-        return
+        return _git(ctx, args)
+    project = _project_tool(ctx, name, args)
+    if project is not None:
+        return project
     paths = _path_command(name, args)
     if paths is None and name in ("sed", "perl"):
         paths = _in_place(name, args)
     if paths is not None:
-        add(paths)
-        return
+        return places_of(paths)
     if name == "patch":
         files, options = _operands(args, _PATCH_VALUES)
         directory = options.get("-d") or options.get("--directory")
         if directory is not None and directory.dynamic:
-            return
+            return []
         origin = _place_of(ctx.cwd, directory.text if directory else ".")
         file = files[0] if files else None
         if file is None:
-            out.append(origin)
-        elif not file.dynamic:
-            out.append(_place_of(origin, file.text))
-        return
+            return [origin]
+        return [] if file.dynamic else [_place_of(origin, file.text)]
     if _only_checks(name, args):
-        return
+        return []
     formatted = _formatter(name, args)
     if formatted is not None:
-        if formatted:
-            add(formatted)
-        else:
-            out.append(ctx.cwd)
-        return
+        return places_of(formatted) if formatted else [ctx.cwd]
     if any(a.text in ("--fix", "--write") for a in args):
-        out.append(ctx.cwd)
+        return [ctx.cwd]
+    if name not in _READERS:
+        return None
+    writing = _READERS[name]
+    if writing and any(re.match(writing, a.text, re.ASCII) for a in args):
+        return None
+    return []
 
 
 _COMPOUNDS = {
@@ -629,7 +706,7 @@ class _Walker:
     """Walks a command list, each subshell and compound command in a frame of its
     own."""
 
-    def __init__(self, start: _Context, out: list[Place]) -> None:
+    def __init__(self, start: _Context, out: _Found) -> None:
         self.frame = _Frame(start)
         self.around: list[_Frame] = []
         self.subshells = 0
@@ -733,12 +810,12 @@ class _Walker:
                 op == ">&" and not _DESCRIPTOR.match(target.text)
             )
             if is_file and not target.dynamic and not target.text.startswith("/dev/"):
-                self.out.append(_place_of(ctx.cwd, target.text))
+                self.out.writes.append(_place_of(ctx.cwd, target.text))
         self.frame.ctx = _simple_command(self.frame.ctx, words[head:], self.out)
         return k
 
 
-def _walk(start: _Context, tokens: Sequence[Token], out: list[Place]) -> None:
+def _walk(start: _Context, tokens: Sequence[Token], out: _Found) -> None:
     walker = _Walker(start, out)
     k = 0
     while k < len(tokens):
@@ -750,10 +827,22 @@ def _walk(start: _Context, tokens: Sequence[Token], out: list[Place]) -> None:
             k = walker.command(tokens, k)
 
 
-def bash_targets(command: str) -> list[str]:
-    """The places a command line writes, as written; `.` is the starting directory."""
-    out: list[Place] = []
+@dataclass
+class Places:
+    """The places a command line writes, and those only a model can tell whether it
+    changes, as written; `.` is the starting directory."""
+
+    writes: list[str]
+    judged: list[str]
+
+
+def _named(places: Sequence[Place]) -> list[str]:
+    return list(dict.fromkeys(p for p in places if p is not None))
+
+
+def bash_places(command: str) -> Places:
+    out = _Found()
     # What was read before a failure still stands.
     with contextlib.suppress(Exception):
         _walk(_Context(".", None), lex(command, 0, False).tokens, out)
-    return list(dict.fromkeys(p for p in out if p is not None))
+    return Places(_named(out.writes), _named(out.judged))

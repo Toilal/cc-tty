@@ -32,7 +32,7 @@ export const tab = (name: string, surface: string | null = '0x1'): TabSession =>
   terminal_id: surface,
 })
 
-type Form = { argv: string[]; optional?: string[][] }
+type Form = { argv: string[]; optional?: string[][]; repeats?: boolean }
 
 const VALUES: Record<string, string | string[]> = FORMS.values
 
@@ -57,7 +57,9 @@ function follows(form: Form, args: string[]): boolean {
     const at = rest.findIndex((_, i) => i > 0 && group.every((word, j) => stands(word, rest[i + j])))
     if (at > 0) rest.splice(at, group.length)
   }
-  return rest.length === form.argv.length && form.argv.every((word, i) => stands(word, rest[i]))
+  const last = form.argv.length - 1
+  const argv = form.repeats ? [...form.argv, ...rest.slice(last + 1).map(() => form.argv[last] ?? '')] : form.argv
+  return rest.length === argv.length && argv.every((word, i) => stands(word, rest[i]))
 }
 
 /** Whether a cc-tty command line is one of those the CLI's parser is tested
@@ -101,9 +103,11 @@ export type Setup = {
   hanging?: string[]
   /** The answers to the questions, in turn; undefined dismisses one. */
   answers?: Answer[]
-  /** What the model says the conversation settles, `unsaid` unless said otherwise;
-   * `refuse` refuses the reading, `hang` never answers it. */
-  context?: string
+  /** What the model says the conversation settles, `unsaid` unless said otherwise, and
+   * `unchanged` of a command given to judge;
+   * `refuse` refuses the reading, `hang` never answers it; or what it answers to each
+   * question. */
+  context?: string | ((question: string) => string | Promise<string>)
   /** How a send to a session ends, delivered unless said otherwise; `reject` leaves
    * it unanswered, which rejects the mod's call. */
   send?: (to: string) => SessionSendResult | 'reject'
@@ -141,6 +145,9 @@ export type World = {
   /** What the prompt box holds, and how many times a hook read it. */
   prompt: { text: string; reads: number }
 }
+
+/** Whether the model is given a command to judge. */
+export const judges = (question: string) => question.includes('<command>')
 
 /** `/work/<name>`: the repository holding a path under /work. */
 const rootOf = (path: string) => (path.startsWith('/work/') ? path.split('/').slice(0, 3).join('/') : null)
@@ -221,6 +228,7 @@ export function world(on: On, setup: Setup = {}): World {
     }
     const stdout =
       command === 'route' ? JSON.stringify(route)
+      : command === 'roots' ? JSON.stringify(args.slice(1).map(p => ({ root: rootOf(p), temporary: setup.temporary ?? false })))
       : command === 'address' ? JSON.stringify({ address: setup.addresses?.[args[1] ?? ''] ?? null })
       : command === 'auto-name' ? 'web\n'
       : command === 'start-turn' ? (setup.turn ?? '{"turn": "turn-1"}')
@@ -247,9 +255,10 @@ export function world(on: On, setup: Setup = {}): World {
   })
   on('model.fork', (_, e) => {
     contextRead.push(e.prompt)
-    if (setup.context === 'refuse') return { deny: 'the organization blocks this model' }
-    if (setup.context === 'hang') return new Promise(() => {})
-    return { value: { isAnswered: true as const, text: setup.context ?? 'unsaid', usage: USAGE } }
+    const said = typeof setup.context === 'function' ? setup.context(e.prompt) : (setup.context ?? (judges(e.prompt) ? 'unchanged' : 'unsaid'))
+    if (said === 'refuse') return { deny: 'the organization blocks this model' }
+    if (said === 'hang') return new Promise(() => {})
+    return Promise.resolve(said).then(text => ({ value: { isAnswered: true as const, text, usage: USAGE } }))
   })
   on('session.send', (_, e, next) => {
     sent.push({ to: e.to, text: e.text })
@@ -275,7 +284,7 @@ export async function inTerminal($: Engine, on: On, setup: Setup = {}): Promise<
 }
 
 /** The cc-tty commands run but the routes asked. */
-export const opened = (w: World) => w.ran.filter(args => args[0] !== 'route' && args[0] !== 'address')
+export const opened = (w: World) => w.ran.filter(args => !['route', 'roots', 'address'].includes(args[0] ?? ''))
 
 /** The paths routed, the session's own repository's left out. */
 export const routes = (w: World) => w.ran.filter(args => args[0] === 'route' && args[1] !== WEB).map(args => args[1])

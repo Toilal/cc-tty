@@ -1,7 +1,8 @@
 // Every cc-tty command line the mod and hooks/hooks.json run. What follows
 // `export default` is JSON: tests/test_contract.py reads it too. A `<word>` stands
 // for any text, or for each of the values listed for it; the `optional` groups of a
-// form may come anywhere after its command.
+// form may come anywhere after its command, and the last word of one that `repeats`
+// any number of times.
 export default {
   "values": {
     "<state>": ["working", "waiting", "done"],
@@ -20,6 +21,7 @@ export default {
     { "argv": ["hook", "stop"] },
     { "argv": ["hook", "session-end"] },
     { "argv": ["route", "<path>"] },
+    { "argv": ["roots", "<path>"], "repeats": true },
     { "argv": ["address", "<session>"] },
     {
       "argv": [

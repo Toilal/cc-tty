@@ -372,6 +372,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     route.add_argument("path")
 
+    roots = _add_command(
+        sub, "roots", "JSON: the repository of each path", internal=True
+    )
+    roots.add_argument("paths", nargs="+", metavar="path")
+
     start_turn = _add_command(
         sub,
         "start-turn",

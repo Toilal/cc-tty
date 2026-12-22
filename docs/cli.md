@@ -520,6 +520,8 @@ in any release: do not build on them.
 - `hook codex` reads Codex SessionStart and SessionEnd events from standard input.
 - `hook`: the plugin's hooks (`hook session-start`, `hook stop`, `hook session-end`);
 - `route`: the mod finding a repository's sessions;
+- `roots`: the mod finding the repository of each path a command names
+  (`roots PATH…` prints a JSON list);
 - `address`: the socket of a live session, which the mod sends a task or a report to
   when Claude Code cannot reach that session by its id (one of another account);
 - `start-turn`: the mod giving a task to the Codex conversation an open tab shows
