@@ -580,6 +580,8 @@ class _Frame:
 
     ctx: _Context
     close: str | None = None
+    is_body: bool = False
+    """The body of a `function`: defined, not run, it moves nothing after it."""
     list_: _Context = field(init=False)
     pipeline: _Context = field(init=False)
     is_piped: bool = False
@@ -633,9 +635,9 @@ class _Walker:
         self.subshells = 0
         self.out = out
 
-    def enter(self, close: str) -> None:
+    def enter(self, close: str, is_body: bool = False) -> None:
         self.around.append(self.frame)
-        self.frame = _Frame(self.frame.ctx, close)
+        self.frame = _Frame(self.frame.ctx, close, is_body)
 
     def leave(self) -> _Frame:
         inner = self.frame
@@ -664,6 +666,7 @@ class _Walker:
         """Past the reserved words before a command, the compound commands they start
         or end entered or left; with it, the context the last one left started in."""
         outside: _Context | None = None
+        is_body = False
         head = 0
         while head < len(words):
             word = words[head]
@@ -672,14 +675,17 @@ class _Walker:
                 break
             close = _COMPOUNDS.get(text)
             if close is not None:
-                self.enter(close)
+                self.enter(close, is_body)
+                is_body = False
                 if text in _HEADED:
                     return len(words), outside
             elif text in _CLOSERS and text == self.frame.close:
-                ctx = self.leave().ctx
+                inner = self.leave()
                 outside = self.frame.ctx
-                self.frame.ctx = ctx
+                if not inner.is_body:
+                    self.frame.ctx = inner.ctx
             elif text == "function":
+                is_body = True
                 head += 1
             elif text == "time":
                 timed = _timed_compound(words, head + 1)
