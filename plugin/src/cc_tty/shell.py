@@ -42,6 +42,7 @@ _NUMBERED = re.compile(
     r"([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})"
 )
 _PLAIN_ANSI = re.compile(r"[^\\']+")
+_PLAIN_BODY = re.compile(r"[^\\]+")
 _REPLACEMENT = "\ufffd"
 
 
@@ -75,19 +76,28 @@ class _AnsiText:
             self.add(chr(code))
 
 
-def _ansi_quoted(src: str, start: int) -> tuple[str, int]:
-    """The text of a `$'…'` word, its escapes decoded, from `start`, past the opening
-    quote, and where it ends, past the closing one."""
-    text = _AnsiText()
+def _ansi_end(src: str, start: int) -> int:
+    """Where the quote closing a `$'…'` word stands: the first one no backslash
+    escapes."""
     i = start
     while i < len(src) and src[i] != "'":
         plain = _PLAIN_ANSI.match(src, i)
+        i = plain.end() if plain else i + 2
+    return min(i, len(src))
+
+
+def _ansi_text(body: str) -> str:
+    """What a `$'…'` word holds, its escapes decoded."""
+    text = _AnsiText()
+    i = 0
+    while i < len(body):
+        plain = _PLAIN_BODY.match(body, i)
         if plain:
             text.add(plain.group())
             i = plain.end()
             continue
-        nxt = src[i + 1 : i + 2]
-        numbered = _NUMBERED.match(src, i + 1)
+        nxt = body[i + 1 : i + 2]
+        numbered = _NUMBERED.match(body, i + 1)
         if numbered:
             octal, hexa, short, long = numbered.groups()
             if octal or hexa:
@@ -99,15 +109,15 @@ def _ansi_quoted(src: str, start: int) -> tuple[str, int]:
             else:
                 text.add_code(code)
             i = numbered.end()
-        elif nxt == "c" and i + 2 < len(src):
-            control = src[i + 2]
+        elif nxt == "c" and i + 2 < len(body):
+            control = body[i + 2]
             text.add_code(0x7F if control == "?" else ord(control) & 0x1F)
-            i += 4 if control == "\\" and src[i + 3 : i + 4] == "\\" else 3
+            i += 4 if control == "\\" and body[i + 3 : i + 4] == "\\" else 3
         else:
             text.add(_ESCAPED.get(nxt, f"\\{nxt}"))
             i += 2
     text.add("")
-    return "".join(text.parts), i + 1
+    return "".join(text.parts)
 
 
 @dataclass
@@ -311,9 +321,10 @@ class _Lexer:
                 self.backticks(False)
             elif c == "$":
                 if nxt == "'":
-                    text, self.i = _ansi_quoted(src, i + 2)
-                    self.chars.append(text)
+                    end = _ansi_end(src, i + 2)
+                    self.chars.append(_ansi_text(src[i + 2 : end]))
                     self.in_word = self.quoted = True
+                    self.i = end + 1
                 elif nxt == '"':
                     self.in_word = True
                     self.i += 1

@@ -32,9 +32,15 @@ function utf8(bytes: readonly number[]): string {
   }
 }
 
-/** The text of a `$'…'` word, its escapes decoded, from `start`, past the opening
- * quote; `end` past the closing one. A NUL ends the text, not the word. */
-function ansiQuoted(src: string, start: number): { text: string; end: number } {
+/** Where the quote closing a `$'…'` word stands: the first one no backslash escapes. */
+function ansiEnd(src: string, start: number): number {
+  let i = start
+  while (i < src.length && src[i] !== "'") i += src[i] === '\\' ? 2 : 1
+  return Math.min(i, src.length)
+}
+
+/** What a `$'…'` word holds, its escapes decoded. A NUL ends it. */
+function ansiText(body: string): string {
   let text = ''
   let bytes: number[] = []
   let ended = false
@@ -50,16 +56,16 @@ function ansiQuoted(src: string, start: number): { text: string; end: number } {
     add(code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? REPLACEMENT : code === 0 ? '' : String.fromCodePoint(code))
     if (code === 0) ended = true
   }
-  let i = start
-  while (i < src.length && src[i] !== "'") {
-    if (src[i] !== '\\') {
-      add(src[i++] ?? '')
+  let i = 0
+  while (i < body.length) {
+    if (body[i] !== '\\') {
+      add(body[i++] ?? '')
       continue
     }
-    const next = src[i + 1] ?? ''
+    const next = body[i + 1] ?? ''
     const plain = Object.hasOwn(ESCAPED, next) ? ESCAPED[next] : undefined
     NUMBERED.lastIndex = i + 1
-    const numbered = plain === undefined ? NUMBERED.exec(src) : null
+    const numbered = plain === undefined ? NUMBERED.exec(body) : null
     if (numbered) {
       const [whole, octal, hex, short, long] = numbered
       const isByte = octal !== undefined || hex !== undefined
@@ -67,17 +73,17 @@ function ansiQuoted(src: string, start: number): { text: string; end: number } {
       if (isByte && code > 0x7f) bytes.push(code)
       else addCode(code)
       i += 1 + whole.length
-    } else if (plain === undefined && next === 'c' && i + 2 < src.length) {
-      const control = String.fromCodePoint(src.codePointAt(i + 2) ?? 0)
+    } else if (plain === undefined && next === 'c' && i + 2 < body.length) {
+      const control = String.fromCodePoint(body.codePointAt(i + 2) ?? 0)
       addCode(control === '?' ? 0x7f : (control.codePointAt(0) ?? 0) & 0x1f)
-      i += 2 + (control === '\\' && src[i + 3] === '\\' ? 2 : control.length)
+      i += 2 + (control === '\\' && body[i + 3] === '\\' ? 2 : control.length)
     } else {
       add(plain ?? `\\${next}`)
       i += 2
     }
   }
   add('')
-  return { text, end: i + 1 }
+  return text
 }
 
 /** Substitutions nested deeper are not read: the lexer never runs out of stack. */
@@ -216,10 +222,10 @@ export function lex(src: string, start: number, inside: boolean, nesting = 0): L
       backticks(false)
     } else if (c === '$') {
       if (next === "'") {
-        const quotedText = ansiQuoted(src, i + 2)
-        text += quotedText.text
+        const end = ansiEnd(src, i + 2)
+        text += ansiText(src.slice(i + 2, end))
         inWord = quoted = true
-        i = quotedText.end
+        i = end + 1
       } else if (next === '"') {
         inWord = true
         i++
