@@ -71,7 +71,8 @@ export function optionsOf(
     names.push(name)
     if (attached.includes(name)) break
     if (!valued.includes(name)) continue
-    if (k === text.length - 1) return { names, takesNext: true }
+    // An expansion as the value leaves no text: `-C${dir}` reads `-C`.
+    if (k === text.length - 1 && !word.dynamic) return { names, takesNext: true }
     return { names, value: { ...word, text: text.slice(k + 1).replace(/^=/, '') }, takesNext: false }
   }
   return { names, takesNext: false }
