@@ -10,7 +10,9 @@ import type { Word } from './shell'
 type Wrapper = {
   /** Options taking a value. */
   valued?: readonly string[]
-  /** Among them, those naming the directory the command runs in. */
+  /** Options whose value, when they have one, is the rest of the word: `xargs -iX`. */
+  attached?: readonly string[]
+  /** Among the valued ones, those naming the directory the command runs in. */
   chdir?: readonly string[]
   /** Words before the command that are no options: `timeout`'s duration. */
   operands?: number
@@ -36,7 +38,7 @@ const WRAPPERS = new Map<string, Wrapper>([
   ['timeout', { valued: ['-k', '--kill-after', '-s', '--signal'], operands: 1, bounded: true }],
   ['nice', { valued: ['-n', '--adjustment'] }],
   ['stdbuf', { valued: ['-i', '--input', '-o', '--output', '-e', '--error'] }],
-  ['xargs', { valued: ['-I', '-n', '--max-args', '-P', '--max-procs', '-L', '-d', '--delimiter', '-a', '--arg-file', '-E', '-s', '--max-chars'] }],
+  ['xargs', { valued: ['-I', '-n', '--max-args', '-P', '--max-procs', '-L', '-d', '--delimiter', '-a', '--arg-file', '-E', '-s', '--max-chars'], attached: ['-e', '-i', '-l'] }],
   ['npx', { valued: ['-p', '--package', '-c', '--call'] }],
   ['bunx', { valued: ['-p', '--package'] }],
   ['uvx', { valued: ['--from', ...UV_VALUED] }],
@@ -50,11 +52,12 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 
 /** The options of a word starting with `-`, read as `getopt` does: a long one alone,
  * with what follows its `=`; after a single dash, a letter each, up to the first that
- * `valued` names, which takes the rest of the word as its `value`. `takesNext` when
- * the last takes the next word. */
+ * `valued` names, which takes the rest of the word as its `value`, or that `attached`
+ * names. `takesNext` when the last takes the next word. */
 export function optionsOf(
   word: Word,
   valued: readonly string[],
+  attached: readonly string[] = [],
 ): { names: string[]; value?: Word; takesNext: boolean } {
   const { text } = word
   if (text.startsWith('--')) {
@@ -66,6 +69,7 @@ export function optionsOf(
   for (let k = 1; k < text.length; k++) {
     const name = `-${text[k]}`
     names.push(name)
+    if (attached.includes(name)) break
     if (!valued.includes(name)) continue
     if (k === text.length - 1) return { names, takesNext: true }
     return { names, value: { ...word, text: text.slice(k + 1).replace(/^=/, '') }, takesNext: false }
@@ -82,7 +86,7 @@ function pastOptions(words: readonly Word[], k: number, wrapper: Wrapper, dirs: 
     const text = word.text
     if (text === '--') return k + 1
     if (!text.startsWith('-') || text === '-') return k
-    const { names, value, takesNext } = optionsOf(word, wrapper.valued ?? [])
+    const { names, value, takesNext } = optionsOf(word, wrapper.valued ?? [], wrapper.attached)
     if (names.some(name => wrapper.inert?.includes(name))) return undefined
     const given = takesNext ? words[++k] : value
     if (given !== undefined && wrapper.chdir?.includes(names[names.length - 1] ?? '')) dirs.push(given)
