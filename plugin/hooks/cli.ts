@@ -82,10 +82,10 @@ export async function routeOf($: EngineInterface, s: Session, dir: string): Prom
   return { ...found, fresh }
 }
 
-/** What `roots` is given at most: a command names as many paths as it likes. */
-const MAX_ROOTS = 64
+/** How many paths `roots` is given at once: a command line has a longest length. */
+const ROOTS_AT_ONCE = 500
 
-/** The repositories `paths` lie in, met or found by one process, each with the first
+/** The repositories `paths` lie in, met or found together, each with the first
  * path in it; none for those in no repository, or in a temporary directory. */
 export async function rootsOf($: EngineInterface, s: Session, paths: readonly string[]): Promise<Map<string, string>> {
   const now = await $.clock.now()
@@ -93,8 +93,11 @@ export async function rootsOf($: EngineInterface, s: Session, paths: readonly st
     const routed = s.routed.get(path)
     return routed && (routed.root !== null || now - routed.at < UNROUTED_MS) ? routed : undefined
   }
-  const missing = [...new Set(paths)].filter(path => !known(path)).slice(0, MAX_ROOTS)
-  const found = missing.length ? (JSON.parse(await cli($, ['roots', ...missing])) as Omit<Routed, 'at'>[]) : []
+  const missing = [...new Set(paths)].filter(path => !known(path))
+  const found: Omit<Routed, 'at'>[] = []
+  for (let k = 0; k < missing.length; k += ROOTS_AT_ONCE) {
+    found.push(...(JSON.parse(await cli($, ['roots', ...missing.slice(k, k + ROOTS_AT_ONCE)])) as Omit<Routed, 'at'>[]))
+  }
   const fresh = new Map(missing.map((path, k) => [path, { root: null, temporary: false, ...found[k], at: now }]))
   const roots = new Map<string, string>()
   for (const path of paths) {
