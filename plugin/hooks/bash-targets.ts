@@ -344,17 +344,20 @@ type Frame = {
   isPiped: boolean
   /** After `|`, `&&` or `||`: a newline goes on with the list. */
   isJoined: boolean
+  /** The body of a `function`: defined, not run, it moves nothing after it. */
+  isBody: boolean
   /** Before the `)` of a `case` branch, where words are patterns. */
   isPattern: boolean
 }
 
-const frameFrom = (ctx: Context, close?: string): Frame => ({
+const frameFrom = (ctx: Context, close?: string, isBody = false): Frame => ({
   ...(close === undefined ? {} : { close }),
   ctx,
   list: ctx,
   pipeline: ctx,
   isPiped: false,
   isJoined: false,
+  isBody,
   isPattern: close === 'esac',
 })
 
@@ -387,9 +390,9 @@ function walk(start: Context, tokens: readonly Token[], out: Place[]): void {
   let subshells = 0
   let k = 0
 
-  const enter = (close: string) => {
+  const enter = (close: string, isBody = false) => {
     around.push(frame)
-    frame = frameFrom(frame.ctx, close)
+    frame = frameFrom(frame.ctx, close, isBody)
   }
   const leave = () => {
     const inner = frame
@@ -407,19 +410,24 @@ function walk(start: Context, tokens: readonly Token[], out: Place[]): void {
    * entered or left; `outside`, the context the last one left started in. */
   const reserved = (words: readonly Word[]): { head: number; outside: Context | undefined } => {
     let outside: Context | undefined
+    let isBody = false
     let head = 0
     for (; head < words.length; head++) {
       const { text = '', dynamic = false } = words[head] ?? {}
       if (dynamic || (frame.isPattern && text !== 'esac')) break
       const close = COMPOUNDS.get(text)
       if (close !== undefined) {
-        enter(close)
+        enter(close, isBody)
+        isBody = false
         if (HEADED.has(text)) return { head: words.length, outside }
       } else if (CLOSERS.has(text) && text === frame.close) {
-        const { ctx } = leave()
+        const inner = leave()
         outside = frame.ctx
-        frame.ctx = ctx
-      } else if (text === 'function') head++
+        if (!inner.isBody) frame.ctx = inner.ctx
+      } else if (text === 'function') {
+        isBody = true
+        head++
+      }
       else if (text === 'time') {
         const timed = timedCompound(words, head + 1)
         if (timed === undefined) break
