@@ -9,12 +9,76 @@
  * the command lists of its substitutions, run in subshells. */
 export type Word = { text: string; dynamic: boolean; subs: Token[][] }
 
+/** What ends a branch of a `case` (`;;`, `;&`, `;;&`) is the operator `;;`. */
 export type Token =
   | ({ kind: 'word' } & Word)
   | { kind: 'op'; op: string }
   | { kind: 'redirect'; op: string }
 
 const SPECIAL_PARAMETER = /[A-Za-z_0-9?@*#$!-]/
+
+const ESCAPED: Record<string, string> = {
+  a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?',
+}
+const NUMBERED = /([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})/y
+const REPLACEMENT = '\ufffd'
+
+/** The bytes as UTF-8 characters. */
+function utf8(bytes: readonly number[]): string {
+  try {
+    return decodeURIComponent(bytes.map(b => `%${b.toString(16).padStart(2, '0')}`).join(''))
+  } catch {
+    return REPLACEMENT
+  }
+}
+
+/** The text of a `$'…'` word, its escapes decoded, from `start`, past the opening
+ * quote; `end` past the closing one. A NUL ends the text, not the word. */
+function ansiQuoted(src: string, start: number): { text: string; end: number } {
+  let text = ''
+  let bytes: number[] = []
+  let ended = false
+  const add = (value: string) => {
+    if (bytes.length) {
+      const pending = utf8(bytes)
+      bytes = []
+      add(pending)
+    }
+    if (!ended) text += value
+  }
+  const addCode = (code: number) => {
+    add(code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? REPLACEMENT : code === 0 ? '' : String.fromCodePoint(code))
+    if (code === 0) ended = true
+  }
+  let i = start
+  while (i < src.length && src[i] !== "'") {
+    if (src[i] !== '\\') {
+      add(src[i++] ?? '')
+      continue
+    }
+    const next = src[i + 1] ?? ''
+    const plain = Object.hasOwn(ESCAPED, next) ? ESCAPED[next] : undefined
+    NUMBERED.lastIndex = i + 1
+    const numbered = plain === undefined ? NUMBERED.exec(src) : null
+    if (numbered) {
+      const [whole, octal, hex, short, long] = numbered
+      const isByte = octal !== undefined || hex !== undefined
+      const code = isByte ? parseInt(octal ?? hex ?? '', octal === undefined ? 16 : 8) & 0xff : parseInt(short ?? long ?? '', 16)
+      if (isByte && code > 0x7f) bytes.push(code)
+      else addCode(code)
+      i += 1 + whole.length
+    } else if (plain === undefined && next === 'c' && i + 2 < src.length) {
+      const control = String.fromCodePoint(src.codePointAt(i + 2) ?? 0)
+      addCode(control === '?' ? 0x7f : (control.codePointAt(0) ?? 0) & 0x1f)
+      i += 2 + (control === '\\' && src[i + 3] === '\\' ? 2 : control.length)
+    } else {
+      add(plain ?? `\\${next}`)
+      i += 2
+    }
+  }
+  add('')
+  return { text, end: i + 1 }
+}
 
 /** Substitutions nested deeper are not read: the lexer never runs out of stack. */
 const MAX_NESTING = 32
@@ -136,7 +200,8 @@ export function lex(src: string, start: number, inside: boolean, nesting = 0): L
       i++
       while (i < src.length && src[i] !== '"') {
         const d = src[i] ?? ''
-        if (d === '\\' && '"\\$`\n'.includes(src[i + 1] ?? 'x')) {
+        if (d === '\\' && src[i + 1] === '\n') i += 2
+        else if (d === '\\' && '"\\$`'.includes(src[i + 1] ?? 'x')) {
           text += src[i + 1]
           i += 2
         } else if (d === '`') backticks(true)
@@ -151,6 +216,11 @@ export function lex(src: string, start: number, inside: boolean, nesting = 0): L
       backticks(false)
     } else if (c === '$') {
       if (next === "'") {
+        const quotedText = ansiQuoted(src, i + 2)
+        text += quotedText.text
+        inWord = quoted = true
+        i = quotedText.end
+      } else if (next === '"') {
         inWord = true
         i++
       } else dollar()
@@ -165,7 +235,8 @@ export function lex(src: string, start: number, inside: boolean, nesting = 0): L
       op('\n', 1)
       skipHeredocs()
     } else if (c === ';') {
-      op(';', next === ';' ? 2 : 1)
+      const branchEnd = [';;&', ';;', ';&'].find(o => src.startsWith(o, i))
+      op(branchEnd ? ';;' : ';', branchEnd?.length ?? 1)
     } else if (c === '&') {
       if (next === '&') op('&&', 2)
       else if (next === '>') {

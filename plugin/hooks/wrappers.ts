@@ -8,7 +8,7 @@ import { basename } from './paths'
 import type { Word } from './shell'
 
 type Wrapper = {
-  /** Options taking the next word. */
+  /** Options taking a value. */
   valued?: readonly string[]
   /** Among them, those naming the directory the command runs in. */
   chdir?: readonly string[]
@@ -48,6 +48,31 @@ const WRAPPERS = new Map<string, Wrapper>([
 const KEYWORDS = new Set(['!', '{', 'then', 'do', 'else', 'elif', 'if', 'while', 'until'])
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 
+/** The options of a word starting with `-`, read as `getopt` does: a long one alone,
+ * with what follows its `=`; after a single dash, a letter each, up to the first that
+ * `valued` names, which takes the rest of the word as its `value`. `takesNext` when
+ * the last takes the next word. */
+export function optionsOf(
+  word: Word,
+  valued: readonly string[],
+): { names: string[]; value?: Word; takesNext: boolean } {
+  const { text } = word
+  if (text.startsWith('--')) {
+    const eq = text.indexOf('=')
+    if (eq > 0) return { names: [text.slice(0, eq)], value: { ...word, text: text.slice(eq + 1) }, takesNext: false }
+    return { names: [text], takesNext: valued.includes(text) }
+  }
+  const names: string[] = []
+  for (let k = 1; k < text.length; k++) {
+    const name = `-${text[k]}`
+    names.push(name)
+    if (!valued.includes(name)) continue
+    if (k === text.length - 1) return { names, takesNext: true }
+    return { names, value: { ...word, text: text.slice(k + 1).replace(/^=/, '') }, takesNext: false }
+  }
+  return { names, takesNext: false }
+}
+
 /** Past a wrapper's options from `k`, the directories they name added to `dirs`;
  * undefined under an option that runs nothing. */
 function pastOptions(words: readonly Word[], k: number, wrapper: Wrapper, dirs: Word[]): number | undefined {
@@ -57,15 +82,10 @@ function pastOptions(words: readonly Word[], k: number, wrapper: Wrapper, dirs: 
     const text = word.text
     if (text === '--') return k + 1
     if (!text.startsWith('-') || text === '-') return k
-    if (wrapper.inert?.includes(text)) return undefined
-    const eq = text.indexOf('=')
-    const chdir = wrapper.chdir?.includes(eq > 0 ? text.slice(0, eq) : text) === true
-    if (eq > 0) {
-      if (chdir) dirs.push({ ...word, text: text.slice(eq + 1) })
-    } else if (wrapper.valued?.includes(text)) {
-      const value = words[++k]
-      if (chdir && value !== undefined) dirs.push(value)
-    }
+    const { names, value, takesNext } = optionsOf(word, wrapper.valued ?? [])
+    if (names.some(name => wrapper.inert?.includes(name))) return undefined
+    const given = takesNext ? words[++k] : value
+    if (given !== undefined && wrapper.chdir?.includes(names[names.length - 1] ?? '')) dirs.push(given)
   }
   return k
 }

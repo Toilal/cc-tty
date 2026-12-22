@@ -23,6 +23,93 @@ MAX_NESTING = 32
 """Substitutions nested deeper are not read: the lexer never runs out of stack."""
 
 
+_ESCAPED = {
+    "a": "\a",
+    "b": "\b",
+    "e": "\x1b",
+    "E": "\x1b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+    "\\": "\\",
+    "'": "'",
+    '"': '"',
+    "?": "?",
+}
+_NUMBERED = re.compile(
+    r"([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})"
+)
+_PLAIN_ANSI = re.compile(r"[^\\']+")
+_REPLACEMENT = "\ufffd"
+
+
+class _AnsiText:
+    """The text of a `$'…'` word, built escape after escape: bytes make UTF-8
+    characters, a NUL ends the text."""
+
+    def __init__(self) -> None:
+        self.parts: list[str] = []
+        self.pending = bytearray()
+        self.ended = False
+
+    def add(self, value: str) -> None:
+        if self.pending:
+            try:
+                decoded = self.pending.decode("utf-8")
+            except UnicodeDecodeError:
+                decoded = _REPLACEMENT
+            self.pending.clear()
+            self.add(decoded)
+        if not self.ended:
+            self.parts.append(value)
+
+    def add_code(self, code: int) -> None:
+        if code == 0:
+            self.add("")
+            self.ended = True
+        elif code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
+            self.add(_REPLACEMENT)
+        else:
+            self.add(chr(code))
+
+
+def _ansi_quoted(src: str, start: int) -> tuple[str, int]:
+    """The text of a `$'…'` word, its escapes decoded, from `start`, past the opening
+    quote, and where it ends, past the closing one."""
+    text = _AnsiText()
+    i = start
+    while i < len(src) and src[i] != "'":
+        plain = _PLAIN_ANSI.match(src, i)
+        if plain:
+            text.add(plain.group())
+            i = plain.end()
+            continue
+        nxt = src[i + 1 : i + 2]
+        numbered = _NUMBERED.match(src, i + 1)
+        if numbered:
+            octal, hexa, short, long = numbered.groups()
+            if octal or hexa:
+                code = (int(octal, 8) if octal else int(hexa, 16)) & 0xFF
+            else:
+                code = int(short or long, 16)
+            if (octal or hexa) and code > 0x7F:
+                text.pending.append(code)
+            else:
+                text.add_code(code)
+            i = numbered.end()
+        elif nxt == "c" and i + 2 < len(src):
+            control = src[i + 2]
+            text.add_code(0x7F if control == "?" else ord(control) & 0x1F)
+            i += 4 if control == "\\" and src[i + 3 : i + 4] == "\\" else 3
+        else:
+            text.add(_ESCAPED.get(nxt, f"\\{nxt}"))
+            i += 2
+    text.add("")
+    return "".join(text.parts), i + 1
+
+
 @dataclass
 class Word:
     """A word as the shell would pass it, its quotes removed; `dynamic` when it holds
@@ -36,6 +123,8 @@ class Word:
 
 @dataclass
 class Op:
+    """An operator; what ends a branch of a `case` (`;;`, `;&`, `;;&`) is `;;`."""
+
     op: str
 
 
@@ -199,10 +288,12 @@ class _Lexer:
                 self.i += 1
                 while self.i < len(src) and src[self.i] != '"':
                     d = src[self.i]
-                    if (
+                    if d == "\\" and self.at(self.i + 1) == "\n":
+                        self.i += 2
+                    elif (
                         d == "\\"
                         and self.at(self.i + 1)
-                        and self.at(self.i + 1) in '"\\$`\n'
+                        and self.at(self.i + 1) in '"\\$`'
                     ):
                         self.chars.append(src[self.i + 1])
                         self.i += 2
@@ -220,6 +311,10 @@ class _Lexer:
                 self.backticks(False)
             elif c == "$":
                 if nxt == "'":
+                    text, self.i = _ansi_quoted(src, i + 2)
+                    self.chars.append(text)
+                    self.in_word = self.quoted = True
+                elif nxt == '"':
                     self.in_word = True
                     self.i += 1
                 else:
@@ -236,7 +331,10 @@ class _Lexer:
                 self.op("\n", 1)
                 self.skip_heredocs()
             elif c == ";":
-                self.op(";", 2 if nxt == ";" else 1)
+                branch_end = next(
+                    (o for o in (";;&", ";;", ";&") if src.startswith(o, i)), None
+                )
+                self.op(";;" if branch_end else ";", len(branch_end or ";"))
             elif c == "&":
                 if nxt == "&":
                     self.op("&&", 2)
