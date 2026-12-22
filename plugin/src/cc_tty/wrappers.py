@@ -18,8 +18,11 @@ from cc_tty.shell import Word
 class _Wrapper:
     valued: tuple[str, ...] = ()
     """Options taking a value."""
+    attached: tuple[str, ...] = ()
+    """Options whose value, when they have one, is the rest of the word: `xargs
+    -iX`."""
     chdir: tuple[str, ...] = ()
-    """Among them, those naming the directory the command runs in."""
+    """Among the valued ones, those naming the directory the command runs in."""
     operands: int = 0
     """Words before the command that are no options: `timeout`'s duration."""
     subcommands: tuple[str, ...] | None = None
@@ -106,7 +109,8 @@ _WRAPPERS = {
             "-E",
             "-s",
             "--max-chars",
-        )
+        ),
+        attached=("-e", "-i", "-l"),
     ),
     "npx": _Wrapper(valued=("-p", "--package", "-c", "--call")),
     "bunx": _Wrapper(valued=("-p", "--package")),
@@ -159,11 +163,13 @@ class Options:
     takes_next: bool = False
 
 
-def options_of(word: Word, valued: Sequence[str]) -> Options:
+def options_of(
+    word: Word, valued: Sequence[str], attached: Sequence[str] = ()
+) -> Options:
     """The options of a word starting with `-`, read as `getopt` does: a long one alone,
     with what follows its `=`; after a single dash, a letter each, up to the first that
-    `valued` names, which takes the rest of the word as its `value`. `takes_next` when
-    the last takes the next word."""
+    `valued` names, which takes the rest of the word as its `value`, or that `attached`
+    names. `takes_next` when the last takes the next word."""
     text = word.text
     if text.startswith("--"):
         eq = text.find("=")
@@ -174,6 +180,8 @@ def options_of(word: Word, valued: Sequence[str]) -> Options:
     for k in range(1, len(text)):
         name = f"-{text[k]}"
         names.append(name)
+        if name in attached:
+            break
         if name not in valued:
             continue
         rest = text[k + 1 :]
@@ -195,7 +203,7 @@ def _past_options(
             return k + 1
         if not text.startswith("-") or text == "-":
             return k
-        options = options_of(word, wrapper.valued)
+        options = options_of(word, wrapper.valued, wrapper.attached)
         if any(name in wrapper.inert for name in options.names):
             return None
         value = options.value
