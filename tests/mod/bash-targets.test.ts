@@ -13,12 +13,12 @@ for (const [command, writes, judged = []] of CASES.rows as [string, string[], st
   })
 }
 
-test('never throws, the lexer neither, however deep the substitutions', () => {
-  for (const command of (CASES.broken as Broken[]).map(broken)) {
+for (const [k, command] of (CASES.broken as Broken[]).map(broken).entries()) {
+  test(`neither it nor the lexer throws on broken line ${k}: ${JSON.stringify(command.slice(0, 30))}`, () => {
     expect(() => bashPlaces(command)).not.toThrow()
     expect(() => lex(command, 0, false)).not.toThrow()
-  }
-})
+  })
+}
 
 test('commands nested past the depth of a recursion limit are read', () => {
   for (const { open, inner, close, after, cases } of [CASES.subshells, CASES.groups]) {
