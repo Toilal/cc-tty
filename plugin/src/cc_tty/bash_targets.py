@@ -473,20 +473,44 @@ have their writing forms read before."""
 
 _NODE_VALUED = ("-r", "--require", "--import", "--loader", "-C", "--conditions")
 _SHELL_VALUED = ("-o", "-O", "--rcfile", "--init-file")
-_INTERPRETERS: dict[str, tuple[str, ...]] = {
-    "python": ("-W", "-X", "--check-hash-based-pycs"),
-    "pypy": ("-W", "-X"),
-    **dict.fromkeys(("node", "tsx", "ts-node"), _NODE_VALUED),
-    "ruby": ("-I", "-r", "-C", "-E"),
-    "perl": ("-I",),
-    "php": ("-c", "-d", "-z"),
-    "lua": ("-l",),
-    "Rscript": (),
-    "osascript": ("-l",),
-    **dict.fromkeys(("bash", "sh", "zsh", "dash", "ksh", "fish"), _SHELL_VALUED),
+
+
+@dataclass(frozen=True)
+class _Interpreter:
+    """A program running the script it is given."""
+
+    valued: tuple[str, ...]
+    """Options taking a value."""
+    attached: tuple[str, ...] = ()
+    """Options whose value is only ever the rest of the word: `-MDBI`."""
+    code: tuple[str, ...] = ()
+    """Options giving what it runs in place of a script: `-c code`, `-m module`."""
+
+
+_PYTHON = _Interpreter(("-W", "-X", "--check-hash-based-pycs"), code=("-c", "-m"))
+_NODE = _Interpreter(_NODE_VALUED, code=("-e", "-p", "--eval", "--print"))
+_INTERPRETERS = {
+    "python": _PYTHON,
+    "pypy": _PYTHON,
+    **dict.fromkeys(("node", "tsx", "ts-node"), _NODE),
+    "ruby": _Interpreter(
+        ("-I", "-r", "-C", "-E"),
+        attached=("-0", "-F", "-K", "-T", "-W", "-i", "-x"),
+        code=("-e",),
+    ),
+    "perl": _Interpreter(
+        ("-I",),
+        attached=("-0", "-C", "-D", "-F", "-M", "-d", "-i", "-l", "-m", "-x"),
+        code=("-e", "-E"),
+    ),
+    "php": _Interpreter(("-c", "-d", "-z"), code=("-r", "-f")),
+    "lua": _Interpreter(("-l",), code=("-e",)),
+    "Rscript": _Interpreter((), code=("-e",)),
+    "osascript": _Interpreter(("-l",), code=("-e",)),
+    **dict.fromkeys(
+        ("bash", "sh", "zsh", "dash", "ksh", "fish"), _Interpreter(_SHELL_VALUED)
+    ),
 }
-"""Programs running the script they are given, with their options taking a value; those
-of code (`-c`, `-e`) are left out, the code standing for the script."""
 _VERSIONED = re.compile(r"(python|pypy)[0-9.]+\Z")
 _NAMED_VALUE = re.compile(r"-{0,2}[A-Za-z0-9_.-]+=(.*)\Z")
 _GLUED_PATH = re.compile(r"-[A-Za-z0-9_]((?:\.{1,2}|~)?/.*|\.\.)\Z")
@@ -496,15 +520,19 @@ _LEAVES = re.compile(r"/|~(?:/|\Z)|(?:.*/)?\.\.(?:/|\Z)")
 def _script_at(name: str, args: Sequence[Word]) -> int:
     """Where the script an interpreter runs stands among its words, or the code it is
     given; -1 for none, or another program."""
-    valued = _INTERPRETERS.get(_VERSIONED.sub(r"\1", name))
-    if valued is None:
+    interpreter = _INTERPRETERS.get(_VERSIONED.sub(r"\1", name))
+    if interpreter is None:
         return -1
+    valued = interpreter.valued + interpreter.code
     k = 0
     while k < len(args):
         arg = args[k]
         if not arg.text.startswith("-") or arg.text == "-":
             return k
-        k += 2 if options_of(arg, valued).takes_next else 1
+        options = options_of(arg, valued, interpreter.attached)
+        if options.names and options.names[-1] in interpreter.code:
+            return k + 1 if options.takes_next else k
+        k += 2 if options.takes_next else 1
     return -1
 
 

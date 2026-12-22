@@ -285,25 +285,37 @@ const READERS = new Map<string, RegExp | undefined>([
 const NODE_VALUED = ['-r', '--require', '--import', '--loader', '-C', '--conditions']
 const SHELL_VALUED = ['-o', '-O', '--rcfile', '--init-file']
 
-/** Programs running the script they are given, with their options taking a value; those
- * of code (`-c`, `-e`) are left out, the code standing for the script. */
-const INTERPRETERS = new Map<string, readonly string[]>([
-  ['python', ['-W', '-X', '--check-hash-based-pycs']], ['pypy', ['-W', '-X']],
-  ['node', NODE_VALUED], ['tsx', NODE_VALUED], ['ts-node', NODE_VALUED],
-  ['ruby', ['-I', '-r', '-C', '-E']], ['perl', ['-I']], ['php', ['-c', '-d', '-z']], ['lua', ['-l']],
-  ['Rscript', []], ['osascript', ['-l']],
-  ...['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish'].map((name): [string, string[]] => [name, SHELL_VALUED]),
+/** A program running the script it is given: its options taking a value, those whose
+ * value is only ever the rest of the word (`-MDBI`), and those giving what it runs in
+ * place of a script (`-c code`, `-m module`). */
+type Interpreter = { valued: readonly string[]; attached?: readonly string[]; code?: readonly string[] }
+
+const PYTHON: Interpreter = { valued: ['-W', '-X', '--check-hash-based-pycs'], code: ['-c', '-m'] }
+const NODE: Interpreter = { valued: NODE_VALUED, code: ['-e', '-p', '--eval', '--print'] }
+
+const INTERPRETERS = new Map<string, Interpreter>([
+  ['python', PYTHON], ['pypy', PYTHON], ['node', NODE], ['tsx', NODE], ['ts-node', NODE],
+  ['ruby', { valued: ['-I', '-r', '-C', '-E'], attached: ['-0', '-F', '-K', '-T', '-W', '-i', '-x'], code: ['-e'] }],
+  ['perl', { valued: ['-I'], attached: ['-0', '-C', '-D', '-F', '-M', '-d', '-i', '-l', '-m', '-x'], code: ['-e', '-E'] }],
+  ['php', { valued: ['-c', '-d', '-z'], code: ['-r', '-f'] }],
+  ['lua', { valued: ['-l'], code: ['-e'] }],
+  ['Rscript', { valued: [], code: ['-e'] }],
+  ['osascript', { valued: ['-l'], code: ['-e'] }],
+  ...['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish'].map((name): [string, Interpreter] => [name, { valued: SHELL_VALUED }]),
 ])
 
 /** Where the script an interpreter runs stands among its words, or the code it is
  * given; -1 for none, or another program. */
 function scriptAt(name: string, args: readonly Word[]): number {
-  const valued = INTERPRETERS.get(name.replace(/^(python|pypy)[\d.]+$/, '$1'))
-  if (valued === undefined) return -1
+  const interpreter = INTERPRETERS.get(name.replace(/^(python|pypy)[\d.]+$/, '$1'))
+  if (interpreter === undefined) return -1
+  const { valued, attached, code = [] } = interpreter
   for (let k = 0; k < args.length; k++) {
     const arg = args[k]
     if (arg === undefined || !arg.text.startsWith('-') || arg.text === '-') return k
-    if (optionsOf(arg, valued).takesNext) k++
+    const { names, takesNext } = optionsOf(arg, [...valued, ...code], attached)
+    if (code.includes(names[names.length - 1] ?? '')) return takesNext ? k + 1 : k
+    if (takesNext) k++
   }
   return -1
 }
