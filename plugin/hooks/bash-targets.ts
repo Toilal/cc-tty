@@ -282,16 +282,28 @@ const READERS = new Map<string, RegExp | undefined>([
   ['xxd', /^-\w*r/],
 ])
 
-const INTERPRETER = /^(?:(?:python|pypy)[\d.]*|node|tsx|ts-node|ruby|perl|php|lua|Rscript|osascript|bash|sh|zsh|dash|ksh|fish)$/
-const INTERPRETER_VALUED = new Set(['-W', '-X', '-r', '--require', '--import', '-I', '-o', '-O'])
+const NODE_VALUED = ['-r', '--require', '--import', '--loader', '-C', '--conditions']
+const SHELL_VALUED = ['-o', '-O', '--rcfile', '--init-file']
+
+/** Programs running the script they are given, with their options taking a value; those
+ * of code (`-c`, `-e`) are left out, the code standing for the script. */
+const INTERPRETERS = new Map<string, readonly string[]>([
+  ['python', ['-W', '-X', '--check-hash-based-pycs']], ['pypy', ['-W', '-X']],
+  ['node', NODE_VALUED], ['tsx', NODE_VALUED], ['ts-node', NODE_VALUED],
+  ['ruby', ['-I', '-r', '-C', '-E']], ['perl', ['-I']], ['php', ['-c', '-d', '-z']], ['lua', ['-l']],
+  ['Rscript', []], ['osascript', ['-l']],
+  ...['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish'].map((name): [string, string[]] => [name, SHELL_VALUED]),
+])
 
 /** Where the script an interpreter runs stands among its words, or the code it is
- * given; -1 for none. */
-function scriptAt(args: readonly Word[]): number {
+ * given; -1 for none, or another program. */
+function scriptAt(name: string, args: readonly Word[]): number {
+  const valued = INTERPRETERS.get(name.replace(/^(python|pypy)[\d.]+$/, '$1'))
+  if (valued === undefined) return -1
   for (let k = 0; k < args.length; k++) {
-    const text = args[k]?.text ?? ''
-    if (!text.startsWith('-') || text === '-') return k
-    if (INTERPRETER_VALUED.has(text)) k++
+    const arg = args[k]
+    if (arg === undefined || !arg.text.startsWith('-') || arg.text === '-') return k
+    if (optionsOf(arg, valued).takesNext) k++
   }
   return -1
 }
@@ -304,7 +316,7 @@ const LEAVES = /^(?:\/|~(?:\/|$))|(?:^|\/)\.\.(?:\/|$)/
  * paths it is given, an option's value included. The program names none, nor does the
  * script an interpreter runs: a tool kept in a repository does not work on it. */
 function reached(ctx: Context, name: string, args: readonly Word[]): Place[] {
-  const script = INTERPRETER.test(name) ? scriptAt(args) : -1
+  const script = scriptAt(name, args)
   if (basename(args[script]?.text ?? '') === 'cc-tty') return []
   const places = [ctx.cwd]
   args.forEach(({ text, dynamic }, k) => {
