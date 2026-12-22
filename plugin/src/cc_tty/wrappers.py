@@ -185,9 +185,11 @@ def options_of(
         if name not in valued:
             continue
         rest = text[k + 1 :]
-        if not rest:
+        # An expansion as the value leaves no text: `-C${dir}` reads `-C`.
+        if not rest and not word.dynamic:
             return Options(names, takes_next=True)
-        return Options(names, replace(word, text=rest[1:] if rest[0] == "=" else rest))
+        value = rest[1:] if rest.startswith("=") else rest
+        return Options(names, replace(word, text=value))
     return Options(names)
 
 
