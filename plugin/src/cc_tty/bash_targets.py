@@ -522,7 +522,9 @@ def _reached(ctx: _Context, name: str, args: Sequence[Word]) -> list[Place]:
         if arg.dynamic or k == script or "\n" in text:
             continue
         value = _NAMED_VALUE.match(text) or _GLUED_PATH.match(text)
-        path = value.group(1) if value else "" if text.startswith("-") else text
+        given = value.group(1) if value else "" if text.startswith("-") else text
+        # `-v folder:/mounted` names the folder, `https://…` and `host:/path` none.
+        path = given.split(":/", 1)[0]
         # From the starting directory, only a path that leaves it names another place.
         if path and (ctx.cwd != "." or _LEAVES.match(path)):
             places.append(_place_of(ctx.cwd, path))

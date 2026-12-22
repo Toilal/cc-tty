@@ -322,7 +322,9 @@ function reached(ctx: Context, name: string, args: readonly Word[]): Place[] {
   args.forEach(({ text, dynamic }, k) => {
     if (dynamic || k === script || text.includes('\n')) return
     const value = NAMED_VALUE.exec(text) ?? GLUED_PATH.exec(text)
-    const path = value ? value[1] : text.startsWith('-') ? undefined : text
+    const given = value ? value[1] : text.startsWith('-') ? undefined : text
+    // `-v folder:/mounted` names the folder, `https://…` and `host:/path` none.
+    const path = given?.split(':/', 1)[0]
     // From the starting directory, only a path that leaves it names another place.
     if (path && (ctx.cwd !== '.' || LEAVES.test(path))) places.push(placeOf(ctx.cwd, path))
   })
