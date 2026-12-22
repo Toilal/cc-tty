@@ -82,8 +82,8 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   only). Pure ones, importing only types and each other: `shell.ts` (the Bash
   lexer), `paths.ts`, `wrappers.ts` (the command a simple command runs, past
   `env`, `sudo`, `timeout`, `uv run`…: one table for the two analyses that follow),
-  `bash-targets.ts` (the places a `Bash` command line writes,
-  the `cd`s followed, for the cross-repository guard), `watched.ts` (whether a
+  `bash-targets.ts` (the places a `Bash` command line writes, and those a command its
+  tables do not know may change, the `cd`s followed, for the cross-repository guard), `watched.ts` (whether a
   command line starts something that keeps running, is watched or needs a human,
   with `run_commands_also`/`run_commands_never`, and the `--name` a `claude` it
   starts takes), `options.ts`, `keys.ts` (the
@@ -91,7 +91,8 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   for both bands). The others take `$`: `cli.ts` (`cc-tty` runs, routes,
   paths), `session.ts`, `signal.ts`, `answers.ts` (a finished turn's answer
   read by a small model, `classify_answers`), `context.ts` (whether the conversation
-  already says where the work on another repository goes, `$.model.fork`), `ask.ts`, `kept-here.ts`, `hand-over.ts`
+  already says where the work on another repository goes, and whether a command the
+  tables do not know changes it, in one `$.model.fork`), `ask.ts`, `kept-here.ts`, `hand-over.ts`
   (`hand_over`, `report_back`, the cross-repository guard), `run.ts`
   (`run_in_terminal` and the `Bash` guard), `naming.ts`, `watcher.ts` (the
   watcher's files followed, the walks), `band.ts` (the band drawn above the prompt
@@ -132,7 +133,7 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
   - `codex.py` — Codex hook events and the index of live conversations
   - `codex_guard.py` — the Codex `PreToolUse` guard: a command or a patch changing
     another repository refused, its reason having Codex ask the user, unless the
-    conversation, read by an ephemeral `codex exec`, or an answer kept per conversation
+    command, which the tables do not know, changes nothing there, or the conversation, read by an ephemeral `codex exec`, or an answer kept per conversation
     (`codex-guard.json`) settles where that work goes.
   - `bindings.py` — live Codex client identity and fresh focus checks.
   - `marker.py` — encode and read the launch ID in Codex status line items.
@@ -208,8 +209,8 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
     liveness with start time, environment variables, a tab's processes, Claude's pid,
     the boot time (`sysctl` on macOS).
   - `shell.py`, `wrappers.py`, `bash_targets.py` — the twins of the mod's `shell.ts`,
-    `wrappers.ts` and `bash-targets.ts`: the places a shell command line writes, for
-    the Codex guard (`codex_guard.py`), which runs no TypeScript.
+    `wrappers.ts` and `bash-targets.ts`: the places a shell command line writes or may
+    change, for the Codex guard (`codex_guard.py`), which runs no TypeScript.
   - `cli.py` — argparse: every command and its options, each pointing at its handler.
   - `commands/` — one module per command, exposing `run(args) -> int`, and the
     helpers several share: `_pick.py` (one session or command tab by name or id),

@@ -308,6 +308,7 @@ USER_COMMANDS = [
     "codex-shell",
 ]
 INTERNAL_COMMANDS = {
+    "roots": ["/work/api"],
     "route": ["/work/api"],
     "address": ["api-id"],
     "start-turn": ["codex-id", "--prompt=fix"],

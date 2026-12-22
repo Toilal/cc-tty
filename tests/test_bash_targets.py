@@ -1,6 +1,6 @@
-"""The places a command line writes, read by `cc_tty.bash_targets` from the cases of
-`tests/fixtures/bash-targets.ts`, which the mod's `bash-targets.ts` is tested against
-too: the two give the same answers."""
+"""The places a command line writes or may change, read by `cc_tty.bash_targets` from
+the cases of `tests/fixtures/bash-targets.ts`, which the mod's `bash-targets.ts` is
+tested against too: the two give the same answers."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from cc_tty.bash_targets import bash_targets
+from cc_tty.bash_targets import Places, bash_places
 from cc_tty.shell import lex
 
 FIXTURE = Path(__file__).parent / "fixtures" / "bash-targets.ts"
@@ -30,9 +30,10 @@ def _broken(case: dict[str, Any]) -> str:
     return str(case.get("prefix", "")) + text
 
 
-@pytest.mark.parametrize(("command", "targets"), CASES["rows"], ids=repr)
-def test_bash_targets(command: str, targets: list[str]) -> None:
-    assert bash_targets(command) == targets
+@pytest.mark.parametrize("row", CASES["rows"], ids=repr)
+def test_bash_places(row: list[Any]) -> None:
+    command, writes, *judged = row
+    assert bash_places(command) == Places(writes, judged[0] if judged else [])
 
 
 @pytest.mark.parametrize("case", CASES["broken"], ids=lambda c: repr(c)[:60])
@@ -42,7 +43,7 @@ def test_a_broken_command_line_raises_nothing_and_is_read_within_a_second(
     command = _broken(case)
 
     started = time.monotonic()
-    bash_targets(command)
+    bash_places(command)
     lex(command, 0, False)
 
     assert time.monotonic() - started < 1
@@ -58,7 +59,7 @@ def test_substitutions_nested_past_the_limit_are_left_unread(
     depth = case["depth"]
     command = n["open"] * depth + n["inner"] + n["close"] * depth + n["after"]
 
-    assert bash_targets(command) == case["targets"]
+    assert bash_places(command).writes == case["targets"]
 
 
 @pytest.mark.parametrize(
@@ -73,4 +74,4 @@ def test_commands_nested_past_the_recursion_limit_are_read(
     depth = case["depth"]
     command = n["open"] * depth + n["inner"] + n["close"] * depth + n["after"]
 
-    assert bash_targets(command) == case["targets"]
+    assert bash_places(command).writes == case["targets"]

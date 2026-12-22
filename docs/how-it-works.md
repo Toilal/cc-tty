@@ -499,11 +499,19 @@ The mod (`hand-over.ts` for this part) adds:
   repository in a temporary directory (`/tmp`, `$TMPDIR`: a session's scratchpad, a
   clone made there to read or try something) is left alone.
 
+  A command that is neither one of those nor known only to read (`cat`, `ls`, `grep`,
+  `git log`…) is judged by the session's model (`./bump.sh`, `make`, `npm run build`)
+  when it concerns another repository: it runs there, or is given a path there
+  (`tar -C ../api`, `--out=../api/x`). Where the program itself lies does not count, nor
+  the script an interpreter runs: a tool kept in a repository does not work on it.
+  One internal command, `cc-tty roots`, finds the repositories of all the paths at once,
+  and nothing is judged for those of the session's own.
+
   The guard is a courtesy, not a boundary (Claude Code's permissions decide what may
   run): it does not see what the text does not say. A word holding a variable or a
-  command's output (`rm "$dir"/x`, `` cd `pwd`/x ``) is skipped, and so is the work of
-  `eval`, `bash -c`, `make`, scripts, aliases and functions, or a `cd` made by an
-  earlier call.
+  command's output (`rm "$dir"/x`, `` cd `pwd`/x ``) is skipped, and so are a `cd` made
+  by an earlier call and what `eval`, `bash -c`, `make`, scripts, aliases and functions
+  do elsewhere than in the folder they run in.
 
 Before asking, the mod (`context.ts`) looks for the answer in the conversation: it has the
 session's own model read it (`$.model.fork`: the session's last request again, with one
@@ -520,9 +528,18 @@ compacted all count. It goes by what you mean, in whatever words and language.
   question is asked. Asking for a change in a repository does not say where it is made,
   nor does auto mode.
 
+The same request judges a command: it is given the command (its first and last 4,000
+characters when it is longer) and one more word, for a command that changes no file git
+follows or would follow there, nor its history: one that reads, tests, builds into ignored
+files or deploys. That command runs, unasked. So does one the model cannot tell about, and
+one whose judgment fails or takes more than 15 seconds. Otherwise what you said of the
+work there is followed, as above. The next command is judged anew. A judgment takes about
+a second with Claude, about five with Codex.
+
 A repository already kept here, a subagent's call and a session nobody can answer in
 (`claude -p`) have nothing read. Neither does a repository whose work you just sent to a
-tab: changing it from this session asks, until you write again.
+tab: changing it from this session asks, until you write again; a command there is still
+judged, and runs when it changes nothing.
 
 Answer "Keep working here" and neither asks again for that repository in this session,
 until an hour goes by without the session touching it; another repository gets its own
@@ -622,7 +639,7 @@ Claude is told to ask you: the tab may still open, and the work would be done tw
 ### In a Codex session
 
 The Codex plugin's `PreToolUse` hook (`codex_guard.py`) guards Codex's shell commands
-and patches the same way, with the places a command line writes read by
+and patches the same way, with the places a command line writes or may change read by
 `bash_targets.py`, the Python twin of the mod's `bash-targets.ts`, and those of a
 patch from its `*** Add File:`, `*** Update File:`, `*** Delete File:` and `*** Move to:`
 lines. Codex lets a hook neither ask nor open a dialog: the hook refuses the call, and
@@ -643,10 +660,10 @@ The conversation is read by one ephemeral request, `codex exec --ephemeral
 folder, on your Codex account and the session's model, given your messages and
 `AGENTS.md` instructions from the conversation's file and the same question and words
 as the mod's. It runs no tool, hook or plugin and keeps no conversation. It is read once
-until you write again (`UserPromptSubmit`). A reading that fails, takes more than 15
+until you write again (`UserPromptSubmit`), and with each command to judge. A reading that fails, takes more than 15
 seconds or gives no word asks once, telling Codex the command of each choice so that
 it follows your answer itself; once you have written since, a reading that fails
-again lets the call through. What is settled is kept per conversation
+again lets the call through, as a failed judgment always does. What is settled is kept per conversation
 (`codex-guard.json`), with the same durations as in Claude: an hour without touching a
 repository kept here, the whole conversation for every repository, once you answered
 the question so. A subagent's call, a review's, one in a temporary directory and a

@@ -1,7 +1,9 @@
 """Where the work of a Codex session on another repository goes: its `PreToolUse` hook
 refuses a command or a patch that changes another repository than the session's,
 unless the user settled it, and has Codex ask them. Codex has no `ask` answer for a
-hook, nor a dialog one can open: the refusal's reason tells Codex what to do.
+hook, nor a dialog one can open: the refusal's reason tells Codex what to do. Whether a
+command no table of `bash_targets` knows changes the repository is asked of the model,
+in the request that reads the conversation.
 
 What the conversation says is read first, by an ephemeral Codex request with no tool,
 hook or plugin, as the Claude mod reads its own (`hooks/context.ts`, whose words are
@@ -20,12 +22,12 @@ import signal
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
 from cc_tty import attention, delegate, registry, repos, selfcmd, state
-from cc_tty.bash_targets import bash_targets
+from cc_tty.bash_targets import Places, bash_places
 
 KEEP_HERE_SECONDS = 60 * 60
 READ_TIMEOUT_SECONDS = 15.0
@@ -35,6 +37,7 @@ THREAD_RETENTION_SECONDS = 14 * 24 * 3600
 CONVERSATION_CHARS = 40_000
 AGENTS_CHARS = 20_000
 MESSAGE_CHARS = 4_000
+COMMAND_CHARS = 8_000
 
 EVERYWHERE = "everywhere"
 HERE = "here"
@@ -43,6 +46,7 @@ OPEN_TAB = "open-tab"
 CODEX_TAB = "codex-tab"
 UNSAID = "unsaid"
 UNREAD = "unread"
+UNCHANGED = "unchanged"
 TABS = (NEW_TAB, OPEN_TAB, CODEX_TAB)
 
 WORDS = {
@@ -62,6 +66,13 @@ WORDS = {
     "spans several repositories.",
 }
 
+CHANGES_NOTHING = (
+    "the command changes no file of that repository that git follows or would follow, "
+    "nor its history, branches or index: it reads, checks, tests, builds into ignored "
+    "files, or acts elsewhere. Also when nothing tells what it does and its name "
+    "suggests no change. This word comes before the others, whatever the user said."
+)
+
 _WORD = re.compile(r"[^a-z]*([a-z]+(?:-[a-z]+)?)[^a-z]*\Z")
 _PATCH_PATH = re.compile(
     r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.M
@@ -71,21 +82,43 @@ _AGENTS = "# AGENTS.md instructions"
 Thread = dict[str, Any]
 
 
-def settled_by(reply: str) -> str | None:
-    """The word a reply is, alone; None for any other reply."""
+def settled_by(reply: str, is_judging: bool = False) -> str | None:
+    """The word a reply is, alone; None for any other reply. `UNCHANGED` is one when a
+    command was given to judge."""
     found = _WORD.match(reply.lower())
     word = found.group(1) if found else None
-    return word if word in WORDS else None
+    return word if word in WORDS or (is_judging and word == UNCHANGED) else None
 
 
-def question(root: str, is_sent: bool) -> str:
+def _shown(command: str) -> str:
+    """A long command by its start and its end."""
+    if len(command) <= COMMAND_CHARS:
+        return command
+    half = COMMAND_CHARS // 2
+    return f"{command[:half]}\n[…]\n{command[-half:]}"
+
+
+def question(root: str, is_sent: bool, command: str | None = None) -> str:
+    """What the model is asked: where the work on `root` goes and, given a `command`
+    to judge, first whether it changes `root`."""
+    if command is None:
+        start = (
+            f"A plugin of the user's, cc-tty, is about to ask them where the work on "
+            f"the repository {root}, another one than this session's, should be done: "
+            "in this session, or in another terminal tab."
+        )
+    else:
+        start = (
+            f"A plugin of the user's, cc-tty, looks at this shell command, about to "
+            f"run, which concerns the repository {root}, another one than this "
+            f"session's:\n<command>\n{_shown(command)}\n</command>\n"
+            "Tell first whether it changes that repository. If it does, the user is "
+            "about to be asked where the work on it should be done: in this session, "
+            "or in another terminal tab."
+        )
     return "\n".join(
         [
-            (
-                f"A plugin of the user's, cc-tty, is about to ask them where the work "
-                f"on the repository {root}, another one than this session's, should "
-                "be done: in this session, or in another terminal tab."
-            ),
+            start,
             (
                 "Tell whether they already settled it. Two things count: every "
                 "message they wrote in this conversation, and their standing "
@@ -108,6 +141,7 @@ def question(root: str, is_sent: bool) -> str:
                 "You have no tools here. Answer straight away with one of these "
                 "words, and nothing else:"
             ),
+            *([f"{UNCHANGED}: {CHANGES_NOTHING}"] if command is not None else []),
             *(f"{word}: {meaning}" for word, meaning in WORDS.items()),
         ]
     )
@@ -225,20 +259,24 @@ def _run_reading(prompt: str, model: object) -> str | None:
             return None
 
 
-def read_context(payload: dict[str, Any], root: str, is_sent: bool) -> str:
-    """What the conversation says of the work on `root`: one of `WORDS`, `UNREAD`
-    when it could not be read."""
+def read_context(
+    payload: dict[str, Any], root: str, is_sent: bool, command: str | None = None
+) -> str:
+    """What the conversation says of the work on `root`: one of `WORDS`, `UNCHANGED`
+    when a `command` to judge does not change it, `UNREAD` when it could not be
+    read."""
     path = payload.get("transcript_path")
     try:
         said = conversation(Path(path)) if isinstance(path, str) and path else ""
     except OSError:
         said = ""
     prompt = (
-        f"{question(root, is_sent)}\n\nWhat the user wrote, oldest first:\n\n"
+        f"{question(root, is_sent, command)}\n\nWhat the user wrote, oldest first:\n\n"
         f"{said or '(nothing)'}"
     )
     reply = _run_reading(prompt, payload.get("model"))
-    return (settled_by(reply) if reply is not None else None) or UNREAD
+    is_judging = command is not None
+    return (settled_by(reply, is_judging) if reply is not None else None) or UNREAD
 
 
 def _state_path() -> Path:
@@ -400,21 +438,20 @@ def _command_line(tool_input: dict[str, Any]) -> str | None:
     return command if isinstance(command, str) else None
 
 
-def targets(payload: dict[str, Any]) -> list[tuple[str, bool]]:
-    """The places a call writes, as written, each with whether it names a
-    directory (a command's) or a file (a patch's)."""
-    tool_input = payload.get("tool_input")
-    if not isinstance(tool_input, dict):
-        return []
-    tool = payload.get("tool_name")
-    command = _command_line(tool_input)
-    if command is None:
-        return []
-    if tool == "Bash":
-        return [(path, True) for path in bash_targets(command)]
-    if tool == "apply_patch":
-        return [(path, False) for path in _PATCH_PATH.findall(command)]
-    return []
+def _other_roots(paths: Iterable[str], cwd: str, here: str) -> Iterator[str]:
+    """The repositories `paths` lie in, once each, but the session's and those in a
+    temporary directory."""
+    met = {here}
+    for raw in paths:
+        path = _resolve(raw, cwd)
+        if path == here or path.startswith(f"{here}/"):
+            continue
+        found = repos.repo_root(path)
+        if found is None or str(found) in met:
+            continue
+        met.add(str(found))
+        if not repos.is_temporary(repos.session_directory(path) or found):
+            yield str(found)
 
 
 def _asks() -> bool:
@@ -431,33 +468,47 @@ def denial(payload: dict[str, Any]) -> str | None:
     cwd = payload.get("cwd")
     if not isinstance(thread, str) or not isinstance(cwd, str) or not cwd:
         return None
-    found = targets(payload)
-    if not found or not _asks():
+    tool_input = payload.get("tool_input")
+    command = _command_line(tool_input) if isinstance(tool_input, dict) else None
+    if command is None:
+        return None
+    tool = payload.get("tool_name")
+    if tool == "Bash":
+        places = bash_places(command)
+    elif tool == "apply_patch":
+        files = _PATCH_PATH.findall(command)
+        places = Places([os.path.dirname(f) or "." for f in files], [])
+    else:
+        return None
+    if not (places.writes or places.judged) or not _asks():
         return None
     here_root = repos.repo_root(cwd)
     here = str(here_root) if here_root else cwd
-    roots: list[str] = []
-    for raw, names_directory in found:
-        path = _resolve(raw, cwd)
-        if path == here or path.startswith(f"{here}/"):
-            continue
-        directory = path if names_directory else os.path.dirname(path)
-        found_root = repos.repo_root(directory)
-        if found_root is None or str(found_root) in (here, *roots):
-            continue
-        if repos.is_temporary(repos.session_directory(directory) or found_root):
-            continue
-        roots.append(str(found_root))
-    if not roots or not _answers(payload):
+    written = list(_other_roots(places.writes, cwd, here))
+    judged = [r for r in _other_roots(places.judged, cwd, here) if r not in written]
+    if not (written or judged) or not _answers(payload):
         return None
-    for root in roots:
+    for root in written:
         refused = _settle(payload, thread, root, here)
+        if refused is not None:
+            return refused
+    for root in judged:
+        refused = _settle(payload, thread, root, here, command)
         if refused is not None:
             return refused
     return None
 
 
-def _settle(payload: dict[str, Any], thread: str, root: str, here: str) -> str | None:
+def _settle(
+    payload: dict[str, Any],
+    thread: str,
+    root: str,
+    here: str,
+    command: str | None = None,
+) -> str | None:
+    """Why a call that changes `root` is refused; None to let it through. Given a
+    `command`, the model tells first whether it changes `root`: let through when it does
+    not, or when nothing tells."""
     now = time.time()
     value = _thread(thread)
     if _keeps_here(value, root, now):
@@ -466,9 +517,19 @@ def _settle(payload: dict[str, Any], thread: str, root: str, here: str) -> str |
     prompts = int(value.get("prompts", 0))
     is_sent = root in value.get("sent", [])
     read = value.get("read", {}).get(root)
-    if isinstance(read, list) and len(read) == 2 and read[0] == prompts:
+    is_read = isinstance(read, list) and len(read) == 2 and read[0] == prompts
+    stays = not is_sent and value.get("stay_at") == prompts
+    if command is not None:
+        if stays:
+            return None
+        word = read_context(payload, root, is_sent, command)
+        if word in (UNCHANGED, UNREAD):
+            return None
+        if is_read and read[1] != UNREAD:
+            word = str(read[1])
+    elif is_read:
         word = str(read[1])
-    elif not is_sent and value.get("stay_at") == prompts:
+    elif stays:
         word = EVERYWHERE
     else:
         word = read_context(payload, root, is_sent)

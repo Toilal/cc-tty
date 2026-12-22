@@ -1,9 +1,9 @@
-/* The places a Bash command line writes, read from its text alone, for the
- * cross-repository question: a courtesy before Claude changes another repository,
- * not a boundary. What runs out of sight stays unseen: `eval`, `bash -c`, scripts,
- * variables, a `cd` made by an earlier call. Its twin is the CLI's
- * `cc_tty/bash_targets.py`: a change to one is made to the other, its case in
- * `tests/fixtures/bash-targets.ts`. */
+/* The places a Bash command line writes, and those a command it runs may change without
+ * the tables here knowing, read from its text alone, for the cross-repository question: a
+ * courtesy before Claude changes another repository, not a boundary. What runs
+ * out of sight stays unseen: `eval`, `bash -c`, scripts, variables, a `cd` made by an
+ * earlier call. Its twin is the CLI's `cc_tty/bash_targets.py`: a change to one is made
+ * to the other, its case in `tests/fixtures/bash-targets.ts`. */
 
 import { basename } from './paths'
 import { lex } from './shell'
@@ -18,6 +18,10 @@ type Place = string | null
 /** The directories `pushd` left, the last one first. */
 type Stack = { readonly place: Place; readonly below: Stack } | null
 type Context = { readonly cwd: Place; readonly previous: Place; readonly stack: Stack }
+
+/** `writes`: the places a command line writes. `judged`: those a command no table knows
+ * may change, for a model to tell. */
+type Found = { writes: Place[]; judged: Place[] }
 
 /** `path` from `from`, as written: absolute and home paths as they are. */
 function placeOf(from: Place, path: string): Place {
@@ -83,7 +87,7 @@ const repositoryOf = (gitDir: string) => gitDir.replace(/(^|\/)\.git\/*$/, '') |
 
 /** Where git works: its `-C` directories, each from the one before, and from there
  * the working tree and the repository that `--work-tree` and `--git-dir` name. */
-function git(ctx: Context, args: readonly Word[], out: Place[]): void {
+function git(ctx: Context, args: readonly Word[]): Place[] {
   let dir = '.'
   let workTree = '.'
   let repository = '.'
@@ -96,16 +100,16 @@ function git(ctx: Context, args: readonly Word[], out: Place[]): void {
     if (!GIT_GLOBAL_VALUES.includes(name)) continue
     const value = eq > 0 ? { ...arg, text: arg.text.slice(eq + 1) } : args[++k]
     if (value === undefined || !GIT_PLACES.includes(name)) continue
-    if (value.dynamic) return
+    if (value.dynamic) return []
     if (name === '-C') dir = placeOf(dir, value.text) ?? dir
     else if (name === '--work-tree') workTree = value.text
     else repository = repositoryOf(value.text)
   }
   const sub = args[k]
-  if (sub === undefined || sub.dynamic) return
-  if (!gitWrites(sub.text, args.slice(k + 1).map(a => a.text))) return
+  if (sub === undefined || sub.dynamic) return []
+  if (!gitWrites(sub.text, args.slice(k + 1).map(a => a.text))) return []
   const from = placeOf(ctx.cwd, dir)
-  out.push(placeOf(from, workTree), placeOf(from, repository))
+  return [placeOf(from, workTree), placeOf(from, repository)]
 }
 
 /** Package managers and their kin: which subcommands write, and the options naming
@@ -126,11 +130,12 @@ const PROJECT_TOOLS: Record<string, { writes: string[]; dirs: string[]; bare?: t
 
 const GH_WRITES = new Set(['create', 'merge'])
 
-function projectTool(ctx: Context, name: string, args: readonly Word[], out: Place[]): boolean {
+function projectTool(ctx: Context, name: string, args: readonly Word[]): Place[] | undefined {
   const tool = PROJECT_TOOLS[name]
-  if (tool === undefined) return false
+  if (tool === undefined) return undefined
   const { operands: words, options } = operands(args, tool.dirs)
   const [sub, second] = words.map(w => w.text)
+  if (name === 'cargo' && sub === 'fmt' && args.some(a => a.text === '--check')) return []
   const writes =
     sub === undefined
       ? tool.bare === true
@@ -138,14 +143,10 @@ function projectTool(ctx: Context, name: string, args: readonly Word[], out: Pla
         ? second === 'tidy'
         : name === 'gh'
           ? GH_WRITES.has(second ?? '')
-          : name === 'cargo' && sub === 'fmt'
-            ? args.every(a => a.text !== '--check')
-            : tool.writes.includes(sub)
-  if (!writes) return false
+          : tool.writes.includes(sub)
+  if (!writes) return undefined
   const dir = tool.dirs.map(d => options.get(d)).find(w => w !== undefined)
-  if (dir?.dynamic) return true
-  out.push(placeOf(ctx.cwd, dir?.text ?? '.'))
-  return true
+  return dir?.dynamic ? [] : [placeOf(ctx.cwd, dir?.text ?? '.')]
 }
 
 /** Whether a formatter only tells what it would change. */
@@ -255,6 +256,67 @@ function inPlace(name: string, args: readonly Word[]): Word[] | undefined {
   return scripted ? files : files.slice(1)
 }
 
+/** Commands known only to read, but under the options given; the formatters among them
+ * have their writing forms read before. */
+const READERS = new Map<string, RegExp | undefined>([
+  ...[
+    'cat', 'head', 'tail', 'less', 'more', 'bat', 'batcat', 'nl', 'tac', 'rev', 'od', 'hexdump', 'strings',
+    'grep', 'egrep', 'fgrep', 'zgrep', 'rg', 'ag', 'ack', 'ls', 'eza', 'exa', 'stat', 'file', 'du', 'df', 'lsof',
+    'wc', 'uniq', 'cut', 'tr', 'paste', 'join', 'column', 'fold', 'comm', 'cmp', 'diff', 'jq', 'cksum', 'md5sum',
+    'sha1sum', 'sha256sum', 'sha512sum', 'basename', 'dirname', 'realpath', 'readlink', 'pwd', 'date', 'cal', 'seq',
+    'expr', 'sleep', 'yes', 'which', 'whereis', 'man', 'id', 'whoami', 'hostname', 'uname', 'nproc', 'free', 'uptime',
+    'ps', 'pgrep', 'pkill', 'kill', 'killall', 'printenv', 'tput', 'clear',
+    'echo', 'printf', 'test', '[', '[[', 'true', 'false', ':', '.', 'source', 'export', 'set', 'unset', 'local',
+    'declare', 'typeset', 'readonly', 'read', 'mapfile', 'readarray', 'let', 'shift', 'return', 'exit', 'break',
+    'continue', 'wait', 'trap', 'type', 'hash', 'help', 'history', 'alias', 'unalias', 'shopt', 'umask', 'ulimit',
+    'getopts', 'jobs', 'fg', 'bg', 'disown', 'dirs', 'times',
+    'sed', 'prettier', 'eslint', 'gofmt', 'cc-tty',
+  ].map((name): [string, undefined] => [name, undefined]),
+  ['find', /^-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/],
+  ['fd', /^(?:-[xX]|--exec(?:-batch)?)$/],
+  ['sort', /^(?:-\w*o|--output)/],
+  ['tree', /^(?:-o|--output)/],
+  ['awk', /^(?:-i|--in)/],
+  ['gawk', /^(?:-i|--in)/],
+  ['yq', /^(?:-\w*i|--in-?place)/],
+  ['xxd', /^-\w*r/],
+])
+
+const INTERPRETER = /^(?:(?:python|pypy)[\d.]*|node|tsx|ts-node|ruby|perl|php|lua|Rscript|osascript|bash|sh|zsh|dash|ksh|fish)$/
+const INTERPRETER_VALUED = new Set(['-W', '-X', '-r', '--require', '--import', '-I', '-o', '-O'])
+
+/** Where the script an interpreter runs stands among its words, or the code it is
+ * given; -1 for none. */
+function scriptAt(args: readonly Word[]): number {
+  for (let k = 0; k < args.length; k++) {
+    const text = args[k]?.text ?? ''
+    if (!text.startsWith('-') || text === '-') return k
+    if (INTERPRETER_VALUED.has(text)) k++
+  }
+  return -1
+}
+
+const NAMED_VALUE = /^-{0,2}[\w.-]+=([^]*)$/
+const GLUED_PATH = /^-\w((?:\.{1,2}|~)?\/[^]*|\.\.)$/
+const LEAVES = /^(?:\/|~(?:\/|$))|(?:^|\/)\.\.(?:\/|$)/
+
+/** The places a command no table knows may change: the directory it runs in and the
+ * paths it is given, an option's value included. The program names none, nor does the
+ * script an interpreter runs: a tool kept in a repository does not work on it. */
+function reached(ctx: Context, name: string, args: readonly Word[]): Place[] {
+  const script = INTERPRETER.test(name) ? scriptAt(args) : -1
+  if (basename(args[script]?.text ?? '') === 'cc-tty') return []
+  const places = [ctx.cwd]
+  args.forEach(({ text, dynamic }, k) => {
+    if (dynamic || k === script || text.includes('\n')) return
+    const value = NAMED_VALUE.exec(text) ?? GLUED_PATH.exec(text)
+    const path = value ? value[1] : text.startsWith('-') ? undefined : text
+    // From the starting directory, only a path that leaves it names another place.
+    if (path && (ctx.cwd !== '.' || LEAVES.test(path))) places.push(placeOf(ctx.cwd, path))
+  })
+  return places
+}
+
 const CD_OPTION = /^-[LPe@]+$/
 
 /** The context a command runs in: the line's own, or one of its own once a wrapper
@@ -283,9 +345,9 @@ function moved(ctx: Context, name: string, args: readonly Word[]): Context | und
   return to(placeOf(cwd, target.text))
 }
 
-/** Reads a simple command run in `line`: the places it writes added to `out`, and the
- * context it leaves. */
-function simpleCommand(line: Context, words: readonly Word[], out: Place[]): Context {
+/** Reads a simple command run in `line`: the places it writes or may change added to
+ * `out`, and the context it leaves. */
+function simpleCommand(line: Context, words: readonly Word[], out: Found): Context {
   const command = unwrap(words)
   const head = command && words[command.head]
   if (!command || !head) return line
@@ -294,33 +356,38 @@ function simpleCommand(line: Context, words: readonly Word[], out: Place[]): Con
   const ctx = movedBy(line, command.dirs)
   const after = moved(ctx, name, args)
   if (after) return command.dirs.length ? line : after
-  commandTargets(ctx, name, args, out)
+  const writes = written(ctx, name, args)
+  if (writes) out.writes.push(...writes)
+  else out.judged.push(...reached(ctx, name, args))
   return line
 }
 
-function commandTargets(ctx: Context, name: string, args: readonly Word[], out: Place[]): void {
-  const add = (paths: readonly Word[]) => {
-    for (const p of paths) if (!p.dynamic) out.push(placeOf(ctx.cwd, p.text))
-  }
+/** The places a command writes, none for one that only reads; undefined for a command
+ * no table knows. */
+function written(ctx: Context, name: string, args: readonly Word[]): Place[] | undefined {
+  const placesOf = (paths: readonly Word[]) => paths.filter(p => !p.dynamic).map(p => placeOf(ctx.cwd, p.text))
 
-  if (name === 'git') return git(ctx, args, out)
-  if (projectTool(ctx, name, args, out)) return
+  if (name === 'git') return git(ctx, args)
+  const project = projectTool(ctx, name, args)
+  if (project) return project
   const paths = pathCommand(name, args) ?? (name === 'sed' || name === 'perl' ? inPlace(name, args) : undefined)
-  if (paths) return add(paths)
+  if (paths) return placesOf(paths)
   if (name === 'patch') {
     const { operands: files, options } = operands(args, ['-d', '--directory', '-i', '--input', '-o', '--output', '-p', '-B', '-r', '-z', '-D', '-F', '-V'])
     const dir = options.get('-d') ?? options.get('--directory')
-    if (dir?.dynamic) return
+    if (dir?.dynamic) return []
     const from = placeOf(ctx.cwd, dir?.text ?? '.')
     const file = files[0]
-    if (file === undefined) out.push(from)
-    else if (!file.dynamic) out.push(placeOf(from, file.text))
-    return
+    if (file === undefined) return [from]
+    return file.dynamic ? [] : [placeOf(from, file.text)]
   }
-  if (onlyChecks(name, args)) return
+  if (onlyChecks(name, args)) return []
   const formatted = formatter(name, args)
-  if (formatted) return formatted.length ? add(formatted) : void out.push(ctx.cwd)
-  if (args.some(a => a.text === '--fix' || a.text === '--write')) out.push(ctx.cwd)
+  if (formatted) return formatted.length ? placesOf(formatted) : [ctx.cwd]
+  if (args.some(a => a.text === '--fix' || a.text === '--write')) return [ctx.cwd]
+  if (!READERS.has(name)) return undefined
+  const writing = READERS.get(name)
+  return writing && args.some(a => writing.test(a.text)) ? undefined : []
 }
 
 /** What each compound command ends with. */
@@ -384,7 +451,7 @@ function timedCompound(words: readonly Word[], k: number): number | undefined {
 const DESCRIPTOR = /^(?:\d+-?|-)$/
 
 /** Walks a command list, each subshell and compound command in a frame of its own. */
-function walk(start: Context, tokens: readonly Token[], out: Place[]): void {
+function walk(start: Context, tokens: readonly Token[], out: Found): void {
   let frame = frameFrom(start)
   const around: Frame[] = []
   let subshells = 0
@@ -473,29 +540,31 @@ function walk(start: Context, tokens: readonly Token[], out: Place[]): void {
     for (const sub of subs) walk(ctx, sub, out)
     for (const { op, target } of files) {
       const isFile = WRITING_REDIRECTS.has(op) || (op === '>&' && !DESCRIPTOR.test(target.text))
-      if (isFile && !target.dynamic && !target.text.startsWith('/dev/')) out.push(placeOf(ctx.cwd, target.text))
+      if (isFile && !target.dynamic && !target.text.startsWith('/dev/')) out.writes.push(placeOf(ctx.cwd, target.text))
     }
     frame.ctx = simpleCommand(frame.ctx, words.slice(head), out)
   }
 }
 
-/** The places a command line writes, as written; `.` is the starting directory. */
-export function bashTargets(command: string): string[] {
-  const out: Place[] = []
+/** The places a command line writes, and those only a model can tell whether it changes,
+ * as written; `.` is the starting directory. */
+export type Places = { writes: string[]; judged: string[] }
+
+const named = (places: readonly Place[]) => [...new Set(places.filter((p): p is string => p !== null))]
+
+export function bashPlaces(command: string): Places {
+  const out: Found = { writes: [], judged: [] }
   try {
     walk({ cwd: '.', previous: null, stack: null }, lex(command, 0, false).tokens, out)
   } catch {
     // What was read before the failure still stands.
   }
-  return [...new Set(out.filter((p): p is string => p !== null))]
+  return { writes: named(out.writes), judged: named(out.judged) }
 }
 
-/** The paths a tool call writes: none for a command that only reads. */
-export function toolTargets(e: { tool: string } & Record<string, unknown>): string[] {
-  if (e.tool === 'Bash') return typeof e.command === 'string' ? bashTargets(e.command) : []
-  for (const key of ['file_path', 'notebook_path']) {
-    const path = e[key]
-    if (typeof path === 'string') return [path]
-  }
-  return []
+/** The places a tool call writes or may change: none for a command that only reads. */
+export function toolPlaces(e: { tool: string } & Record<string, unknown>): Places {
+  if (e.tool === 'Bash') return bashPlaces(typeof e.command === 'string' ? e.command : '')
+  const path = [e.file_path, e.notebook_path].find(p => typeof p === 'string')
+  return { writes: typeof path === 'string' ? [path] : [], judged: [] }
 }
