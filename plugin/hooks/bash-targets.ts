@@ -328,8 +328,8 @@ const COMPOUNDS = new Map([
   ['{', '}'], ['if', 'fi'], ['for', 'done'], ['select', 'done'], ['while', 'done'], ['until', 'done'], ['case', 'esac'],
 ])
 const CLOSERS = new Set(COMPOUNDS.values())
-/** Compound commands whose first words are no command. */
-const HEADED = new Set(['for', 'select', 'case'])
+/** Loops whose first words are no command. */
+const HEADED = new Set(['for', 'select'])
 const BEFORE_COMMAND = new Set(['!', 'then', 'do', 'else', 'elif'])
 
 /** A command list being read: the whole line, a subshell or a compound command, `close`
@@ -414,12 +414,15 @@ function walk(start: Context, tokens: readonly Token[], out: Place[]): void {
     let head = 0
     for (; head < words.length; head++) {
       const { text = '', dynamic = false } = words[head] ?? {}
-      if (dynamic || (frame.isPattern && text !== 'esac')) break
+      if (dynamic) break
+      if (frame.isPattern && text === 'in') continue
+      if (frame.isPattern && text !== 'esac') break
       const close = COMPOUNDS.get(text)
       if (close !== undefined) {
         enter(close, isBody)
         isBody = false
         if (HEADED.has(text)) return { head: words.length, outside }
+        if (text === 'case') head++
       } else if (CLOSERS.has(text) && text === frame.close) {
         const inner = leave()
         outside = frame.ctx
@@ -427,8 +430,7 @@ function walk(start: Context, tokens: readonly Token[], out: Place[]): void {
       } else if (text === 'function') {
         isBody = true
         head++
-      }
-      else if (text === 'time') {
+      } else if (text === 'time') {
         const timed = timedCompound(words, head + 1)
         if (timed === undefined) break
         head = timed - 1

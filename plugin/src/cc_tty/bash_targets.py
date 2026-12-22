@@ -564,8 +564,8 @@ _COMPOUNDS = {
 }
 """What each compound command ends with."""
 _CLOSERS = frozenset(_COMPOUNDS.values())
-_HEADED = frozenset(("for", "select", "case"))
-"""Compound commands whose first words are no command."""
+_HEADED = frozenset(("for", "select"))
+"""Loops whose first words are no command."""
 _BEFORE_COMMAND = frozenset(("!", "then", "do", "else", "elif"))
 _DESCRIPTOR = re.compile(r"(?:[0-9]+-?|-)\Z")
 """The word after `>&` when it names a descriptor (`2`, `2-`, `-`), not a file."""
@@ -671,7 +671,12 @@ class _Walker:
         while head < len(words):
             word = words[head]
             text = word.text
-            if word.dynamic or (self.frame.is_pattern and text != "esac"):
+            if word.dynamic:
+                break
+            if self.frame.is_pattern and text == "in":
+                head += 1
+                continue
+            if self.frame.is_pattern and text != "esac":
                 break
             close = _COMPOUNDS.get(text)
             if close is not None:
@@ -679,6 +684,8 @@ class _Walker:
                 is_body = False
                 if text in _HEADED:
                     return len(words), outside
+                if text == "case":
+                    head += 1
             elif text in _CLOSERS and text == self.frame.close:
                 inner = self.leave()
                 outside = self.frame.ctx
