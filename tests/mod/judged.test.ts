@@ -46,6 +46,16 @@ test('the repository a path given to the command lies in is judged, every path l
   expect(roots(w)).toHaveLength(1)
 })
 
+test('every path is looked up, however many the command is given', async ($, on) => {
+  const w = world(on, { context: 'unsaid', answers: ['Keep working here', 'Keep working here'] })
+  const files = Array.from({ length: 1_000 }, (_, k) => `${API}/f${k}`)
+
+  await $.tool.call(bash(`./sync ${files.join(' ')} --to=../docs/out`))
+
+  expect(roots(w).map(paths => paths.length)).toEqual([500, 500, 1])
+  expect(w.contextRead.map(q => /repository (\S+),/.exec(q)?.[1])).toEqual([API, DOCS])
+})
+
 for (const command of [
   './bump.sh',
   'make -C sub all',
