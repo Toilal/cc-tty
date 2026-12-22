@@ -481,18 +481,21 @@ The mod (`hand-over.ts` for this part) adds:
   so does `run_in_terminal` given a `directory` in another repository. Paths are taken
   with their `.` and `..` resolved.
   Reading a repository is no work to hand over: a `Bash` command line is read for the
-  places it writes, following its `cd`, `pushd` and `popd` (a subshell's own going
-  away with it), each command read past `VAR=value` and wrappers (`env`, `sudo`,
-  `timeout`, `nice`, `xargs`, `uv run`, `npx`…; `env -C`): where a writing git command
+  places it writes, following its `cd`, `pushd` and `popd` where bash does (those of a
+  subshell, of a pipeline or of a list ended by `&` going away with it, those of a
+  `{ … }`, an `if`, a `case` or a loop with what holds it), each command read past
+  `VAR=value` and wrappers (`env`, `sudo`, `timeout`, `nice`, `xargs`, `uv run`,
+  `npx`…; `env -C`): where a writing git command
   works (`commit`, `checkout`, `add`…, `stash` but `stash list`, `tag`, `branch` and
   `worktree` in their writing forms; `git -C`, `--git-dir`, `--work-tree`), where a
   package manager installs (`npm`, `pnpm`, `yarn`, `bun`, `uv`,
   `pip`, `poetry`, `cargo`, `go`; their `--prefix`, `-C`, `--cwd` or `--directory`),
   what a formatter rewrites (`ruff format`, `black`, `prettier --write`, `eslint
-  --fix`, `--fix` or `--write` anywhere), the paths `rm`, `mv`, `cp`, `mkdir`, `touch`,
-  `chmod`, `ln`, `tee`, `truncate`, `patch`, `sed -i` and `perl -i` are given, and the
-  file of an output redirection (not `/dev/null`); text in quotes is no command, a
-  substitution (`$( )`, backticks) is one, inside double quotes too. A
+  --fix`, `--fix` or `--write` anywhere; nothing for `black`, `ruff` and `cargo fmt`
+  under `--check`, nor for the first two under `--diff`), the paths `rm`, `mv`, `cp`,
+  `mkdir`, `touch`, `chmod`, `ln`, `tee`, `truncate`, `patch`, `sed -i` and `perl -i` are given, and the
+  file of an output redirection (`>& file` too, not `/dev/null`); text in quotes is no
+  command, a substitution (`$( )`, backticks) is one, inside double quotes too. A
   repository in a temporary directory (`/tmp`, `$TMPDIR`: a session's scratchpad, a
   clone made there to read or try something) is left alone.
 

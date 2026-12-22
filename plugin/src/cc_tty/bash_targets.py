@@ -13,12 +13,12 @@ import contextlib
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from itertools import takewhile
 from typing import Optional
 
-from cc_tty.shell import Op, Redirect, Token, Word, lex
-from cc_tty.wrappers import at, basename, unwrap
+from cc_tty.shell import Op, Token, Word, lex
+from cc_tty.wrappers import at, basename, options_of, unwrap
 
-_SEPARATORS = frozenset(("&&", "||", ";", "|", "&", "\n"))
 _WRITING_REDIRECTS = frozenset((">", ">>", ">|", "&>", "&>>", "<>"))
 
 Place = Optional[str]
@@ -26,14 +26,19 @@ Place = Optional[str]
 went where the text does not say."""
 
 
-@dataclass
+@dataclass(frozen=True)
+class _Stack:
+    """The directories `pushd` left, the last one first."""
+
+    place: Place
+    below: _Stack | None
+
+
+@dataclass(frozen=True)
 class _Context:
     cwd: Place
     previous: Place
-    stack: list[Place] = field(default_factory=list)
-
-    def copy(self) -> _Context:
-        return _Context(self.cwd, self.previous, list(self.stack))
+    stack: _Stack | None = None
 
 
 def _place_of(origin: Place, path: str) -> Place:
@@ -50,8 +55,8 @@ def _place_of(origin: Place, path: str) -> Place:
 def _operands(
     args: Sequence[Word], values: Sequence[str] = ()
 ) -> tuple[list[Word], dict[str, Word]]:
-    """The words of a command that are no options, `values` the options taking the
-    next word; each with the option values met (`--prefix=x` or `--prefix x`)."""
+    """The words of a command that are no options, `values` the options taking a value;
+    each with the option values met (`--prefix=x`, `--prefix x`, `-tx` or `-ft x`)."""
     found: list[Word] = []
     options: dict[str, Word] = {}
     k = 0
@@ -61,16 +66,13 @@ def _operands(
             found.extend(args[k + 1 :])
             break
         if arg.text.startswith("-") and arg.text != "-":
-            eq = arg.text.find("=")
-            name = arg.text[:eq] if eq > 0 else arg.text
-            if name in values:
-                if eq > 0:
-                    options[name] = replace(arg, text=arg.text[eq + 1 :])
-                else:
-                    value = at(args, k + 1)
-                    if value is not None:
-                        options[name] = value
-                    k += 1
+            read = options_of(arg, values)
+            value = read.value
+            if read.takes_next:
+                k += 1
+                value = at(args, k)
+            if value is not None and read.names[-1] in values:
+                options[read.names[-1]] = value
             k += 1
             continue
         found.append(arg)
@@ -311,6 +313,8 @@ def _project_tool(
         writes = second == "tidy"
     elif name == "gh":
         writes = (second or "") in _GH_WRITES
+    elif name == "cargo" and sub == "fmt":
+        writes = all(a.text != "--check" for a in args)
     else:
         writes = sub in tool.writes
     if not writes:
@@ -321,6 +325,14 @@ def _project_tool(
         return True
     out.append(_place_of(ctx.cwd, directory.text if directory else "."))
     return True
+
+
+def _only_checks(name: str, args: Sequence[Word]) -> bool:
+    """Whether a formatter only tells what it would change."""
+    if name not in ("black", "ruff"):
+        return False
+    options = takewhile(lambda text: text != "--", (a.text for a in args))
+    return any(option in ("--check", "--diff") for option in options)
 
 
 def _formatter(name: str, args: Sequence[Word]) -> list[Word] | None:
@@ -448,54 +460,63 @@ _PATCH_VALUES = (
 def _moved_by(ctx: _Context, dirs: Sequence[Word]) -> _Context:
     """The context a command runs in: the line's own, or one of its own once a wrapper
     moved the command (`env -C dir`, `uv run --directory dir`)."""
-    if not dirs:
-        return ctx
-    moved = ctx.copy()
+    cwd = ctx.cwd
     for d in dirs:
-        moved.cwd = None if d.dynamic else _place_of(moved.cwd, d.text)
-    return moved
+        cwd = None if d.dynamic else _place_of(cwd, d.text)
+    return replace(ctx, cwd=cwd)
 
 
-def _simple_command(line: _Context, words: Sequence[Word], out: list[Place]) -> None:
+def _moved(ctx: _Context, name: str, args: Sequence[Word]) -> _Context | None:
+    """The context a `cd`, `pushd` or `popd` leaves; none for any other command."""
+    cwd, stack = ctx.cwd, ctx.stack
+    if name == "popd":
+        if stack is None:
+            return _Context(cwd, cwd)
+        return _Context(stack.place, cwd, stack.below)
+    if name not in ("cd", "pushd"):
+        return None
+    if name == "pushd":
+        stack = _Stack(cwd, stack)
+    first = next((k for k, a in enumerate(args) if not _CD_OPTION.match(a.text)), -1)
+    target = at(args, first)
+    if target is not None and target.text == "--":
+        target = at(args, first + 1)
+    if target is None:
+        to: Place = "~" if name == "cd" else cwd
+    elif target.dynamic:
+        to = None
+    elif name == "cd" and target.text == "-":
+        to = ctx.previous
+    else:
+        to = _place_of(cwd, target.text)
+    return _Context(to, cwd, stack)
+
+
+def _simple_command(
+    line: _Context, words: Sequence[Word], out: list[Place]
+) -> _Context:
+    """Reads a simple command run in `line`: the places it writes added to `out`, the
+    context it leaves returned."""
     command = unwrap(words)
     head = at(words, command.head) if command else None
     if command is None or head is None:
-        return
-    ctx = _moved_by(line, command.dirs)
+        return line
     name = basename(head.text)
     args = words[command.head + 1 :]
+    ctx = _moved_by(line, command.dirs)
+    after = _moved(ctx, name, args)
+    if after is not None:
+        return line if command.dirs else after
+    _command_targets(ctx, name, args, out)
+    return line
 
+
+def _command_targets(
+    ctx: _Context, name: str, args: Sequence[Word], out: list[Place]
+) -> None:
     def add(paths: Sequence[Word]) -> None:
         out.extend(_place_of(ctx.cwd, p.text) for p in paths if not p.dynamic)
 
-    if name in ("cd", "pushd"):
-        first = next(
-            (k for k, a in enumerate(args) if not _CD_OPTION.match(a.text)), -1
-        )
-        first_word = at(args, first)
-        target = (
-            at(args, first + 1)
-            if first_word is not None and first_word.text == "--"
-            else first_word
-        )
-        before = ctx.cwd
-        if name == "pushd":
-            ctx.stack.append(before)
-        if target is None:
-            ctx.cwd = "~" if name == "cd" else ctx.cwd
-        elif target.dynamic:
-            ctx.cwd = None
-        elif name == "cd" and target.text == "-":
-            ctx.cwd = ctx.previous
-        else:
-            ctx.cwd = _place_of(before, target.text)
-        ctx.previous = before
-        return
-    if name == "popd":
-        ctx.previous = ctx.cwd
-        if ctx.stack:
-            ctx.cwd = ctx.stack.pop()
-        return
     if name == "git":
         _git(ctx, args, out)
         return
@@ -519,6 +540,8 @@ def _simple_command(line: _Context, words: Sequence[Word], out: list[Place]) -> 
         elif not file.dynamic:
             out.append(_place_of(origin, file.text))
         return
+    if _only_checks(name, args):
+        return
     formatted = _formatter(name, args)
     if formatted is not None:
         if formatted:
@@ -530,48 +553,188 @@ def _simple_command(line: _Context, words: Sequence[Word], out: list[Place]) -> 
         out.append(ctx.cwd)
 
 
-def _walk(ctx: _Context, tokens: Sequence[Token], out: list[Place]) -> None:
-    """Walks a command list, each subshell in a copy of the context around it, which
-    its `)` gives back."""
-    around: list[_Context] = []
+_COMPOUNDS = {
+    "{": "}",
+    "if": "fi",
+    "for": "done",
+    "select": "done",
+    "while": "done",
+    "until": "done",
+    "case": "esac",
+}
+"""What each compound command ends with."""
+_CLOSERS = frozenset(_COMPOUNDS.values())
+_HEADED = frozenset(("for", "select", "case"))
+"""Compound commands whose first words are no command."""
+_BEFORE_COMMAND = frozenset(("!", "then", "do", "else", "elif"))
+_DESCRIPTOR = re.compile(r"(?:[0-9]+-?|-)\Z")
+"""The word after `>&` when it names a descriptor (`2`, `2-`, `-`), not a file."""
+
+
+@dataclass
+class _Frame:
+    """A command list being read: the whole line, a subshell or a compound command,
+    `close` what ends it. Bash runs in a subshell each command of a pipeline of several
+    and a list ended by `&`: the context goes back to the one `pipeline` or `list_`
+    started in."""
+
+    ctx: _Context
+    close: str | None = None
+    list_: _Context = field(init=False)
+    pipeline: _Context = field(init=False)
+    is_piped: bool = False
+    is_joined: bool = False
+    """After `|`, `&&` or `||`: a newline goes on with the list."""
+    is_pattern: bool = field(init=False)
+    """Before the `)` of a `case` branch, where words are patterns."""
+
+    def __post_init__(self) -> None:
+        self.list_ = self.pipeline = self.ctx
+        self.is_pattern = self.close == "esac"
+
+    def separate(self, op: str) -> None:
+        if op == "\n" and self.is_joined:
+            return
+        self.is_joined = op in ("|", "&&", "||")
+        if op == "|" or self.is_piped:
+            self.ctx = self.pipeline
+        self.is_piped = op == "|"
+        if self.is_piped:
+            return
+        if op == "&":
+            self.ctx = self.list_
+        self.pipeline = self.ctx
+        if not self.is_joined:
+            self.list_ = self.ctx
+        if op == ";;":
+            self.is_pattern = self.close == "esac"
+
+    def end_pattern(self) -> None:
+        self.ctx = self.pipeline = self.list_
+        self.is_piped = self.is_joined = self.is_pattern = False
+
+
+def _timed_compound(words: Sequence[Word], k: int) -> int | None:
+    """The word after `time`, its options passed, when a compound command starts
+    there."""
+    while k < len(words) and words[k].text in ("-p", "--"):
+        k += 1
+    word = at(words, k)
+    return k if word and (word.text in _COMPOUNDS or word.text == "!") else None
+
+
+class _Walker:
+    """Walks a command list, each subshell and compound command in a frame of its
+    own."""
+
+    def __init__(self, start: _Context, out: list[Place]) -> None:
+        self.frame = _Frame(start)
+        self.around: list[_Frame] = []
+        self.subshells = 0
+        self.out = out
+
+    def enter(self, close: str) -> None:
+        self.around.append(self.frame)
+        self.frame = _Frame(self.frame.ctx, close)
+
+    def leave(self) -> _Frame:
+        inner = self.frame
+        self.frame = self.around.pop()
+        return inner
+
+    def close_parenthesis(self) -> None:
+        if self.frame.close == "esac":
+            self.frame.end_pattern()
+        elif self.subshells:
+            while self.leave().close != ")":
+                pass
+            self.subshells -= 1
+
+    def operator(self, op: str) -> None:
+        if op == ")":
+            self.close_parenthesis()
+        elif op != "(":
+            self.frame.separate(op)
+        elif not self.frame.is_pattern:
+            self.frame.is_joined = False
+            self.enter(")")
+            self.subshells += 1
+
+    def reserved(self, words: Sequence[Word]) -> tuple[int, _Context | None]:
+        """Past the reserved words before a command, the compound commands they start
+        or end entered or left; with it, the context the last one left started in."""
+        outside: _Context | None = None
+        head = 0
+        while head < len(words):
+            word = words[head]
+            text = word.text
+            if word.dynamic or (self.frame.is_pattern and text != "esac"):
+                break
+            close = _COMPOUNDS.get(text)
+            if close is not None:
+                self.enter(close)
+                if text in _HEADED:
+                    return len(words), outside
+            elif text in _CLOSERS and text == self.frame.close:
+                ctx = self.leave().ctx
+                outside = self.frame.ctx
+                self.frame.ctx = ctx
+            elif text == "function":
+                head += 1
+            elif text == "time":
+                timed = _timed_compound(words, head + 1)
+                if timed is None:
+                    break
+                head = timed - 1
+            elif text not in _BEFORE_COMMAND:
+                break
+            head += 1
+        return len(words) if self.frame.is_pattern else head, outside
+
+    def command(self, tokens: Sequence[Token], k: int) -> int:
+        """Reads the command at `k`, up to the operator after it."""
+        words: list[Word] = []
+        files: list[tuple[str, Word]] = []
+        subs: list[list[Token]] = []
+        while k < len(tokens):
+            token = tokens[k]
+            if isinstance(token, Op):
+                break
+            k += 1
+            if isinstance(token, Word):
+                subs.extend(token.subs)
+                words.append(token)
+                continue
+            target = tokens[k] if k < len(tokens) else None
+            if isinstance(target, Word):
+                k += 1
+                subs.extend(target.subs)
+                files.append((token.op, target))
+        self.frame.is_joined = False
+        head, outside = self.reserved(words)
+        ctx = outside or self.frame.ctx
+        for sub in subs:
+            _walk(ctx, sub, self.out)
+        for op, target in files:
+            is_file = op in _WRITING_REDIRECTS or (
+                op == ">&" and not _DESCRIPTOR.match(target.text)
+            )
+            if is_file and not target.dynamic and not target.text.startswith("/dev/"):
+                self.out.append(_place_of(ctx.cwd, target.text))
+        self.frame.ctx = _simple_command(self.frame.ctx, words[head:], self.out)
+        return k
+
+
+def _walk(start: _Context, tokens: Sequence[Token], out: list[Place]) -> None:
+    walker = _Walker(start, out)
     k = 0
     while k < len(tokens):
         token = tokens[k]
         if isinstance(token, Op):
-            if token.op == "(":
-                around.append(ctx)
-                ctx = ctx.copy()
-            elif token.op == ")" and around:
-                ctx = around.pop()
+            walker.operator(token.op)
             k += 1
-            continue
-        words: list[Word] = []
-        while k < len(tokens):
-            t = tokens[k]
-            if isinstance(t, Op) and (t.op in _SEPARATORS or t.op in ("(", ")")):
-                break
-            if isinstance(t, Redirect):
-                target = tokens[k + 1] if k + 1 < len(tokens) else None
-                if not isinstance(target, Word):
-                    k += 1
-                    continue
-                k += 1
-                for sub in target.subs:
-                    _walk(ctx.copy(), sub, out)
-                if (
-                    t.op in _WRITING_REDIRECTS
-                    and not target.dynamic
-                    and not target.text.startswith("/dev/")
-                ):
-                    out.append(_place_of(ctx.cwd, target.text))
-                k += 1
-                continue
-            if isinstance(t, Word):
-                for sub in t.subs:
-                    _walk(ctx.copy(), sub, out)
-                words.append(t)
-            k += 1
-        _simple_command(ctx, words, out)
+        else:
+            k = walker.command(tokens, k)
 
 
 def bash_targets(command: str) -> list[str]:

@@ -20,10 +20,11 @@ test('never throws, the lexer neither, however deep the substitutions', () => {
   }
 })
 
-test('subshells nested past the depth of the recursion limit of Python are read', () => {
-  const { open, inner, close, after, cases } = CASES.subshells
-  for (const { depth, targets } of cases) {
-    expect(bashTargets(`${open.repeat(depth)}${inner}${close.repeat(depth)}${after}`)).toEqual(targets)
+test('commands nested past the depth of a recursion limit are read', () => {
+  for (const { open, inner, close, after, cases } of [CASES.subshells, CASES.groups]) {
+    for (const { depth, targets } of cases) {
+      expect(bashTargets(`${open.repeat(depth)}${inner}${close.repeat(depth)}${after}`)).toEqual(targets)
+    }
   }
 })
 

@@ -8,17 +8,16 @@
 import { basename } from './paths'
 import { lex } from './shell'
 import type { Token, Word } from './shell'
-import { unwrap } from './wrappers'
+import { optionsOf, unwrap } from './wrappers'
 
-const SEPARATORS = new Set(['&&', '||', ';', '|', '&', '\n'])
 const WRITING_REDIRECTS = new Set(['>', '>>', '>|', '&>', '&>>', '<>'])
 
 /** Where commands run: a path as written, `.` the starting directory, null once a
  * `cd` went where the text does not say. */
 type Place = string | null
-type Context = { cwd: Place; previous: Place; stack: Place[] }
-
-const copy = (ctx: Context): Context => ({ ...ctx, stack: [...ctx.stack] })
+/** The directories `pushd` left, the last one first. */
+type Stack = { readonly place: Place; readonly below: Stack } | null
+type Context = { readonly cwd: Place; readonly previous: Place; readonly stack: Stack }
 
 /** `path` from `from`, as written: absolute and home paths as they are. */
 function placeOf(from: Place, path: string): Place {
@@ -28,8 +27,8 @@ function placeOf(from: Place, path: string): Place {
   return from === '.' ? path : `${from}/${path}`
 }
 
-/** The words of a command that are no options, `values` the options taking the
- * next word; each with the option values met (`--prefix=x` or `--prefix x`). */
+/** The words of a command that are no options, `values` the options taking a value;
+ * each with the option values met (`--prefix=x`, `--prefix x`, `-tx` or `-ft x`). */
 function operands(args: readonly Word[], values: readonly string[] = []): { operands: Word[]; options: Map<string, Word> } {
   const found: Word[] = []
   const options = new Map<string, Word>()
@@ -41,15 +40,10 @@ function operands(args: readonly Word[], values: readonly string[] = []): { oper
       break
     }
     if (arg.text.startsWith('-') && arg.text !== '-') {
-      const eq = arg.text.indexOf('=')
-      const name = eq > 0 ? arg.text.slice(0, eq) : arg.text
-      if (!values.includes(name)) continue
-      if (eq > 0) options.set(name, { ...arg, text: arg.text.slice(eq + 1) })
-      else {
-        const value = args[k + 1]
-        if (value !== undefined) options.set(name, value)
-        k++
-      }
+      const { names, value, takesNext } = optionsOf(arg, values)
+      const name = names[names.length - 1] ?? ''
+      const given = takesNext ? args[++k] : value
+      if (given !== undefined && values.includes(name)) options.set(name, given)
       continue
     }
     found.push(arg)
@@ -144,12 +138,22 @@ function projectTool(ctx: Context, name: string, args: readonly Word[], out: Pla
         ? second === 'tidy'
         : name === 'gh'
           ? GH_WRITES.has(second ?? '')
-          : tool.writes.includes(sub)
+          : name === 'cargo' && sub === 'fmt'
+            ? args.every(a => a.text !== '--check')
+            : tool.writes.includes(sub)
   if (!writes) return false
   const dir = tool.dirs.map(d => options.get(d)).find(w => w !== undefined)
   if (dir?.dynamic) return true
   out.push(placeOf(ctx.cwd, dir?.text ?? '.'))
   return true
+}
+
+/** Whether a formatter only tells what it would change. */
+function onlyChecks(name: string, args: readonly Word[]): boolean {
+  if (name !== 'black' && name !== 'ruff') return false
+  const end = args.findIndex(a => a.text === '--')
+  const options = (end < 0 ? args : args.slice(0, end)).map(a => a.text)
+  return options.includes('--check') || options.includes('--diff')
 }
 
 /** Formatters, writing the paths they are given or the directory they run in. */
@@ -256,40 +260,49 @@ const CD_OPTION = /^-[LPe@]+$/
 /** The context a command runs in: the line's own, or one of its own once a wrapper
  * moved the command (`env -C dir`, `uv run --directory dir`). */
 function movedBy(ctx: Context, dirs: readonly Word[]): Context {
-  if (dirs.length === 0) return ctx
-  const moved = copy(ctx)
-  for (const dir of dirs) moved.cwd = dir.dynamic ? null : placeOf(moved.cwd, dir.text)
-  return moved
+  let { cwd } = ctx
+  for (const dir of dirs) cwd = dir.dynamic ? null : placeOf(cwd, dir.text)
+  return { ...ctx, cwd }
 }
 
-function simpleCommand(line: Context, words: readonly Word[], out: Place[]): void {
+/** The context a `cd`, `pushd` or `popd` leaves; undefined for any other command. */
+function moved(ctx: Context, name: string, args: readonly Word[]): Context | undefined {
+  const { cwd, previous, stack } = ctx
+  if (name === 'popd') return { cwd: stack ? stack.place : cwd, previous: cwd, stack: stack?.below ?? null }
+  if (name !== 'cd' && name !== 'pushd') return undefined
+  const first = args.findIndex(a => !CD_OPTION.test(a.text))
+  const target = args[first]?.text === '--' ? args[first + 1] : args[first]
+  const to = (place: Place): Context => ({
+    cwd: place,
+    previous: cwd,
+    stack: name === 'pushd' ? { place: cwd, below: stack } : stack,
+  })
+  if (target === undefined) return to(name === 'cd' ? '~' : cwd)
+  if (target.dynamic) return to(null)
+  if (name === 'cd' && target.text === '-') return to(previous)
+  return to(placeOf(cwd, target.text))
+}
+
+/** Reads a simple command run in `line`: the places it writes added to `out`, and the
+ * context it leaves. */
+function simpleCommand(line: Context, words: readonly Word[], out: Place[]): Context {
   const command = unwrap(words)
   const head = command && words[command.head]
-  if (!command || !head) return
-  const ctx = movedBy(line, command.dirs)
+  if (!command || !head) return line
   const name = basename(head.text)
   const args = words.slice(command.head + 1)
+  const ctx = movedBy(line, command.dirs)
+  const after = moved(ctx, name, args)
+  if (after) return command.dirs.length ? line : after
+  commandTargets(ctx, name, args, out)
+  return line
+}
+
+function commandTargets(ctx: Context, name: string, args: readonly Word[], out: Place[]): void {
   const add = (paths: readonly Word[]) => {
     for (const p of paths) if (!p.dynamic) out.push(placeOf(ctx.cwd, p.text))
   }
 
-  if (name === 'cd' || name === 'pushd') {
-    const first = args.findIndex(a => !CD_OPTION.test(a.text))
-    const target = args[first]?.text === '--' ? args[first + 1] : args[first]
-    const before = ctx.cwd
-    if (name === 'pushd') ctx.stack.push(before)
-    if (target === undefined) ctx.cwd = name === 'cd' ? '~' : ctx.cwd
-    else if (target.dynamic) ctx.cwd = null
-    else if (name === 'cd' && target.text === '-') ctx.cwd = ctx.previous
-    else ctx.cwd = placeOf(before, target.text)
-    ctx.previous = before
-    return
-  }
-  if (name === 'popd') {
-    ctx.previous = ctx.cwd
-    if (ctx.stack.length) ctx.cwd = ctx.stack.pop() ?? null
-    return
-  }
   if (name === 'git') return git(ctx, args, out)
   if (projectTool(ctx, name, args, out)) return
   const paths = pathCommand(name, args) ?? (name === 'sed' || name === 'perl' ? inPlace(name, args) : undefined)
@@ -304,55 +317,163 @@ function simpleCommand(line: Context, words: readonly Word[], out: Place[]): voi
     else if (!file.dynamic) out.push(placeOf(from, file.text))
     return
   }
+  if (onlyChecks(name, args)) return
   const formatted = formatter(name, args)
   if (formatted) return formatted.length ? add(formatted) : void out.push(ctx.cwd)
   if (args.some(a => a.text === '--fix' || a.text === '--write')) out.push(ctx.cwd)
 }
 
-/** Walks a command list from `k`, up to its end or, in a `subshell`, the `)`
- * closing it. */
-function walk(ctx: Context, tokens: readonly Token[], k: number, out: Place[], subshell = false): number {
+/** What each compound command ends with. */
+const COMPOUNDS = new Map([
+  ['{', '}'], ['if', 'fi'], ['for', 'done'], ['select', 'done'], ['while', 'done'], ['until', 'done'], ['case', 'esac'],
+])
+const CLOSERS = new Set(COMPOUNDS.values())
+/** Compound commands whose first words are no command. */
+const HEADED = new Set(['for', 'select', 'case'])
+const BEFORE_COMMAND = new Set(['!', 'then', 'do', 'else', 'elif'])
+
+/** A command list being read: the whole line, a subshell or a compound command, `close`
+ * what ends it. Bash runs in a subshell each command of a pipeline of several and a
+ * list ended by `&`: the context goes back to the one `pipeline` or `list` started
+ * in. */
+type Frame = {
+  close?: string
+  ctx: Context
+  list: Context
+  pipeline: Context
+  isPiped: boolean
+  /** After `|`, `&&` or `||`: a newline goes on with the list. */
+  isJoined: boolean
+  /** Before the `)` of a `case` branch, where words are patterns. */
+  isPattern: boolean
+}
+
+const frameFrom = (ctx: Context, close?: string): Frame => ({
+  ...(close === undefined ? {} : { close }),
+  ctx,
+  list: ctx,
+  pipeline: ctx,
+  isPiped: false,
+  isJoined: false,
+  isPattern: close === 'esac',
+})
+
+function separate(frame: Frame, op: string): void {
+  if (op === '\n' && frame.isJoined) return
+  frame.isJoined = op === '|' || op === '&&' || op === '||'
+  if (op === '|' || frame.isPiped) frame.ctx = frame.pipeline
+  frame.isPiped = op === '|'
+  if (frame.isPiped) return
+  if (op === '&') frame.ctx = frame.list
+  frame.pipeline = frame.ctx
+  if (!frame.isJoined) frame.list = frame.ctx
+  if (op === ';;') frame.isPattern = frame.close === 'esac'
+}
+
+/** The word after `time`, its options passed, when a compound command starts there. */
+function timedCompound(words: readonly Word[], k: number): number | undefined {
+  while (words[k]?.text === '-p' || words[k]?.text === '--') k++
+  const text = words[k]?.text ?? ''
+  return COMPOUNDS.has(text) || text === '!' ? k : undefined
+}
+
+/** Whether the word after `>&` names a descriptor (`2`, `2-`, `-`), not a file. */
+const DESCRIPTOR = /^(?:\d+-?|-)$/
+
+/** Walks a command list, each subshell and compound command in a frame of its own. */
+function walk(start: Context, tokens: readonly Token[], out: Place[]): void {
+  let frame = frameFrom(start)
+  const around: Frame[] = []
+  let subshells = 0
+  let k = 0
+
+  const enter = (close: string) => {
+    around.push(frame)
+    frame = frameFrom(frame.ctx, close)
+  }
+  const leave = () => {
+    const inner = frame
+    frame = around.pop() ?? frame
+    return inner
+  }
+  const closeParenthesis = () => {
+    if (frame.close === 'esac') frame = { ...frameFrom(frame.list, 'esac'), isPattern: false }
+    else if (subshells > 0) {
+      while (leave().close !== ')');
+      subshells--
+    }
+  }
+  /** Past the reserved words before a command, the compound commands they start or end
+   * entered or left; `outside`, the context the last one left started in. */
+  const reserved = (words: readonly Word[]): { head: number; outside: Context | undefined } => {
+    let outside: Context | undefined
+    let head = 0
+    for (; head < words.length; head++) {
+      const { text = '', dynamic = false } = words[head] ?? {}
+      if (dynamic || (frame.isPattern && text !== 'esac')) break
+      const close = COMPOUNDS.get(text)
+      if (close !== undefined) {
+        enter(close)
+        if (HEADED.has(text)) return { head: words.length, outside }
+      } else if (CLOSERS.has(text) && text === frame.close) {
+        const { ctx } = leave()
+        outside = frame.ctx
+        frame.ctx = ctx
+      } else if (text === 'function') head++
+      else if (text === 'time') {
+        const timed = timedCompound(words, head + 1)
+        if (timed === undefined) break
+        head = timed - 1
+      } else if (!BEFORE_COMMAND.has(text)) break
+    }
+    return { head: frame.isPattern ? words.length : head, outside }
+  }
+
   while (k < tokens.length) {
     const token = tokens[k]
     if (token === undefined) break
     if (token.kind === 'op') {
-      if (token.op === ')' && subshell) return k
-      if (token.op === '(') {
-        k = walk(copy(ctx), tokens, k + 1, out, true) + 1
-        continue
-      }
       k++
+      if (token.op === ')') closeParenthesis()
+      else if (token.op !== '(') separate(frame, token.op)
+      else if (!frame.isPattern) {
+        frame.isJoined = false
+        enter(')')
+        subshells++
+      }
       continue
     }
     const words: Word[] = []
+    const files: { op: string; target: Word }[] = []
+    const subs: Token[][] = []
     for (; k < tokens.length; k++) {
       const t = tokens[k]
-      if (t === undefined || (t.kind === 'op' && (SEPARATORS.has(t.op) || t.op === '(' || t.op === ')'))) break
+      if (t === undefined || t.kind === 'op') break
+      const target = t.kind === 'redirect' ? tokens[k + 1] : t
+      if (target?.kind !== 'word') continue
+      subs.push(...target.subs)
       if (t.kind === 'redirect') {
-        const target = tokens[k + 1]
-        if (target?.kind !== 'word') continue
         k++
-        for (const sub of target.subs) walk(copy(ctx), sub, 0, out)
-        if (WRITING_REDIRECTS.has(t.op) && !target.dynamic && !target.text.startsWith('/dev/')) {
-          out.push(placeOf(ctx.cwd, target.text))
-        }
-        continue
-      }
-      if (t.kind === 'word') {
-        for (const sub of t.subs) walk(copy(ctx), sub, 0, out)
-        words.push(t)
-      }
+        files.push({ op: t.op, target })
+      } else words.push(target)
     }
-    simpleCommand(ctx, words, out)
+    frame.isJoined = false
+    const { head, outside } = reserved(words)
+    const ctx = outside ?? frame.ctx
+    for (const sub of subs) walk(ctx, sub, out)
+    for (const { op, target } of files) {
+      const isFile = WRITING_REDIRECTS.has(op) || (op === '>&' && !DESCRIPTOR.test(target.text))
+      if (isFile && !target.dynamic && !target.text.startsWith('/dev/')) out.push(placeOf(ctx.cwd, target.text))
+    }
+    frame.ctx = simpleCommand(frame.ctx, words.slice(head), out)
   }
-  return k
 }
 
 /** The places a command line writes, as written; `.` is the starting directory. */
 export function bashTargets(command: string): string[] {
   const out: Place[] = []
   try {
-    walk({ cwd: '.', previous: null, stack: [] }, lex(command, 0, false).tokens, 0, out)
+    walk({ cwd: '.', previous: null, stack: null }, lex(command, 0, false).tokens, out)
   } catch {
     // What was read before the failure still stands.
   }

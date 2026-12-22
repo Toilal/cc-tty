@@ -17,7 +17,7 @@ from cc_tty.shell import Word
 @dataclass(frozen=True)
 class _Wrapper:
     valued: tuple[str, ...] = ()
-    """Options taking the next word."""
+    """Options taking a value."""
     chdir: tuple[str, ...] = ()
     """Among them, those naming the directory the command runs in."""
     operands: int = 0
@@ -152,6 +152,37 @@ def at(seq: Sequence[Word], k: int) -> Word | None:
     return seq[k] if 0 <= k < len(seq) else None
 
 
+@dataclass
+class Options:
+    names: list[str]
+    value: Word | None = None
+    takes_next: bool = False
+
+
+def options_of(word: Word, valued: Sequence[str]) -> Options:
+    """The options of a word starting with `-`, read as `getopt` does: a long one alone,
+    with what follows its `=`; after a single dash, a letter each, up to the first that
+    `valued` names, which takes the rest of the word as its `value`. `takes_next` when
+    the last takes the next word."""
+    text = word.text
+    if text.startswith("--"):
+        eq = text.find("=")
+        if eq > 0:
+            return Options([text[:eq]], replace(word, text=text[eq + 1 :]))
+        return Options([text], takes_next=text in valued)
+    names: list[str] = []
+    for k in range(1, len(text)):
+        name = f"-{text[k]}"
+        names.append(name)
+        if name not in valued:
+            continue
+        rest = text[k + 1 :]
+        if not rest:
+            return Options(names, takes_next=True)
+        return Options(names, replace(word, text=rest[1:] if rest[0] == "=" else rest))
+    return Options(names)
+
+
 def _past_options(
     words: Sequence[Word], k: int, wrapper: _Wrapper, dirs: list[Word]
 ) -> int | None:
@@ -164,18 +195,15 @@ def _past_options(
             return k + 1
         if not text.startswith("-") or text == "-":
             return k
-        if text in wrapper.inert:
+        options = options_of(word, wrapper.valued)
+        if any(name in wrapper.inert for name in options.names):
             return None
-        eq = text.find("=")
-        chdir = (text[:eq] if eq > 0 else text) in wrapper.chdir
-        if eq > 0:
-            if chdir:
-                dirs.append(replace(word, text=text[eq + 1 :]))
-        elif text in wrapper.valued:
+        value = options.value
+        if options.takes_next:
             k += 1
             value = at(words, k)
-            if chdir and value is not None:
-                dirs.append(value)
+        if value is not None and options.names[-1] in wrapper.chdir:
+            dirs.append(value)
         k += 1
     return k
 
