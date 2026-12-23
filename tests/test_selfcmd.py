@@ -11,6 +11,7 @@ import pytest
 
 import cc_tty
 from cc_tty import selfcmd
+from tests.conftest import real_detached
 
 # Standard modules the CLI imports once its own code is on `sys.path`.
 DECOYS = ("argparse", "importlib", "typing", "types", "json", "signal", "shlex")
@@ -94,3 +95,19 @@ def test_the_command_runs_this_interpreter_isolated() -> None:
     assert argv[:3] == [sys.executable, "-I", "-c"]
     assert repr(str(selfcmd.SRC)) in argv[3]
     assert argv[3].endswith("main(['exec-run', '0123456789ab']))")
+
+
+def test_a_detached_command_outlives_its_caller_and_keeps_none_of_its_streams(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started: list[tuple[list[str], dict[str, object]]] = []
+    monkeypatch.setattr(
+        selfcmd.subprocess, "Popen", lambda argv, **how: started.append((argv, how))
+    )
+
+    real_detached("tidy", "--prune")
+
+    [(argv, how)] = started
+    assert argv == selfcmd.argv("tidy", "--prune")
+    assert how.pop("start_new_session") is True
+    assert how == dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL)

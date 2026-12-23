@@ -30,7 +30,7 @@ def entry(name, state="", since=0):
 
 @pytest.fixture
 def watching(monkeypatch) -> None:
-    monkeypatch.setattr(band.watcher, "is_watching", lambda: True)
+    monkeypatch.setattr(band.lock, "is_watching", lambda: True)
 
 
 @pytest.fixture
@@ -213,7 +213,7 @@ def test_provider_stdio(sample, tmp_path):
         for i, (m, p) in enumerate(requests)
     )
     # A watcher started by the provider would follow the machine's real tabs.
-    with band.watcher._watch_lock():
+    with band.lock.watch_lock():
         result = subprocess.run(
             [sys.executable, str(PLUGIN / "scripts/cc-tty"), "statusline"],
             input=data,
@@ -508,7 +508,7 @@ def test_shared_mixed(sample, shared, monkeypatch):
     monkeypatch.setattr(band.procs, "_codex_parent", lambda: None)
     assert flatten(shared_read(a)).endswith("⭘●◌")
     with monkeypatch.context() as patch:
-        patch.setattr(band.watcher, "is_watching", lambda: False)
+        patch.setattr(band.lock, "is_watching", lambda: False)
         assert flatten(shared_read(a)).endswith("○●")
 
     def failed(*args):
@@ -603,7 +603,7 @@ def test_a_footer_shows_the_state_of_a_conversation_not_listed_yet(
 def test_a_footer_without_a_watcher_starts_one(shared, monkeypatch):
     started = []
     monkeypatch.setattr(band, "_started_at", float("-inf"))
-    monkeypatch.setattr(band.watcher, "is_watching", lambda: False)
+    monkeypatch.setattr(band.lock, "is_watching", lambda: False)
     monkeypatch.setattr(band.watcher, "watch_codex", lambda: started.append(1))
     path = roster.roster_path()
     path.parent.mkdir(parents=True, exist_ok=True)

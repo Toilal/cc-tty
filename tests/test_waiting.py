@@ -17,7 +17,7 @@ from cc_tty import cli as cli_module
 from cc_tty.cli import main
 from cc_tty.commands.waiting import duration_seconds
 from cc_tty.terminals.ghostty import linux
-from cc_tty.waiting import files, moves, roster, watcher
+from cc_tty.waiting import files, lock, moves, roster, watcher
 from tests.conftest import FakePs
 from tests.modes import open_to_others, umask
 
@@ -569,11 +569,11 @@ def test_what_the_watcher_writes_is_for_its_owner_only_whatever_the_umask(
 
 
 def test_one_watcher_at_a_time(desktop: Desktop) -> None:
-    with watcher._watch_lock() as mine:
+    with lock.watch_lock() as mine:
         assert mine
-        assert watcher.is_watching()
+        assert lock.is_watching()
         watcher.watch(desktop)  # type: ignore[arg-type]
-    assert not watcher.is_watching()
+    assert not lock.is_watching()
 
 
 def test_status_lists_the_queue(
@@ -1822,7 +1822,7 @@ def test_no_watcher_running_starts_one(started: list[list[str]]) -> None:
 
 
 def test_a_watcher_of_this_version_is_left_alone(started: list[list[str]]) -> None:
-    with watcher._watch_lock():
+    with lock.watch_lock():
         _running(watcher.__version__, str(selfcmd.PACKAGE))
 
         watcher.ensure_watching()
@@ -1885,7 +1885,7 @@ def test_a_watcher_of_an_earlier_version_gives_way_to_the_one_started(
     assert files.events(1)[0].endswith("watcher stepped down for version 0.9.0")
     assert files.read_running() is None
     assert roster.roster_path().exists()
-    assert not watcher.is_watching()
+    assert not lock.is_watching()
 
 
 def test_the_watcher_started_takes_over_once_the_lock_is_free(
@@ -1932,7 +1932,7 @@ def test_two_watchers_started_at_once_leave_one(
 
     assert len(ticked) == 1
     waited = sum(sleeps)
-    assert 0 <= waited - watcher.HAND_OVER_SECONDS <= 2 * watcher.LOCK_POLL_SECONDS
+    assert 0 <= waited - watcher.HAND_OVER_SECONDS <= 2 * lock.LOCK_POLL_SECONDS
     assert [e for e in files.events(10) if "started" in e] == [files.events(10)[0]]
 
 
@@ -1975,7 +1975,7 @@ def test_a_second_caller_leaves_the_taking_over_to_the_first(
     monkeypatch: pytest.MonkeyPatch, started: list[list[str]], fake_clock: Any
 ) -> None:
     monkeypatch.setattr(watcher, "__version__", "0.9.0")
-    with watcher._watch_lock():
+    with lock.watch_lock():
         _running("0.8.1")
 
         watcher.ensure_watching()
@@ -1994,7 +1994,7 @@ def test_a_second_caller_leaves_the_taking_over_to_the_first(
 def test_a_later_caller_asks_over_an_earlier_request(
     monkeypatch: pytest.MonkeyPatch, started: list[list[str]], fake_clock: Any
 ) -> None:
-    with watcher._watch_lock():
+    with lock.watch_lock():
         _running("0.8.1")
         monkeypatch.setattr(watcher, "__version__", "0.9.0")
         watcher.ensure_watching()
@@ -2013,7 +2013,7 @@ def test_a_watcher_of_this_version_whose_folder_is_gone_is_replaced(
 ) -> None:
     kept = tmp_path / "kept" / "cc_tty"
     kept.mkdir(parents=True)
-    with watcher._watch_lock():
+    with lock.watch_lock():
         _running(watcher.__version__, str(kept))
         watcher.ensure_watching()
         assert started == []
@@ -2035,7 +2035,7 @@ def test_a_watcher_whose_code_is_gone_stops(
     watcher.watch(desktop)  # type: ignore[arg-type]
 
     assert files.events(1)[0].endswith("watcher stopped: its code is gone")
-    assert not watcher.is_watching()
+    assert not lock.is_watching()
 
 
 # What every watcher up to 0.8.0 runs as.
@@ -2117,7 +2117,7 @@ def test_a_watcher_that_records_nothing_is_ended_for_the_one_started(
     )
     signals: list[tuple[int, int]] = []
     monkeypatch.setattr(os, "kill", lambda pid, signum: signals.append((pid, signum)))
-    with watcher._watch_lock():
+    with lock.watch_lock():
         watcher.ensure_watching()
 
     assert asked == [watcher._UNRECORDED_WATCHER]
@@ -2129,7 +2129,7 @@ def test_a_lock_held_without_a_record_nor_such_a_watcher_starts_nothing(
     monkeypatch: pytest.MonkeyPatch, started: list[list[str]]
 ) -> None:
     monkeypatch.setattr(os, "kill", lambda pid, signum: pytest.fail("a signal sent"))
-    with watcher._watch_lock():
+    with lock.watch_lock():
         watcher.ensure_watching()
 
         files.write_running(files.Running("0.8.1", "/opt/earlier", 2**22 + 1, "gone"))
@@ -2140,13 +2140,13 @@ def test_a_lock_held_without_a_record_nor_such_a_watcher_starts_nothing(
 
 
 def test_asking_whether_a_watcher_runs_keeps_no_one_from_asking() -> None:
-    with watcher._watch_lock(shared=True) as free:
+    with lock.watch_lock(shared=True) as free:
         assert free
-        assert not watcher.is_watching()
+        assert not lock.is_watching()
 
-    with watcher._watch_lock() as mine:
+    with lock.watch_lock() as mine:
         assert mine
-        assert watcher.is_watching()
+        assert lock.is_watching()
 
 
 def _claude_sessions(fake_ps: FakePs, home: Path, count: int) -> None:

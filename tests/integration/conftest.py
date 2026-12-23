@@ -135,8 +135,7 @@ class Ghostty:
         """Whether a watcher runs on this Ghostty's state directory."""
         return bool(
             self._python(
-                "from cc_tty.waiting import watcher; "
-                "print(json.dumps(watcher.is_watching()))"
+                "from cc_tty.waiting import lock; print(json.dumps(lock.is_watching()))"
             )
         )
 

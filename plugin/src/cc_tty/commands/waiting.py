@@ -6,7 +6,7 @@ import sys
 from datetime import datetime
 
 from cc_tty import attention, redact, sessions, terminals
-from cc_tty.waiting import files, moves, roster, watcher
+from cc_tty.waiting import files, lock, moves, roster, watcher
 
 _DURATION = re.compile(r"^(\d+)\s*([smhd]?)$")
 _UNIT_SECONDS = {"": 60, "s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -28,7 +28,7 @@ def _status() -> None:
             f"Paused until {datetime.fromtimestamp(walked):%H:%M}: you walked the "
             "band yourself (`waiting resume` to switch again now)."
         )
-    print("Watching." if watcher.is_watching() else "Not watching (queue empty).")
+    print("Watching." if lock.is_watching() else "Not watching (queue empty).")
     queued = roster.queue(sessions.live(), attention.all_recorded())
     if not queued:
         print("No session is waiting for you.")

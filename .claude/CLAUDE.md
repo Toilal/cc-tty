@@ -152,7 +152,7 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
     options of the last mod to speak, which the Codex tabs follow, and the bell rung on
     its terminal (by the watcher for a Codex tab).
   - `waiting/` — the sessions waiting for the user and the automatic switches to
-    them; imports go one way, `files` → `roster` → `moves` → `watcher`, and
+    them; imports go one way, `files` → `lock`, `roster` → `moves` → `watcher`, and
     `__init__.py` holds only the docstring:
     - `files.py` — the state files the watcher, the CLI and the mods share
       (`pending.json`, `trail.json`, `answering.json`, pause, cancel, reload,
@@ -162,6 +162,8 @@ security policy in `SECURITY.md`. All but `development.md` are also pages of the
       `order` option's order (Ghostty's tabs, the panes of a tab learned as the
       user moves between them; waiting first; by start), and the queue of those
       waiting for the user;
+    - `lock.py` — the running watcher's lock (`is_watching`), which the hooks ask
+      after without importing the watcher;
     - `moves.py` — the moves made from a band (`waiting back`, `forward`, `to`);
     - `publications.py` — watches state directories through inotify or kqueue so a
       concurrent publication invalidates a shared focus check.

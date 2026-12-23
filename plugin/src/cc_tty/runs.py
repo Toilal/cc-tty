@@ -31,7 +31,6 @@ import fcntl
 import os
 import re
 import shlex
-import subprocess
 import tempfile
 import time
 import uuid
@@ -493,13 +492,7 @@ def mark_closed(record: RunRecord) -> None:
 def settle_later() -> None:
     """Settle in a process of its own once the delay is over, so a tab closed just
     before Ghostty quits is not taken for one Ghostty took down."""
-    subprocess.Popen(
-        selfcmd.argv("settle"),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    selfcmd.detached("settle")
 
 
 def settle_closed_tabs(min_age: float = registry.SETTLE_DELAY_SECONDS) -> None:

@@ -27,7 +27,7 @@ from cc_tty import (
     sessions,
     terminals,
 )
-from cc_tty.waiting import files, watcher
+from cc_tty.waiting import files, lock, watcher
 
 OK, WARN, FAIL = "ok", "warn", "FAIL"
 MACOS_MIN_VERSION = (1, 3)
@@ -550,7 +550,7 @@ def checks() -> list[Check]:
     records = [r for r in registry.all_records() if r.agent == "claude"]
     options = _options(records)
     drawn = [s for s in live if s.in_supported_terminal]
-    watching = watcher.is_watching()
+    watching = lock.is_watching()
     return [
         *platform,
         _inside_terminal(),

@@ -488,6 +488,16 @@ def build_parser() -> argparse.ArgumentParser:
         internal=True,
     )
 
+    tidy = _add_command(
+        sub,
+        "tidy",
+        "record how the sessions and tabs no hook saw end did (run by the hooks)",
+        internal=True,
+    )
+    tidy.add_argument(
+        "--prune", action="store_true", help="drop the records too old to restore"
+    )
+
     snapshot = _add_command(
         sub,
         "snapshot",

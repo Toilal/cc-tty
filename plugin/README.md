@@ -121,7 +121,9 @@ cc-tty makes no network request of its own. The Claude or Codex session you choo
   whose approval stays pending, as the `notify` option says. A watcher of an earlier version is asked to step down for
   the new one, and stopped (`SIGTERM`) when it predates that request. When a session
   or a tab ends on a signal, a short-lived background `cc-tty settle` records, a
-  few seconds later, whether Ghostty closed it.
+  few seconds later, whether Ghostty closed it. As a session starts or a turn ends, at
+  most once a minute, a background `cc-tty tidy` records how those no hook saw end did
+  and deletes the records too old to restore.
 - **What it reads:** the focused Ghostty window's title, read by the watcher every
   second (every 5 seconds on macOS while no session waits for you), and the titles of
   Ghostty's windows and tabs for the layout snapshots: on Linux from the

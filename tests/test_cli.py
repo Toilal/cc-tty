@@ -3,15 +3,16 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from cc_tty import layout, registry, runs, state
+from cc_tty import layout, registry, runs, selfcmd, state
 from cc_tty.cli import build_parser, main
 from tests.conftest import real_snapshot_soon, write_transcript
 from tests.modes import open_to_others, umask
@@ -63,12 +64,8 @@ def test_what_the_hooks_write_is_for_its_owner_only_whatever_the_umask(
     monkeypatch.setenv("CLAUDE_PID", str(DEAD_PID))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(isolated_home / "work"))
     monkeypatch.setattr(layout, "snapshot_soon", real_snapshot_soon)
-    # Only the snapshot's process: off Linux, `procs` reads processes through `ps`.
-    started: list[list[str]] = []
-    snapshot = SimpleNamespace(
-        Popen=lambda argv, **kwargs: started.append(argv), DEVNULL=subprocess.DEVNULL
-    )
-    monkeypatch.setattr(layout, "subprocess", snapshot)
+    started: list[tuple[str, ...]] = []
+    monkeypatch.setattr(selfcmd, "detached", lambda *args: started.append(args))
     root = state.state_dir()
 
     with umask(0o002):
@@ -76,7 +73,7 @@ def test_what_the_hooks_write_is_for_its_owner_only_whatever_the_umask(
         _run_hook(monkeypatch, "stop", {"session_id": "s1", "cwd": "/repo"})
         _run_hook(monkeypatch, "session-end", {"session_id": "s1", "reason": "other"})
 
-    assert len(started) == 1
+    assert started == [("tidy", "--prune"), ("snapshot",)]
     assert open_to_others(root) == {}
     written = {str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()}
     assert {
@@ -85,6 +82,52 @@ def test_what_the_hooks_write_is_for_its_owner_only_whatever_the_umask(
         "layout.stamp",
         "settle.stamp",
     } <= written
+
+
+def test_the_hooks_tidy_the_records_in_the_background_once_a_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CLAUDE_PID", str(DEAD_PID))
+    started: list[tuple[str, ...]] = []
+    monkeypatch.setattr(selfcmd, "detached", lambda *args: started.append(args))
+    stamp = state.state_dir() / "settle.stamp"
+
+    for session_id in ("s1", "s2"):
+        _run_hook(
+            monkeypatch, "session-start", {"session_id": session_id, "cwd": "/repo"}
+        )
+    _run_hook(monkeypatch, "stop", {"session_id": "s1", "cwd": "/repo"})
+    assert started == [("tidy", "--prune")]
+
+    a_minute_ago = time.time() - 61
+    os.utime(stamp, (a_minute_ago, a_minute_ago))
+    _run_hook(monkeypatch, "stop", {"session_id": "s1", "cwd": "/repo"})
+    assert started == [("tidy", "--prune"), ("tidy",)]
+
+
+@pytest.mark.spawns
+@pytest.mark.parametrize("event", ["session-start", "stop", "session-end"])
+def test_a_hook_imports_neither_the_watcher_nor_what_tidies(event: str) -> None:
+    code = (
+        "import sys; from cc_tty.cli import main; from cc_tty.waiting import lock; "
+        "lock.is_watching = lambda: True; "
+        "from cc_tty import selfcmd; selfcmd.detached = lambda *args: None; "
+        f"main(['hook', {event!r}]); print(*sys.modules)"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "PYTHONPATH": str(selfcmd.SRC)},
+        input=json.dumps({"session_id": "s1", "cwd": "/repo"}),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stderr == ""
+    loaded = set(done.stdout.split())
+    assert "cc_tty.registry" in loaded
+    assert not loaded & {"cc_tty.waiting.watcher", "cc_tty.restore", "cc_tty.layout"}
 
 
 def test_restore_skips_sessions_whose_directory_is_gone(
@@ -320,6 +363,7 @@ INTERNAL_COMMANDS = {
     "focus-id": ["session", "101"],
     "exec-run": ["r1"],
     "settle": [],
+    "tidy": ["--prune"],
     "snapshot": ["--show"],
 }
 INTERNAL_WAITING_ACTIONS = {

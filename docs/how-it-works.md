@@ -34,8 +34,8 @@ is sending a task to Claude or Codex on the repository it is about.
   start time). When that Ghostty still runs 10 seconds after a session or tab ended by
   a signal, the user closed its tab or window: it is recorded as **closed**. A
   detached process started by the ending tab checks it, so that a tab closed just
-  before quitting Ghostty is not reopened the next day; the hooks, `list` and
-  `restore` check it again. Quitting Ghostty, a reboot or a kill take Ghostty down
+  before quitting Ghostty is not reopened the next day; the hooks (in the background,
+  at most once a minute across sessions), `list` and `restore` check it again. Quitting Ghostty, a reboot or a kill take Ghostty down
   too, so their sessions stay interrupted. `--closed` brings back the closed ones
   instead: the last tab or window closed (closed within two minutes of each other),
   or every one with `--all`. It counts as closed a session left with `/exit`, Ctrl+D

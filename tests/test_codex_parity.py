@@ -265,7 +265,7 @@ def test_the_footer_shows_the_band_of_the_claude_tabs(
     assert {e["name"] for e in band} == {"mine", "api", "web"}
     assert not any("odex" in e["name"] for e in band)
 
-    monkeypatch.setattr(statusline.watcher, "is_watching", lambda: True)
+    monkeypatch.setattr(statusline.lock, "is_watching", lambda: True)
     monkeypatch.setattr(statusline, "columns", lambda: 200)
     used = []
     draw = statusline._neighbours

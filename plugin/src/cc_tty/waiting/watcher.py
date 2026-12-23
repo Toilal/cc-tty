@@ -5,15 +5,14 @@ and giving way to a later version of cc-tty.
 
 from __future__ import annotations
 
-import fcntl
 import os
 import re
 import signal
 import subprocess
 import time
 import traceback
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -31,7 +30,7 @@ from cc_tty import (
     sessions,
     state,
 )
-from cc_tty.waiting import files, moves, publications, roster
+from cc_tty.waiting import files, lock, moves, publications, roster
 
 if TYPE_CHECKING:
     from cc_tty.terminals import Backend
@@ -67,15 +66,10 @@ ANSWER_STAY_SECONDS = 10.0
 # How long a watcher started to take over waits for the lock, and a request to
 # step down stands.
 HAND_OVER_SECONDS = 10.0
-LOCK_POLL_SECONDS = 0.1
 # What ends the command line of the watchers up to 0.8.0, which record nothing of
 # themselves and heed no request to step down.
 _UNRECORDED_WATCHER = "from cc_tty.cli import main; sys.exit(main(['watch']))"
 _VERSION = re.compile(r"\d+(?:\.\d+)*")
-
-
-def _lock_path() -> Path:
-    return files.state_dir() / "watch.lock"
 
 
 @dataclass
@@ -853,33 +847,6 @@ def _return_due(seen: Seen) -> files.Pending | None:
     )
 
 
-@contextmanager
-def _watch_lock(wait: float = 0.0, shared: bool = False) -> Iterator[bool]:
-    """The watcher's lock, tried for `wait` seconds; `shared` to ask whether a
-    watcher holds it, which keeps no other process from asking the same."""
-    how = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
-    deadline = time.monotonic() + wait
-    with state.open_append(_lock_path()) as lock:
-        while True:
-            try:
-                fcntl.flock(lock, how | fcntl.LOCK_NB)
-                break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    yield False
-                    return
-                time.sleep(LOCK_POLL_SECONDS)
-        try:
-            yield True
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
-
-
-def is_watching() -> bool:
-    with _watch_lock(shared=True) as free:
-        return not free
-
-
 def version_key(version: str) -> tuple[int, ...]:
     """A version's numbers, to tell which of two releases is the later (`0.10.0`
     after `0.9.3`); none for a text that starts with no number, which sorts first."""
@@ -975,7 +942,7 @@ def watch(backend: Backend, wait: float = 0.0) -> None:
     New code on disk (a change while developing) restarts it."""
     stamp = _code_stamp()
     renewed, ended = False, "stopped"
-    with _watch_lock(wait) as mine:
+    with lock.watch_lock(wait) as mine:
         if not mine:
             return
         files.write_running(
@@ -1040,7 +1007,7 @@ def watch(backend: Backend, wait: float = 0.0) -> None:
 def watch_codex() -> None:
     """Start the watcher for a Codex, whose daemon also serves clients that run in
     no terminal: there, a watcher would only end at once."""
-    if is_watching() or procs.codex_clients():
+    if lock.is_watching() or procs.codex_clients():
         ensure_watching()
 
 
@@ -1085,7 +1052,7 @@ def ensure_watching() -> None:
     version, or of this version in a folder since removed, is replaced: asked to
     step down while the one started here waits for its lock, so that at no time two
     run. A later one is left alone. Never waits."""
-    if not is_watching():
+    if not lock.is_watching():
         _start()
         return
     running = files.read_running()

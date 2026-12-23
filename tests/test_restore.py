@@ -367,9 +367,7 @@ def test_a_session_and_a_tab_dated_as_gone_that_run_after_all_lose_the_date(
 def test_a_session_started_long_ago_and_lost_yesterday_outlives_the_session_starts(
     isolated_home, monkeypatch
 ):
-    import io
-
-    from cc_tty.commands import hook
+    from cc_tty.commands import tidy
 
     now = time.time()
     monkeypatch.setenv("CLAUDE_PID", str(os.getpid()))
@@ -382,12 +380,10 @@ def test_a_session_started_long_ago_and_lost_yesterday_outlives_the_session_star
         created_at=now - 20 * DAY,
         session_id="old",
     )
-    assert hook.RECORD_RETENTION_SECONDS < 20 * DAY
+    assert tidy.RECORD_RETENTION_SECONDS < 20 * DAY
 
     for _ in range(2):
-        start = json.dumps({"session_id": "new", "cwd": "/repo"})
-        monkeypatch.setattr("sys.stdin", io.StringIO(start))
-        main(["hook", "session-start"])
+        assert main(["tidy", "--prune"]) == 0
 
     assert registry.get("old").lost_at == pytest.approx(now - DAY)
     assert runs.get(tab.run_id).lost_at == pytest.approx(now - DAY)
