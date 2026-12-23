@@ -10,20 +10,39 @@ export type Choice = { label: string; description: string }
  * a choice; neither when nobody answered. */
 export type Answer = { label?: string; words?: string }
 
-/** Asks in Claude Code's own question dialog, each option saying what it leads to. */
+/** Claude Code refuses a question of more than about 2,000 characters, unshown. */
+const QUESTION_CHARS = 1_900
+
+/** `question` as the dialog takes it: a longer one by its start and its end, once the
+ * conversation shows it whole, above the dialog. */
+function asDialogTakes($: EngineInterface, question: string): string {
+  if (question.length <= QUESTION_CHARS) return question
+  for (let at = 0; at < question.length; at += QUESTION_CHARS) $.ui.log(question.slice(at, at + QUESTION_CHARS))
+  const note = `\n\n[… cut here: the whole text, ${question.length} characters, is in the conversation above …]\n\n`
+  const half = Math.floor((QUESTION_CHARS - note.length) / 2)
+  return question.slice(0, half) + note + question.slice(-half)
+}
+
+/** Claude Code refused the question itself: the user never saw it, and chose nothing. */
+const isUnshown = (error: unknown) => String(error).includes('InputValidationError')
+
+/** Asks in Claude Code's own question dialog, each option saying what it leads to.
+ * Rejects when Claude Code refuses to show the question. */
 export async function choose(
   $: EngineInterface,
   s: Session,
-  question: string,
+  text: string,
   header: string,
   options: Choice[],
 ): Promise<Answer> {
+  const question = asDialogTakes($, text)
   s.described.set(question, options)
   try {
     const answer = await $.ui.ask(question, { options: options.map(o => o.label), header })
     if (options.some(o => o.label === answer)) return { label: answer }
     return answer.trim() ? { words: answer } : {}
-  } catch {
+  } catch (error) {
+    if (isUnshown(error)) throw error
     return {}
   } finally {
     s.described.delete(question)

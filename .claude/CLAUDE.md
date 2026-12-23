@@ -519,6 +519,9 @@ Claude Code:
   dismissed question does (`claude plugin test`, 2.1.353).
 - `$.model.fork` from a `tool.call` hook reads the running turn's prompt, the first
   turn of a session included, in about 1.5 s on haiku (`claude -p`, 2.1.353).
+- `$.ui.ask` rejects at once, nothing shown, when the question, a label or a description
+  passes about 2,000 characters: `no answer (<tool_use_error>InputValidationError: …)`
+  (live session, 2.1.357; `claude plugin test` checks no length, `world.ts` does).
 - `$.ui.ask` resolves to the label picked or to the text typed under "Other", and
   rejects when dismissed.
 

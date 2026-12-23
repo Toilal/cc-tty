@@ -302,7 +302,7 @@ async function pickTab(
   return { tab: offered.find(o => o.label === label)?.tab, words }
 }
 
-/** The task as the question shows it: whole, since a new tab starts a session on
+/** The task as the question tells it: whole, since a new tab starts a session on
  * every word of it. */
 function shownTask(task: string): string {
   return `with this task:\n\n${task.trim()}`

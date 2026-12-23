@@ -555,15 +555,18 @@ is Claude's word) and forgets "Keep working here" for that repository, so the ne
 change to it from this session asks again. Chosen for every repository, it holds on for
 the others, and for that one too unless its work went to the tab.
 
-The question shows the whole task that would be sent, however long: a new tab starts
-a session on every word of it. The task itself, in a new tab's prompt as in the message to an open tab, starts with a line
+The question shows the whole task that would be sent: a new tab starts a session on
+every word of it. Claude Code refuses a question of more than about 2,000 characters:
+a longer one shows its start and its end, and the whole text is written in the
+conversation, above the dialog. The task itself, in a new tab's prompt as in the message to an open tab, starts with a line
 saying which session it comes from and that the user did not type it there.
 
 The question (Claude Code's own dialog, each option saying what it leads to) offers,
 depending on what runs:
 
 - **Keep working here**, first: what Claude Code does without the plugin. A question
-  dismissed counts as this answer.
+  dismissed counts as this answer; one Claude Code could not show does not: `hand_over`
+  is refused, and Claude asks you how to proceed.
 - **Keep working here, for every repository**: the same, for the whole session. Not
   offered when you asked for a tab.
 - **Send to an open tab**: the Claude sessions already open on that repository (any
