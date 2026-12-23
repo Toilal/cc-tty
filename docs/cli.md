@@ -538,6 +538,9 @@ in any release: do not build on them.
 - `focus-id`: focus a unique session by exact ID and process ID from the Codex sessions skill;
 - `exec-run`: the launcher of a tab cc-tty opened (`exec-run RUN_ID`);
 - `settle`: recording the tabs closed in a running terminal, run as a tab ends;
+- `tidy`: the hooks recording, in the background and at most once a minute, how the
+  sessions and tabs no hook saw end did (`tidy --prune`, as a session starts, also
+  drops the records too old to restore);
 - `snapshot`: the hooks recording where each session's tab is (`snapshot --show`
   prints the last one);
 - the mod's band, actions `waiting --help` leaves out too: `waiting cancel WHY`,

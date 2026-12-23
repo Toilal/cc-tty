@@ -6,14 +6,12 @@ import json
 import sys
 import time
 
-from cc_tty import agents, attention, layout, registry, restore, runs, state
+from cc_tty import agents, attention, registry, selfcmd, state
 
-RECORD_RETENTION_SECONDS = 14 * 24 * 3600
 # A new tab changes the layout: snapshot it sooner than after a turn.
 START_SNAPSHOT_INTERVAL = 3.0
-# Settling reads every record cc-tty keeps: after a turn, at most this often
-# across sessions.
-TURN_SETTLE_INTERVAL = 60.0
+# Tidying reads every record cc-tty keeps: at most this often across sessions.
+TIDY_INTERVAL = 60.0
 
 
 def _due(name: str, interval: float) -> bool:
@@ -27,13 +25,22 @@ def _due(name: str, interval: float) -> bool:
     return True
 
 
-def _snapshot_soon(interval: float = layout.MIN_INTERVAL_SECONDS) -> None:
+def _tidy_soon(*options: str) -> None:
+    """Tidy the records in the background: the session never waits for it."""
+    if _due("settle.stamp", TIDY_INTERVAL):
+        selfcmd.detached("tidy", *options)
+
+
+def _snapshot_soon(interval: float | None = None) -> None:
     """A snapshot in the background, unless the watcher runs: it takes them itself,
     from the tabs it reads anyway, without starting a process."""
-    from cc_tty.waiting import watcher
+    from cc_tty.waiting import lock
 
-    if not watcher.is_watching():
-        layout.snapshot_soon(interval)
+    if lock.is_watching():
+        return
+    from cc_tty import layout
+
+    layout.snapshot_soon(layout.MIN_INTERVAL_SECONDS if interval is None else interval)
 
 
 def run(args: argparse.Namespace) -> int:
@@ -80,11 +87,8 @@ def run(args: argparse.Namespace) -> int:
             agents.native_id("claude", session_id)
         if args.event == "session-start":
             registry.record_start(hook_input)
-            registry.prune(RECORD_RETENTION_SECONDS)
-            runs.prune(RECORD_RETENTION_SECONDS)
-            attention.prune(RECORD_RETENTION_SECONDS)
             if registry.is_interactive_session():
-                restore.settle()
+                _tidy_soon("--prune")
                 _snapshot_soon(START_SNAPSHOT_INTERVAL)
             # Only from the terminal itself: its config is not written for a user who
             # runs Claude elsewhere.
@@ -97,11 +101,12 @@ def run(args: argparse.Namespace) -> int:
             if session_id:
                 attention.forget(session_id)
             if ended is not None and ended.end_reason == registry.SIGNALLED:
+                from cc_tty import runs
+
                 runs.settle_later()
         elif registry.is_interactive_session():
             registry.record_turn(hook_input)
-            if _due("settle.stamp", TURN_SETTLE_INTERVAL):
-                restore.settle()
+            _tidy_soon()
             _snapshot_soon()
     except Exception as error:
         if args.event != "codex":

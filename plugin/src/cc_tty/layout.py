@@ -11,9 +11,7 @@ the hooks do, in the background. A crash leaves the last ones on disk.
 
 from __future__ import annotations
 
-import os
 import re
-import subprocess
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
@@ -218,14 +216,7 @@ def snapshot_soon(min_interval: float = MIN_INTERVAL_SECONDS) -> bool:
     except OSError:
         pass
     state.touch(stamp)
-    subprocess.Popen(
-        selfcmd.argv("snapshot"),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-        env=os.environ.copy(),
-    )
+    selfcmd.detached("snapshot")
     return True
 
 

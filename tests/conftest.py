@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 
-from cc_tty import accounts, claude, dbus, layout, locks, procs, runs
+from cc_tty import accounts, claude, dbus, layout, locks, procs, runs, selfcmd
 from cc_tty.commands import open_tab, settle
 from cc_tty.terminals.ghostty import a11y, linux
-from cc_tty.waiting import files, moves, watcher
+from cc_tty.waiting import files, lock, moves, watcher
 
 # Integration tests drive a real Ghostty: opt in with CC_TTY_INTEGRATION=1.
 collect_ignore = [] if os.environ.get("CC_TTY_INTEGRATION") else ["integration"]
@@ -28,6 +28,7 @@ HARMLESS_PROGRAMS = frozenset({"ps"})
 
 # `isolated_home` stubs it: its own test needs the real one.
 real_snapshot_soon = layout.snapshot_soon
+real_detached = selfcmd.detached
 
 
 def _program(args: Any, kwargs: dict[str, Any]) -> str:
@@ -193,7 +194,7 @@ class FakeClock:
         return time.time_ns() + int(self.slept * 1e9)
 
 
-WAITING_MODULES = (files, moves, watcher, open_tab, settle, linux, locks)
+WAITING_MODULES = (files, lock, moves, watcher, open_tab, settle, linux, locks)
 
 
 @pytest.fixture(autouse=True)
@@ -240,6 +241,7 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setattr(accounts, "new_terminal_config_dir", lambda directory: None)
     # A detached process outliving the test, in a home that goes with it.
     monkeypatch.setattr(runs, "settle_later", lambda: None)
+    monkeypatch.setattr(selfcmd, "detached", lambda *args: None)
     monkeypatch.setattr("cc_tty.waiting.watcher.ensure_watching", lambda: None)
     monkeypatch.setattr(layout, "snapshot_soon", lambda *args, **kwargs: False)
     monkeypatch.setattr(dbus, "_connections", {})

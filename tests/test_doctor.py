@@ -65,7 +65,7 @@ def machine(monkeypatch: pytest.MonkeyPatch) -> Machine:
     monkeypatch.setattr(a11y, "unreachable", lambda: found.a11y_unreachable)
     monkeypatch.setattr(terminals, "backend", linux.LinuxBackend)
     monkeypatch.setattr(idle, "seconds", lambda: found.idle)
-    monkeypatch.setattr("cc_tty.waiting.watcher.is_watching", lambda: found.watching)
+    monkeypatch.setattr("cc_tty.waiting.lock.is_watching", lambda: found.watching)
     monkeypatch.setattr(sessions, "live", lambda: found.live)
     monkeypatch.setattr(procs, "is_alive", lambda pid, start=None: True)
     return found

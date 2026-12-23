@@ -282,7 +282,7 @@ def test_hooks_leave_the_snapshots_to_a_running_watcher(
 ) -> None:
     calls: list[float] = []
     monkeypatch.setattr(layout, "snapshot_soon", lambda *a: calls.append(1) or True)
-    monkeypatch.setattr("cc_tty.waiting.watcher.is_watching", lambda: True)
+    monkeypatch.setattr("cc_tty.waiting.lock.is_watching", lambda: True)
     monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
 
     assert main(["hook", "stop"]) == 0
@@ -293,12 +293,10 @@ def test_hooks_leave_the_snapshots_to_a_running_watcher(
 def test_snapshot_soon_is_rate_limited(
     monkeypatch: pytest.MonkeyPatch, isolated_home: Path
 ) -> None:
-    spawned: list[list[str]] = []
+    spawned: list[tuple[str, ...]] = []
     monkeypatch.setattr(layout, "snapshot_soon", real_snapshot_soon)
-    monkeypatch.setattr(
-        layout.subprocess, "Popen", lambda argv, **kw: spawned.append(argv)
-    )
+    monkeypatch.setattr(selfcmd, "detached", lambda *args: spawned.append(args))
 
     assert layout.snapshot_soon()
     assert not layout.snapshot_soon()
-    assert spawned == [selfcmd.argv("snapshot")]
+    assert spawned == [("snapshot",)]

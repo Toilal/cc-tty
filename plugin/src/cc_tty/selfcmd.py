@@ -3,6 +3,7 @@ from its folder)."""
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -22,3 +23,15 @@ def argv(*args: str) -> list[str]:
         f"from cc_tty.cli import main; sys.exit(main({list(args)!r}))"
     )
     return [sys.executable, "-I", "-c", code]
+
+
+def detached(*args: str) -> None:
+    """Start `cc-tty ARGS` in the background, outliving this process: never waited
+    for, its output dropped."""
+    subprocess.Popen(
+        argv(*args),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )

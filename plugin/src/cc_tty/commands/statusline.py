@@ -25,7 +25,7 @@ from cc_tty import (
     shared_codex,
 )
 from cc_tty.names import stem
-from cc_tty.waiting import files, roster, watcher
+from cc_tty.waiting import files, lock, roster, watcher
 
 Node = dict[str, Any]
 URI = "ui://cc-tty/footer"
@@ -198,7 +198,7 @@ _started_at = float("-inf")
 
 def _watching() -> bool:
     global _started_at
-    if watcher.is_watching():
+    if lock.is_watching():
         return True
     now = time.monotonic()
     if now - _started_at >= START_SECONDS:
