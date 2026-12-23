@@ -148,6 +148,31 @@ test('a long task is shown whole: a new tab starts a session on every word of it
   expect(opened(w)[0]?.[2]).toContain('Then delete the old fixtures.')
 })
 
+test('a task too long for the dialog shows by its ends, whole in the conversation, and goes whole', async ($, on) => {
+  const w = world(on, { answers: ['Open a new tab'] })
+  const task = `Fix the login test. ${'x'.repeat(4000)} Then delete the old fixtures.`
+
+  const r = await $.tool.call(handOver('new-tab', task))
+
+  expect(r.result).toStartWith('Handed over to a new terminal tab')
+  const question = w.asked[0]?.question ?? ''
+  expect(question).toStartWith('This is work on api, outside web, with this task:\n\nFix the login test.')
+  expect(question).toContain('is in the conversation above')
+  expect(question).toEndWith('Then delete the old fixtures.\n\nWhere should it be done?')
+  expect(w.logged.join('')).toContain(task)
+  expect(opened(w)[0]?.[2]).toContain(task)
+})
+
+test('a question Claude Code refuses to show is no answer: the hand-over is denied', async ($, on) => {
+  const w = world(on, { directory: `${API}/${'d'.repeat(2000)}` })
+
+  const r = await $.tool.call(handOver('new-tab'))
+
+  expect(r.deny).toBe('cc-tty: the hand-over failed; ask the user how to proceed.')
+  expect(w.asked).toEqual([])
+  expect(opened(w)).toEqual([])
+})
+
 test('an answer in the user\'s own words denies the hand-over with them, and keeps nothing here', async ($, on) => {
   const w = world(on, { answers: [IN_WORDS, 'Keep working here'] })
 

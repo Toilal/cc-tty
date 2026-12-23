@@ -132,6 +132,8 @@ export type World = {
   sent: { to: string; text: string }[]
   /** What the model was asked of the conversation, in turn. */
   contextRead: string[]
+  /** The lines the mod wrote in the conversation. */
+  logged: string[]
   /** The tool calls the mod let through. */
   passed: string[]
   clock: MockClock
@@ -160,6 +162,7 @@ export function world(on: On, setup: Setup = {}): World {
   const asked: World['asked'] = []
   const sent: World['sent'] = []
   const contextRead: string[] = []
+  const logged: string[] = []
   const passed: string[] = []
   const answers = [...(setup.answers ?? [])]
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -174,6 +177,10 @@ export function world(on: On, setup: Setup = {}): World {
   }
   for (const [name, value] of Object.entries(setup.files ?? {})) put(name, value)
   mock.env(on, setup.env ?? {})
+  on('ui.log', (_, e) => {
+    logged.push(e.text)
+    return { value: undefined }
+  })
   on('session.cwd', () => ({ value: WEB }))
   on('session.root', () => ({ value: WEB }))
   on('session.id', () => ({ value: 'web-id' }))
@@ -249,6 +256,8 @@ export function world(on: On, setup: Setup = {}): World {
     const { question, options = [] } = (
       e as unknown as { questions: { question: string; options?: { label: string; description?: string }[] }[] }
     ).questions[0] ?? { question: '' }
+    const texts = [question, ...options.flatMap(o => [o.label, o.description ?? ''])]
+    if (texts.some(t => t.length > 2000)) return { deny: 'InputValidationError: about 2,000 characters at most' }
     asked.push({ question, options: options.map(o => o.label), descriptions: options.map(o => o.description ?? '') })
     const answer = answers.shift()
     return answer === undefined ? { deny: 'dismissed' } : { result: { answers: { [question]: answer } } }
@@ -269,7 +278,7 @@ export function world(on: On, setup: Setup = {}): World {
     passed.push(e.tool)
     return { result: `${e.tool} ran` }
   })
-  return { ran, timeouts, asked, sent, contextRead, passed, clock, put, written, reads, commands, prompt }
+  return { ran, timeouts, asked, sent, contextRead, logged, passed, clock, put, written, reads, commands, prompt }
 }
 
 /** A session started in a terminal tab, its first look at the watcher's files taken. */
